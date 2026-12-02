@@ -786,6 +786,12 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     preset = get(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
     outdir_resolved = opts.outdir.resolve()
+    settings = {"preset": opts.preset, "quality": opts.quality,
+                "target_size": opts.target_size}
+    # One force generation per process.  --force redoes every file once, then
+    # normal mtime tracking takes over again on the next scan.
+    generation = int(state.get("generation", 0)) + 1
+    state["generation"] = generation
     print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
     try:
         while True:
@@ -803,9 +809,18 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 # scan (cron, tests, CI) processes what is already there.
                 if not opts.once and opts.settle > 0 and time.time() - stamp < opts.settle:
                     continue
-                if processed.get(key, {}).get("mtime") == stamp:
+                entry = processed.get(key, {})
+                changed = entry.get("mtime") != stamp
+                owns_output = (bool(entry.get("output"))
+                               and entry.get("status") in ("done", "error"))
+                recorded_settings = entry.get("settings")
+                stale = (owns_output and recorded_settings is not None
+                         and recorded_settings != settings)
+                forced = bool(opts.force and entry.get("generation") != generation)
+                missing = bool(entry.get("output")) and not Path(entry["output"]).exists()
+                if not changed and not stale and not forced and not missing:
                     continue
-                stored = processed.get(key, {}).get("output")
+                stored = entry.get("output")
                 if stored:
                     output = Path(stored)
                 else:
@@ -822,9 +837,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                             counter += 1
                         output = candidate
                 owners[str(output.resolve())] = key
-                if output.exists() and not opts.force:
+                if output.exists() and not (opts.force or (owns_output and (changed or stale))):
                     processed[key] = {"mtime": stamp, "status": "exists",
-                                      "output": str(output.resolve())}
+                                      "output": str(output.resolve()),
+                                      "settings": settings, "generation": generation}
                     continue
                 output.parent.mkdir(parents=True, exist_ok=True)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
@@ -840,6 +856,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     result = _execute(engine, plan, conv, palette, silent=True)
                     processed[key] = {"mtime": stamp, "status": "done",
                                       "output": str(output.resolve()),
+                                      "settings": settings, "generation": generation,
                                       "size": result.get("size")}
                     if not opts.quiet:
                         try:
@@ -854,6 +871,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 except KestrelError as exc:
                     processed[key] = {"mtime": stamp, "status": "error",
                                       "output": str(output.resolve()),
+                                      "settings": settings, "generation": generation,
                                       "error": exc.message}
                     print(f"  {palette.red('✗')} {path.name}  {exc.message}")
                 atomic_write_text(state_path, json.dumps(state, indent=2))

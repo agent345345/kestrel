@@ -478,6 +478,55 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(output.exists())
         self.assertLessEqual(output.stat().st_size, 130 * 1024)
 
+    def test_watch_reprocesses_changes_settings_force_and_missing_outputs(self):
+        inbox = self.tmp / "watch-reprocess"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "watch-reprocess-out"
+        output = outdir / "clip.mp4"
+        state_path = outdir / ".kestrel-watch.json"
+
+        first = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "-p", "mobile")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue(output.exists())
+        entry = json.loads(state_path.read_text())["processed"][str(clip.resolve())]
+        self.assertEqual(entry["status"], "done")
+        self.assertEqual(entry["settings"]["preset"], "mobile")
+
+        # An edited source is re-encoded even though the output already exists.
+        os.utime(output, ns=(1_000_000_000, 1_000_000_000))
+        stat = clip.stat()
+        os.utime(clip, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+        second = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertGreater(output.stat().st_mtime_ns, 1_000_000_000)
+
+        # Changed settings re-encode existing, untouched sources.
+        os.utime(output, ns=(1_000_000_000, 1_000_000_000))
+        third = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "-p", "web")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertGreater(output.stat().st_mtime_ns, 1_000_000_000)
+        entry = json.loads(state_path.read_text())["processed"][str(clip.resolve())]
+        self.assertEqual(entry["settings"]["preset"], "web")
+
+        # --force redoes the same settings once.
+        os.utime(output, ns=(1_000_000_000, 1_000_000_000))
+        fourth = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "web", "--force")
+        self.assertEqual(fourth.returncode, 0, fourth.stderr)
+        self.assertGreater(output.stat().st_mtime_ns, 1_000_000_000)
+
+        # A deleted output is rebuilt on the next scan.
+        output.unlink()
+        fifth = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "-p", "web")
+        self.assertEqual(fifth.returncode, 0, fifth.stderr)
+        self.assertTrue(output.exists())
+
     def test_watch_disambiguates_same_stem_inputs(self):
         inbox = self.tmp / "watch-same-stem"
         inbox.mkdir()

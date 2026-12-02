@@ -189,8 +189,12 @@ kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M] [--recurs
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
-`.kestrel-watch.json` in the output folder. Existing outputs are skipped unless
-`--force`. `--once` performs a single scan, which is useful in cron.
+`.kestrel-watch.json` in the output folder. Edited sources are re-encoded even
+though an output already exists, as are outputs deleted on disk. Changing the
+preset, quality or size target re-encodes files this watch produced; `--force`
+redoes them once even when nothing changed. Outputs Kestrel did not create are
+left alone unless `--force` is given. `--once` performs a single scan, which is
+useful in cron.
 
 Recursive watches preserve the input layout (`a/clip.mp4` becomes
 `out/a/clip.mp4`), and sources that would otherwise share an output name are

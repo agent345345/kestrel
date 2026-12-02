@@ -56,6 +56,8 @@ FFmpeg 7.0.2 engine.
   `engine/` rather than flattening them into the archive root.
 - `install.sh` installs the engine provenance docs with the rest of the
   documentation.
+- Watch re-encodes edited sources, files whose settings changed, and outputs
+  deleted from disk; `--force` redoes unchanged files once.
 - Watch waits for files being copied to settle, and survives files that vanish
   between a scan and their stat call.
 - Square and vertical presets crop to the exact requested aspect ratio.
