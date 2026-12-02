@@ -526,6 +526,52 @@ class BatchOptions:
     quiet: bool = False
 
 
+def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str) -> list[Path]:
+    """Choose collision-safe outputs, preserving a useful relative layout.
+
+    Inputs from one folder keep plain basenames. Inputs from several folders
+    keep their path relative to the common parent, so ``a/clip.mov`` and
+    ``b/clip.mov`` become ``out/a/clip.mp4`` and ``out/b/clip.mp4`` instead of
+    overwriting one another. If two sources still collide, the source suffix is
+    added (``clip-mov.mp4`` / ``clip-mkv.mp4``).
+    """
+    resolved = [p.resolve() for p in inputs]
+    try:
+        common = Path(os.path.commonpath([str(p.parent) for p in resolved]))
+    except ValueError:
+        common = None
+    candidates: list[Path] = []
+    for path in resolved:
+        if common is not None and path.parent != common:
+            relative = path.relative_to(common)
+        else:
+            relative = Path(path.name)
+        candidates.append((outdir / relative).with_suffix(suffix))
+    seen: set[str] = set()
+    counts: dict[str, int] = {}
+    for candidate in candidates:
+        key = str(candidate).casefold()
+        counts[key] = counts.get(key, 0) + 1
+    outputs: list[Path] = []
+    for path, candidate in zip(resolved, candidates):
+        key = str(candidate).casefold()
+        if counts[key] > 1:
+            tag = path.suffix.lstrip(".").lower() or "source"
+            candidate = candidate.with_name(f"{candidate.stem}-{tag}{candidate.suffix}")
+            key = str(candidate).casefold()
+        if key in seen:
+            tag = path.suffix.lstrip(".").lower() or "source"
+            counter = 2
+            while str(candidate).casefold() in seen:
+                candidate = candidate.with_name(
+                    f"{candidate.stem}-{counter}{candidate.suffix}")
+                counter += 1
+            key = str(candidate).casefold()
+        seen.add(key)
+        outputs.append(candidate)
+    return outputs
+
+
 def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no input files", "pass files or a glob, e.g. `kestrel batch 'clips/*.mov'`")
@@ -533,10 +579,9 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     preset = get(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
     jobs: list[tuple[Path, Path]] = []
-    for input_path in opts.inputs:
+    for input_path, output in zip(opts.inputs, batch_output_paths(opts.inputs, opts.outdir, suffix)):
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the glob or path")
-        output = opts.outdir / f"{input_path.stem}{suffix}"
         jobs.append((input_path, output))
 
     if opts.dry_run:
@@ -564,6 +609,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         if opts.resume and output.exists() and previous and previous.get("status") == "done":
             return {"input": str(input_path), "output": str(output), "status": "skipped",
                     "size": output.stat().st_size}
+        output.parent.mkdir(parents=True, exist_ok=True)
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
             force=opts.force, quiet=True, json=True, progress="none",

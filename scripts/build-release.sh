@@ -41,9 +41,16 @@ copy completions
 copy brand
 copy examples
 copy tools
-copy engine/README.md
-copy engine/verify.sh
-for item in README.md LICENSE NOTICE CONTRIBUTORS.md VERSION install.sh pyproject.toml; do
+
+# Engine provenance belongs under engine/, not at the archive root.
+mkdir -p "$STAGE/engine"
+for item in engine/README.md engine/verify.sh; do
+  if [[ -f "$item" ]]; then
+    cp "$item" "$STAGE/engine/"
+  fi
+done
+
+for item in README.md CHANGELOG.md LICENSE NOTICE CONTRIBUTORS.md VERSION install.sh pyproject.toml; do
   copy "$item"
 done
 

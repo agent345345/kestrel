@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to Kestrel are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+semantic versioning.
+
+## [2.0.0] — 2026-12-02
+
+The first Kestrel release. A distinct, rebranded media toolkit built on the
+FFmpeg 7.0.2 engine.
+
+### Added
+
+- 17 presets across delivery, archive, cinema, HDR, AV1/VP9, audio and stills,
+  with `high` / `balanced` / `small` quality variants.
+- Exact-aspect `social` (9:16) and `square` (1:1) crops that fill the frame.
+- Target-size and target-bitrate encoding with two passes, duration-aware
+  budgeting and a hit/miss report.
+- Atomic output writes, overwrite refusal, dry-run and explain modes.
+- Live progress with ETA, bar/plain/JSON reporters and multi-pass weighting.
+- `trim`, `gif`, `thumb` (single frame, contact sheet, scene picks), `audio`,
+  `concat`, `batch`, `watch`, `compare` (VMAF/SSIM/PSNR) and `bench`.
+- Batch outputs that preserve directory layout and disambiguate duplicate
+  stems instead of overwriting one another.
+- Declarative JSON recipes with variables, per-step inputs and `$work`.
+- `doctor`, `presets`, `config`, shell completions and a local studio.
+- Brand assets (mark, logo, social preview), man page, docs and examples.
+- Self-contained Linux x86-64 release tarball with the rebranded
+  `Kestrel Media Engine` and `Kestrel Probe`.
+
+### Changed
+
+- The front-end began from Aurora Prism and was substantially extended for
+  Kestrel; provenance and attribution are recorded in `NOTICE` and
+  `CONTRIBUTORS.md`.
+- The bundled engine modifies only equal-length program-identity banners;
+  codec, filter, muxer and rate-control code is unchanged. Corresponding
+  source and the patch script are documented in `engine/README.md`.
+
+### Fixed
+
+- Release tarballs keep `engine/README.md` and `engine/verify.sh` under
+  `engine/` rather than flattening them into the archive root.
+- `install.sh` installs the engine provenance docs with the rest of the
+  documentation.
+- Square and vertical presets crop to the exact requested aspect ratio.
+- ProRes presets use `-qscale:v` rather than an invalid `-crf`.
+- Target-size encoding budgets the trimmed duration and forces a compatible
+  H.264 encoder when needed.
+
+[2.0.0]: https://github.com/agent345345/kestrel/releases/tag/v2.0.0

@@ -161,6 +161,12 @@ and with `--resume` skips jobs already recorded as done. A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed.
 
+Inputs from one folder keep plain basenames (`clip.mp4`). Inputs from several
+folders keep their layout relative to the common parent
+(`a/clip.mp4`, `b/clip.mp4`), and sources whose names would still collide get
+their source extension appended (`clip-mov.mp4`, `clip-mkv.mp4`). Output
+subdirectories are created automatically.
+
 ## watch
 
 ```sh

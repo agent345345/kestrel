@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from kestrel import completion, config, presets, util  # noqa: E402
+from kestrel.commands import batch_output_paths  # noqa: E402
 from kestrel.engine import Engine, EngineNotFound  # noqa: E402
 
 ENGINE = os.environ.get("KESTREL_ENGINE")
@@ -46,6 +47,39 @@ class ExtendedUtilTests(unittest.TestCase):
 
     def test_ffconcat_quote(self):
         self.assertEqual(util.ffconcat_quote("a'b.mp4"), "a'\\''b.mp4")
+
+
+class BatchNamingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="kestrel-batch-name-"))
+        self.out = self.tmp / "out"
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_single_folder_uses_plain_names(self):
+        inputs = [self.tmp / "clips" / "a.mov", self.tmp / "clips" / "b.mov"]
+        outputs = batch_output_paths(inputs, self.out, ".mp4")
+        self.assertEqual([p.name for p in outputs], ["a.mp4", "b.mp4"])
+
+    def test_different_folders_keep_relative_paths(self):
+        inputs = [self.tmp / "a" / "clip.mov", self.tmp / "b" / "clip.mov"]
+        outputs = batch_output_paths(inputs, self.out, ".mp4")
+        self.assertEqual(outputs, [self.out / "a" / "clip.mp4",
+                                   self.out / "b" / "clip.mp4"])
+
+    def test_same_stem_different_extensions_are_disambiguated(self):
+        inputs = [self.tmp / "clips" / "clip.mov", self.tmp / "clips" / "clip.mkv"]
+        outputs = batch_output_paths(inputs, self.out, ".mp4")
+        self.assertEqual([p.name for p in outputs],
+                         ["clip-mov.mp4", "clip-mkv.mp4"])
+
+    def test_nested_relative_layout(self):
+        inputs = [self.tmp / "root" / "x" / "clip.mov",
+                  self.tmp / "root" / "y" / "clip.mov"]
+        outputs = batch_output_paths(inputs, self.out, ".mp4")
+        self.assertEqual(outputs, [self.out / "x" / "clip.mp4",
+                                   self.out / "y" / "clip.mp4"])
 
 
 class ConfigTests(unittest.TestCase):
@@ -253,6 +287,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(outputs), 1)
         manifest = json.loads((outdir / "kestrel-batch.json").read_text())
         self.assertEqual(len(manifest["jobs"]), 1)
+
+    def test_batch_preserves_same_stem_inputs(self):
+        inbox = self.tmp / "same-stem"
+        for folder in ("a", "b"):
+            (inbox / folder).mkdir(parents=True)
+            shutil.copy(self.sample, inbox / folder / "clip.mp4")
+        outdir = self.tmp / "same-stem-out"
+        result = self.run_kestrel("batch", str(inbox / "a" / "clip.mp4"),
+                                  str(inbox / "b" / "clip.mp4"),
+                                  "-o", str(outdir), "-p", "mobile", "-j", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "a" / "clip.mp4").exists())
+        self.assertTrue((outdir / "b" / "clip.mp4").exists())
 
     def test_watch_once(self):
         inbox = self.tmp / "inbox"

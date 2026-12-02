@@ -78,12 +78,13 @@ if [[ -d "$ROOT/bin" ]]; then
   done
 fi
 
-for doc in README.md LICENSE NOTICE CONTRIBUTORS.md VERSION; do
+for doc in README.md CHANGELOG.md LICENSE NOTICE CONTRIBUTORS.md VERSION; do
   [[ -f "$ROOT/$doc" ]] && install -m 0644 "$ROOT/$doc" "$DOC/$doc"
 done
 [[ -d "$ROOT/docs" ]] && cp -R "$ROOT/docs" "$DOC/docs"
 [[ -d "$ROOT/brand" ]] && cp -R "$ROOT/brand" "$DOC/brand"
 [[ -d "$ROOT/examples" ]] && cp -R "$ROOT/examples" "$DOC/examples"
+[[ -d "$ROOT/engine" ]] && cp -R "$ROOT/engine" "$DOC/engine"
 
 [[ -f "$ROOT/man/kestrel.1" ]] && install -m 0644 "$ROOT/man/kestrel.1" "$MAN/kestrel.1"
 

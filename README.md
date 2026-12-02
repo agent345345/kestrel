@@ -14,7 +14,8 @@
   <a href="#why-kestrel-beats-raw-ffmpeg">Why Kestrel</a> ·
   <a href="#presets">Presets</a> ·
   <a href="#recipes">Recipes</a> ·
-  <a href="docs/">Docs</a>
+  <a href="docs/">Docs</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 ---
@@ -64,6 +65,9 @@ FFmpeg's.
 ### Release tarball (Linux x86-64)
 
 ```sh
+curl -LO https://github.com/agent345345/kestrel/releases/download/v2.0.0/kestrel-2.0.0-linux-x86_64.tar.gz
+curl -LO https://github.com/agent345345/kestrel/releases/download/v2.0.0/SHA256SUMS
+sha256sum -c SHA256SUMS
 tar xzf kestrel-2.0.0-linux-x86_64.tar.gz
 cd kestrel-2.0.0
 ./install.sh                    # /usr/local, or: ./install.sh --prefix "$HOME/.local"
@@ -74,7 +78,14 @@ The tarball is self-contained: Python 3.9+ and the bundled engine, nothing else.
 
 ### From this checkout
 
+A git checkout contains the front-end, tests and packaging scripts. The
+engine binaries live in the release tarball (and are deliberately not stored
+in git). For local development, put compatible binaries at
+`bin/kestrel-core` and `bin/kestrel-probe` — `scripts/build-release.sh` uses
+exactly those paths — or point Kestrel at a system FFmpeg as shown below.
+
 ```sh
+# with bin/kestrel-core and bin/kestrel-probe in place
 ./bin/kestrel doctor
 ./bin/kestrel convert clip.mov -o clip.mp4 --preset web
 ```
