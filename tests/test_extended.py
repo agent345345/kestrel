@@ -229,6 +229,26 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-qscale:v", command)
         self.assertNotIn("-crf", command)
 
+    def test_invalid_speed_and_resolution_are_rejected(self):
+        from kestrel.convert import ConvertOptions, _resolution_override, build_plan
+        from kestrel.engine import KestrelError
+        for speed in (0, -1, 5, "fast"):
+            opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "never.mp4",
+                                  preset="web", speed=speed)
+            with self.assertRaises(KestrelError):
+                build_plan(self.engine, self.sample, presets.get("web"), opts)
+        for value in ("0x720", "-2x720", "1280x0", "wide"):
+            with self.assertRaises(KestrelError):
+                _resolution_override(value)
+
+    def test_string_speed_from_recipe_is_coerced(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "fast.mp4",
+                              preset="web", speed="2")
+        plan = build_plan(self.engine, self.sample, presets.get("web"), opts)
+        command = plan.commands[0]
+        self.assertIn("setpts=PTS/2", command[command.index("-vf") + 1])
+
     def test_target_size_builds_two_passes(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "target.mp4",

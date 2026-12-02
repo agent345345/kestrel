@@ -57,6 +57,8 @@ FFmpeg 7.0.2 engine.
 - Unknown preset names in `presets`, `batch`, `watch`, `trim`, `concat` and
   recipes fail with an actionable error instead of a traceback; unknown
   quality names are rejected instead of silently using the balanced default.
+- Invalid speed, frame-rate and resolution values are rejected before the
+  engine runs; numeric recipe values supplied as variables are coerced.
 - Release tarballs keep `engine/README.md` and `engine/verify.sh` under
   `engine/` rather than flattening them into the archive root.
 - `install.sh` installs the engine provenance docs with the rest of the

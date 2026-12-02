@@ -105,10 +105,12 @@ def _resolution_override(value: str) -> tuple[int, int] | None:
         return names[text]
     if "x" in text:
         try:
-            w, h = text.split("x", 1)
-            return int(w), int(h)
+            w, h = (int(part) for part in text.split("x", 1))
         except ValueError:
             pass
+        else:
+            if w > 0 and h > 0:
+                return w, h
     raise KestrelError(f"cannot understand resolution {value!r}",
                       "try 1080p, 720p, 1280x720 or 4k")
 
@@ -287,6 +289,28 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.quality not in preset_mod.QUALITY_CHOICES:
         raise KestrelError(f"unknown quality {opts.quality!r}",
                           "choose high, balanced or small")
+    normalised = {}
+    if opts.speed is not None:
+        try:
+            speed = float(opts.speed)
+        except (TypeError, ValueError):
+            raise KestrelError(f"cannot understand speed {opts.speed!r}",
+                              "use a number between 0.25 and 4") from None
+        if not 0.25 <= speed <= 4.0:
+            raise KestrelError("--speed must be between 0.25 and 4",
+                              "use 0.5 for half speed or 2 for double")
+        normalised["speed"] = speed
+    if opts.fps is not None:
+        try:
+            fps = float(opts.fps)
+        except (TypeError, ValueError):
+            raise KestrelError(f"cannot understand frame rate {opts.fps!r}",
+                              "use a number such as 24 or 29.97") from None
+        if not 0 < fps <= 240:
+            raise KestrelError("--fps must be greater than 0 and at most 240")
+        normalised["fps"] = fps
+    if normalised:
+        opts = replace(opts, **normalised)
     if preset.kind == "auto":
         preset = resolve_auto(engine, input_path, opts)
     info = summarize(engine, input_path)
