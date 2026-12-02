@@ -1,0 +1,269 @@
+# Command reference
+
+Every command accepts `--no-color`, `--verbose`, `--engine PATH` and
+`--probe PATH`. `--verbose` shows the engine's own log on failure.
+
+Exit codes: `0` success, `2` invalid usage or refused operation, `127` engine
+not found, `130` interrupted. A batch returns `1` if any job failed.
+
+- [convert / compress](#convert--compress)
+- [probe](#probe)
+- [trim](#trim)
+- [gif](#gif)
+- [thumb](#thumb)
+- [audio](#audio)
+- [concat](#concat)
+- [batch](#batch)
+- [watch](#watch)
+- [recipe](#recipe)
+- [compare](#compare)
+- [bench](#bench)
+- [doctor](#doctor)
+- [presets](#presets)
+- [config](#config)
+- [studio](#studio)
+- [completion](#completion)
+- [explain](#explain)
+- [engine](#engine)
+
+## Global behaviour
+
+- Outputs are written to a sibling temporary file and renamed only on success.
+- An existing output is refused unless `--force` is passed.
+- `--dry-run` prints the exact engine argv and does not encode.
+- `--json` prints a result document on stdout; progress goes to stderr.
+- `--quiet` suppresses everything except errors.
+- `--progress auto|bar|plain|json|none` overrides progress. `auto` uses a bar
+  on a TTY and 10% milestones in a pipe. `json` emits one JSON object per line.
+- `--log FILE` (convert) writes a JSON record of the run.
+
+## convert / compress
+
+```sh
+kestrel convert INPUT... [-o OUTPUT | --outdir DIR] [options]
+kestrel compress INPUT -o OUTPUT --target-size 25M
+```
+
+`compress` is an alias of `convert`.
+
+| Option | Meaning |
+|---|---|
+| `-p, --preset NAME` | Recipe from `kestrel presets` (default `auto`) |
+| `-q, --quality high\|balanced\|small` | Quality axis inside the preset |
+| `--codec`, `--crf` | Override the preset's encoder or quality number |
+| `--resolution 1080p\|720p\|4k\|WxH` | Cap or force output size |
+| `--fps N` | Output frame rate |
+| `--audio-codec`, `--audio-bitrate` | Override audio encoding |
+| `--no-audio` | Drop audio |
+| `--start`, `--end`, `--duration` | Trim while converting |
+| `--target-size 25M` | Two-pass encode sized to fit |
+| `--target-bitrate 4M` | Video bitrate target |
+| `--two-pass` | Force two passes for a bitrate target |
+| `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
+| `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation |
+| `--burn-subtitles`, `--subtitle-file FILE` | Burn embedded or external subtitles |
+| `--tonemap` | Convert HDR to SDR |
+| `--rotate 90\|180\|270`, `--flip h\|v` | Geometry |
+| `--speed 0.25…4` | Retime video and audio |
+| `--metadata KEY=VALUE` | Set a tag (repeatable) |
+| `--strip-metadata` | Remove tags and chapters |
+| `--faststart / --no-faststart` | MP4 index placement |
+| `--at TIME` | Frame time for the `thumbnail` preset |
+| `-f, --force` | Replace an existing output |
+| `--dry-run`, `--explain`, `--json`, `--quiet`, `--log FILE` | Inspection and output |
+
+Examples:
+
+```sh
+# Web master, capped at 1080p
+kestrel convert master.mov -o web.mp4 --preset web --resolution 1080p
+
+# 25 MB upload, keeping the first 90 seconds
+kestrel compress master.mov -o pitch.mp4 --target-size 25M --duration 1:30
+
+# Burn an external subtitle file and normalise loudness
+kestrel convert raw.mkv -o final.mp4 --burn-subtitles --subtitle-file subs.srt --loudnorm
+
+# Explain every decision without encoding
+kestrel convert raw.mkv -o final.mp4 --preset archive --explain --dry-run
+```
+
+## probe
+
+```sh
+kestrel probe INPUT... [--json] [--summary]
+```
+
+Prints container, duration, size, bitrate, video and audio stream details, and
+a playback-compatibility score with notes (for example "10-bit HEVC is not
+universal on the web"). `--summary` prints one line per file; `--json` returns
+the full metadata document.
+
+## trim
+
+```sh
+kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset web]
+```
+
+Stream copy by default: fast and lossless, but cuts seek to the nearest
+keyframe. `--reencode` gives frame-accurate cuts and applies a preset.
+
+## gif
+
+```sh
+kestrel gif INPUT [-o OUTPUT] [--start T] [--duration T] [--fps 12] [--width 720] [--colors 256] [--loop 0]
+```
+
+Generates a palette from the clip, then dithers with it. `--loop 0` loops
+forever; `--loop 3` plays four times. Lower `--colors` for smaller files.
+
+## thumb
+
+```sh
+kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [--every T]
+```
+
+- default: one frame at 10% of the duration, or `--at`.
+- `--grid 3x3` or `--grid 9`: evenly spaced contact sheet.
+- `--smart`: picks scene changes (up to six frames).
+
+## audio
+
+```sh
+kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16le]
+                        [--bitrate 192k] [--normalize] [--target-lufs -16]
+                        [--channels N] [--sample-rate N] [--start/--end/--duration]
+```
+
+The output extension picks a sensible codec; overrides are explicit. With
+`--normalize`, loudness is brought to the target LUFS, true peak is held at
+-1.5 dBTP and the sample rate defaults to 48 kHz.
+
+## concat
+
+```sh
+kestrel concat A.mp4 B.mp4 ... -o joined.mp4 [--reencode] [-p web]
+kestrel concat list.txt -o joined.mp4
+```
+
+Stream copy requires matching codecs and resolutions and is refused otherwise.
+`--reencode` joins mismatched inputs through a concat filter. A `.txt` list
+contains one path per line; `#` starts a comment.
+
+## batch
+
+```sh
+kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--resume] [--dry-run]
+```
+
+Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
+and with `--resume` skips jobs already recorded as done. A failure does not
+stop the other jobs; the summary reports both counts and the exit code is `1`
+if anything failed.
+
+## watch
+
+```sh
+kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--recursive] [--interval 2] [--once]
+```
+
+Polls a folder, converts new or changed media, and keeps state in
+`.kestrel-watch.json` in the output folder. Existing outputs are skipped unless
+`--force`. `--once` performs a single scan, which is useful in cron.
+
+## recipe
+
+```sh
+kestrel recipe pipeline.json [--var key=value] [--dry-run] [--keep-work] [--json]
+```
+
+Runs a declarative JSON pipeline. See [recipes.md](recipes.md).
+
+## compare
+
+```sh
+kestrel compare REFERENCE ENCODED [--metric auto|vmaf|ssim|psnr] [--json]
+```
+
+Requires matching resolution. `auto` uses VMAF when the engine has libvmaf,
+otherwise SSIM. Scores are interpreted as:
+
+| Metric | Transparent | Good | Visible loss |
+|---|---|---|---|
+| VMAF | ≥ 95 | ≥ 90 | < 90 |
+| SSIM | ≥ 0.98 | ≥ 0.95 | < 0.95 |
+| PSNR | — | higher is better | — |
+
+## bench
+
+```sh
+kestrel bench INPUT [--presets preview web archive] [--seconds 3] [--resolution 720p]
+```
+
+Encodes a short sample with each preset and reports wall time, realtime speed,
+size and codec. Temporary outputs are discarded.
+
+## doctor
+
+```sh
+kestrel doctor [--json]
+```
+
+Reports the engine and probe paths and versions, branding status, encoder and
+filter availability, hardware encoder detection, and anything optional that is
+missing. This is the first command to run when something looks wrong.
+
+## presets
+
+```sh
+kestrel presets [NAME] [--json]
+```
+
+Lists the recipes, or explains one in detail: container, codec, CRF values,
+audio bitrate and resolution cap.
+
+## config
+
+```sh
+kestrel config [show|path|init|get KEY|set KEY VALUE]
+```
+
+Reads and writes `~/.config/kestrel/config.toml`. Environment variables and
+command-line flags still win. Keys: `preset`, `quality`, `workers`,
+`output_dir`, `studio_dir`, `studio_port`, `studio_host`, `progress`, `theme`,
+`overwrite`, `keep_metadata`.
+
+## studio
+
+```sh
+kestrel studio [--port 8765] [--host 127.0.0.1] [--dir DIR] [--no-open]
+```
+
+Starts the local drag-and-drop studio. Binds to localhost by default; uploads
+and outputs stay in `--dir`.
+
+## completion
+
+```sh
+kestrel completion bash > ~/.local/share/bash-completion/completions/kestrel
+kestrel completion zsh  > ~/.zfunc/_kestrel
+kestrel completion fish > ~/.config/fish/completions/kestrel.fish
+```
+
+## explain
+
+```sh
+kestrel explain -- -i in.mp4 -c:v libx264 -crf 22 -movflags +faststart out.mp4
+```
+
+Translates an FFmpeg command into sections: input/output, codecs, quality,
+filters, muxing and flags that matter. `--json` is available for tools.
+
+## engine
+
+```sh
+kestrel engine -- -hide_banner -encoders
+```
+
+Runs the bundled engine directly, passing every argument through. This is the
+escape hatch for codec features the front-end does not model yet.
