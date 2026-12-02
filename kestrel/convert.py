@@ -284,6 +284,9 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
 
 
 def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions) -> Plan:
+    if opts.quality not in preset_mod.QUALITY_CHOICES:
+        raise KestrelError(f"unknown quality {opts.quality!r}",
+                          "choose high, balanced or small")
     if preset.kind == "auto":
         preset = resolve_auto(engine, input_path, opts)
     info = summarize(engine, input_path)
@@ -744,7 +747,8 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
         try:
             preset = preset_mod.get(opts.preset)
         except KeyError as exc:
-            raise KestrelError(str(exc), f"available presets: {', '.join(preset_mod.names())}") from None
+            raise KestrelError(exc.args[0],
+                              f"available presets: {', '.join(preset_mod.names())}") from None
         if preset.kind == "auto":
             preset = resolve_auto(engine, input_path, opts)
         provisional = _output_for(input_path, preset, opts)

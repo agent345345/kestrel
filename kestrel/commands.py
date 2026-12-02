@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .convert import ConvertOptions, _available_output, _execute, build_plan, resolve_auto
 from .engine import Engine, KestrelError
-from .presets import get, names as preset_names
+from .presets import get_checked, names as preset_names
 from .probe import summarize
 from .progress import Reporter, Spinner
 from .util import (
@@ -173,7 +173,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
                 json=opts.json, quiet=opts.quiet, verbose=False,
                 progress="none" if opts.quiet or opts.json else opts.progress,
             )
-            preset = get(opts.preset)
+            preset = get_checked(opts.preset)
             if preset.kind == "auto":
                 preset = resolve_auto(engine, input_path, conv)
                 conv.preset = preset.name
@@ -487,7 +487,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             except OSError:
                 pass
     else:
-        preset = get(opts.preset)
+        preset = get_checked(opts.preset)
         if preset.kind in ("audio", "thumbnail", "gif"):
             raise KestrelError("--reencode needs a video preset", "try --preset web or archive")
         args: list[str] = []
@@ -630,7 +630,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no input files", "pass files or a glob, e.g. `kestrel batch 'clips/*.mov'`")
     opts.outdir.mkdir(parents=True, exist_ok=True)
-    preset = get(opts.preset)
+    preset = get_checked(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
     jobs: list[tuple[Path, Path]] = []
     for input_path, output in zip(opts.inputs, batch_output_paths(opts.inputs, opts.outdir, suffix)):
@@ -800,7 +800,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     processed = state.setdefault("processed", {})
     owners = {str(Path(meta["output"]).resolve()): key
               for key, meta in processed.items() if meta.get("output")}
-    preset = get(opts.preset)
+    preset = get_checked(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
     outdir_resolved = opts.outdir.resolve()
     settings = {"preset": opts.preset, "quality": opts.quality,
@@ -1023,7 +1023,7 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
     results = []
     with tempfile.TemporaryDirectory(prefix="kestrel-bench-") as tmp:
         for name in opts.presets:
-            preset = get(name)
+            preset = get_checked(name)
             output = Path(tmp) / f"{preset.name}{preset.container}"
             conv = ConvertOptions(
                 inputs=[opts.input], output=output, preset=preset.name,

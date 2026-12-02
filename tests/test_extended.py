@@ -327,6 +327,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(bash.returncode, 0)
         self.assertIn("complete -F _kestrel kestrel", bash.stdout)
 
+    def test_invalid_preset_and_quality_are_clean_errors(self):
+        bad = self.run_kestrel("presets", "nope")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unknown preset", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+        bad = self.run_kestrel("batch", str(self.sample), "-o", str(self.tmp / "bad-preset"),
+                               "-p", "nope")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unknown preset", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+        recipe = self.tmp / "bad-quality.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "convert", "preset": "web", "quality": "amazing",
+                       "output": str(self.tmp / "never.mp4")}],
+        }))
+        bad = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unknown quality", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+
     def test_trim_copy(self):
         out = self.tmp / "cut.mp4"
         result = self.run_kestrel("trim", str(self.sample), "-o", str(out),

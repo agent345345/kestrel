@@ -172,6 +172,16 @@ def get(name: str) -> Preset:
         raise KeyError(f"unknown preset {name!r} (choose from {', '.join(sorted(PRESETS))})") from None
 
 
+def get_checked(name: str) -> Preset:
+    """Like get(), but raises KestrelError so CLIs never show a traceback."""
+    from .engine import KestrelError
+    try:
+        return get(name)
+    except KeyError as exc:
+        raise KestrelError(exc.args[0],
+                          f"available presets: {', '.join(sorted(PRESETS))}") from None
+
+
 def names() -> list[str]:
     return sorted(PRESETS)
 

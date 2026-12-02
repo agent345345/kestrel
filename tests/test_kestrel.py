@@ -105,6 +105,13 @@ class PresetTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             presets.get("nope")
 
+    def test_get_checked_is_actionable(self):
+        from kestrel.engine import KestrelError
+        with self.assertRaises(KestrelError) as caught:
+            presets.get_checked("nope")
+        self.assertIn("unknown preset", caught.exception.message)
+        self.assertIn("available presets", caught.exception.hint or "")
+
 
 class EngineTests(unittest.TestCase):
     @classmethod

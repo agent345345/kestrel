@@ -499,7 +499,7 @@ def cmd_doctor(args) -> int:
 def cmd_presets(args) -> int:
     palette = _palette(args)
     if args.name:
-        preset = preset_mod.get(args.name)
+        preset = preset_mod.get_checked(args.name)
         if args.json:
             print(json.dumps({**preset.public(), "crf": preset.crf, "extra": list(preset.extra)}, indent=2))
             return 0
