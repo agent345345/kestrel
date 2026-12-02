@@ -312,6 +312,25 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             codec = opts.audio_codec
         if opts.audio_bitrate:
             bitrate = opts.audio_bitrate
+        target_bytes = parse_size(opts.target_size) if opts.target_size else None
+        if target_bytes is not None:
+            lossless = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+            if codec in lossless:
+                raise KestrelError(
+                    f"{codec} is lossless and cannot hit a size target",
+                    "choose a lossy container such as .m4a, .mp3, .opus or .ogg, "
+                    "or drop --target-size")
+            kept = duration if duration is not None else max(0.0, duration_s - start)
+            if kept <= 0:
+                raise KestrelError("cannot target a file size without a known duration",
+                                  "trim with --duration or use a bitrate instead")
+            target_kbps = (max(1024, target_bytes * 0.95 - 2048) * 8 / 1000.0) / kept
+            if target_kbps < 16:
+                raise KestrelError(
+                    f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of audio",
+                    "try a larger --target-size")
+            bitrate = f"{max(16, int(target_kbps))}k"
+            details.append(("target", f"{human_bytes(target_bytes)} at ~{target_kbps:.0f} kbit/s"))
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
         if bitrate:
             args += ["-b:a", bitrate]
@@ -322,10 +341,17 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if not opts.strip_metadata:
             args += ["-map_metadata", "0"]
         args += [str(output)]
-        headline = f"Extract {str(codec).replace('lib', '')} audio at {opts.audio_bitrate or bitrate or 'source quality'}"
+        if target_bytes is not None:
+            headline = f"Hit {human_bytes(target_bytes)} with {str(codec).replace('lib', '')} audio"
+        else:
+            headline = f"Extract {str(codec).replace('lib', '')} audio at {opts.audio_bitrate or bitrate or 'source quality'}"
         return Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
 
     # -------------------------------------------------------------- thumbnail
+    if opts.target_size and preset.kind in ("gif", "thumbnail"):
+        raise KestrelError(f"--target-size does not apply to {preset.kind} output",
+                          "use --resolution or --fps for GIFs, or the preset's quality "
+                          "for stills")
     if preset.kind == "thumbnail":
         if not video:
             raise KestrelError(f"{input_path.name} has no video track", "thumbnails need a video stream")

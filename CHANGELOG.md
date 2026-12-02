@@ -24,6 +24,8 @@ FFmpeg 7.0.2 engine.
   stems instead of overwriting one another.
 - `kestrel batch --target-size` and `kestrel watch --target-size`, applying a
   per-file two-pass size cap.
+- Size targets for lossy audio, with clear refusals for lossless audio, GIF and
+  still outputs instead of silently ignoring the cap.
 - Make-like batch resume: changed sources are re-encoded, unchanged ones skipped.
 - Watch outputs with the same collision-safe naming and stable ownership across
   rescans.

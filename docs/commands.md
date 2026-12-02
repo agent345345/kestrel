@@ -56,7 +56,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--audio-codec`, `--audio-bitrate` | Override audio encoding |
 | `--no-audio` | Drop audio |
 | `--start`, `--end`, `--duration` | Trim while converting |
-| `--target-size 25M` | Two-pass encode sized to fit |
+| `--target-size 25M` | Two-pass video or single-pass lossy-audio budget |
 | `--target-bitrate 4M` | Video bitrate target |
 | `--two-pass` | Force two passes for a bitrate target |
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
@@ -87,6 +87,9 @@ kestrel convert raw.mkv -o final.mp4 --burn-subtitles --subtitle-file subs.srt -
 # Explain every decision without encoding
 kestrel convert raw.mkv -o final.mp4 --preset archive --explain --dry-run
 ```
+
+A size target works for video and lossy audio. Lossless audio, GIF and still
+outputs refuse the option with an explanation instead of silently ignoring it.
 
 ## probe
 

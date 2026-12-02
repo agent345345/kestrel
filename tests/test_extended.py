@@ -219,6 +219,32 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-pass", plan.commands[0])
         self.assertIn("1", plan.commands[0])
 
+    def test_audio_target_size_sets_bitrate(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "sized.ogg",
+                              preset="audio", target_size="16K")
+        plan = build_plan(self.engine, self.sample, presets.get("audio"), opts)
+        command = plan.commands[0]
+        self.assertIn("-b:a", command)
+        self.assertIn("Hit", plan.headline)
+
+    def test_audio_target_size_refuses_lossless(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.engine import KestrelError
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "sized.flac",
+                              preset="audio", target_size="16K")
+        with self.assertRaises(KestrelError):
+            build_plan(self.engine, self.sample, presets.get("audio"), opts)
+
+    def test_target_size_refuses_stills_and_gifs(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.engine import KestrelError
+        for name, suffix in (("gif", ".gif"), ("thumbnail", ".jpg")):
+            opts = ConvertOptions(inputs=[self.sample], output=self.tmp / f"out{suffix}",
+                                  preset=name, target_size="40K")
+            with self.assertRaises(KestrelError):
+                build_plan(self.engine, self.sample, presets.get(name), opts)
+
     def test_unknown_container_is_refused(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "out.xyz",
