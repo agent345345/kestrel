@@ -151,8 +151,27 @@ def compatibility(info: dict) -> dict:
     container = (info.get("format") or "").lower()
     codec = (video.get("codec") or "").lower()
     acodec = (audio.get("codec") or "").lower()
+    suffix = Path(info.get("path") or "").suffix.lower()
     notes: list[str] = []
     score = 100
+
+    if suffix in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"):
+        notes.append("Still image: browsers display this format directly.")
+        return {"score": 100, "notes": notes}
+    if not video and not audio:
+        return {"score": 0, "notes": ["No audio or video streams were detected."]}
+    if not video and audio:
+        if acodec in ("aac", "mp3", "opus", "vorbis", "flac"):
+            notes.append(f"Audio-only file: {acodec} plays in modern browsers and players.")
+        else:
+            notes.append(f"{acodec or 'unknown audio codec'} has limited browser support.")
+            score -= 35
+        if "mp3" in container and acodec == "mp3":
+            notes.append("Universal: MP3 audio plays almost everywhere.")
+        elif "ogg" in container and acodec == "opus":
+            notes.append("Modern: Opus in Ogg is efficient and widely supported.")
+        return {"score": max(0, min(100, score)), "notes": notes}
+
     if codec in ("h264", "vp8", "vp9", "av1", "hevc", "h265"):
         if codec in ("hevc", "h265"):
             notes.append("HEVC plays on modern Apple/Android devices, but not every browser.")
@@ -164,7 +183,10 @@ def compatibility(info: dict) -> dict:
         notes.append(f"{acodec} audio may not play in browsers.")
         score -= 20
     if "mp4" in container and codec == "h264" and (not acodec or acodec in ("aac", "mp3")):
-        notes.append("Universal: H.264/AAC in MP4 plays almost everywhere.")
+        if acodec:
+            notes.append("Universal: H.264/AAC in MP4 plays almost everywhere.")
+        else:
+            notes.append("Universal: H.264 video in MP4 plays almost everywhere.")
     if video.get("width") and video.get("height"):
         ratio = video["width"] / video["height"]
         if ratio > 1.2:

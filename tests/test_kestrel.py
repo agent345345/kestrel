@@ -113,6 +113,30 @@ class PresetTests(unittest.TestCase):
         self.assertIn("available presets", caught.exception.hint or "")
 
 
+class CompatibilityTests(unittest.TestCase):
+    def test_audio_only_is_not_penalised_for_missing_video(self):
+        from kestrel.probe import compatibility
+        result = compatibility({"path": "song.ogg", "format": "ogg",
+                                "audio": {"codec": "opus"}, "video": None})
+        self.assertEqual(result["score"], 100)
+        self.assertTrue(any("Audio-only" in note for note in result["notes"]))
+
+    def test_still_images_are_recognised(self):
+        from kestrel.probe import compatibility
+        result = compatibility({"path": "cover.jpg", "format": "image2",
+                                "video": {"codec": "mjpeg", "width": 800, "height": 600},
+                                "audio": None})
+        self.assertEqual(result["score"], 100)
+        self.assertFalse(any("limited browser support" in note for note in result["notes"]))
+
+    def test_unknown_audio_codec_is_flagged(self):
+        from kestrel.probe import compatibility
+        result = compatibility({"path": "track.wma", "format": "asf",
+                                "audio": {"codec": "wmav2"}, "video": None})
+        self.assertLess(result["score"], 100)
+        self.assertTrue(any("limited browser support" in note for note in result["notes"]))
+
+
 class EngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
