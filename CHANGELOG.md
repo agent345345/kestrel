@@ -29,6 +29,8 @@ FFmpeg 7.0.2 engine.
 - Size targets for lossy audio, with clear refusals for lossless audio, GIF and
   still outputs instead of silently ignoring the cap.
 - Make-like batch resume: changed sources are re-encoded, unchanged ones skipped.
+- Batch resume also notices preset, quality and size-target changes; `--force`
+  overrides `--resume` to redo every job.
 - Watch outputs with the same collision-safe naming and stable ownership across
   rescans.
 - Declarative JSON recipes with variables, per-step inputs and `$work`.

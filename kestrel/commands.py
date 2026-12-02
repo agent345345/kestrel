@@ -581,15 +581,21 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str,
     return outputs
 
 
-def batch_job_is_current(previous: dict | None, input_path: Path, output: Path) -> bool:
-    """True when a previous successful job still matches the source on disk.
+def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
+                         settings: dict | None = None) -> bool:
+    """True when a previous successful job still matches the source and settings.
 
-    Resume is make-like: a done job is only skipped while its output exists and
-    the source has not changed since that run. Older manifests without source
-    metadata are still considered current.
+    Resume is make-like: a done job is only skipped while its output exists,
+    the source has not changed since that run, and the encode settings still
+    match. Older manifests without source or settings metadata are considered
+    current so an upgrade does not silently redo a whole folder.
     """
     if not previous or previous.get("status") != "done" or not output.exists():
         return False
+    if settings is not None:
+        recorded = previous.get("settings")
+        if recorded is not None and recorded != settings:
+            return False
     try:
         stat = input_path.stat()
     except OSError:
@@ -633,12 +639,15 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     manifest.setdefault("jobs", {})
     lock = threading.Lock()
     results: list[dict] = []
+    settings = {"preset": opts.preset, "quality": opts.quality,
+                "target_size": opts.target_size}
 
     def work(input_path: Path, output: Path) -> dict:
         key = str(input_path.resolve())
         with lock:
             previous = manifest["jobs"].get(key)
-        if opts.resume and batch_job_is_current(previous, input_path, output):
+        if opts.resume and not opts.force and batch_job_is_current(previous, input_path,
+                                                                  output, settings):
             return {"input": str(input_path), "output": str(output), "status": "skipped",
                     "size": output.stat().st_size}
         # A done job from an earlier run owns this output; with --resume the
@@ -680,6 +689,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         with lock:
             manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
                                      "status": status, "error": error,
+                                     "settings": settings,
                                      "input_mtime_ns": input_stat.st_mtime_ns,
                                      "input_size": input_stat.st_size,
                                      "updated": time.time(),

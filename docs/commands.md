@@ -168,8 +168,10 @@ kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M] [--resu
 
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
 and with `--resume` skips jobs already recorded as done. Resume is make-like:
-the output must still exist and the source's size and modification time must
-match the recorded run, so edited files are encoded again. A failure does not
+the output must still exist, the source's size and modification time must
+match the recorded run, and the preset, quality and size target must still be
+the same, so edited files or changed settings are encoded again. `--force`
+overrides `--resume` and redoes every job. A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
 file independently, which is useful for per-file upload limits.

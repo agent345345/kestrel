@@ -121,6 +121,25 @@ class BatchResumeTests(unittest.TestCase):
     def test_legacy_manifest_without_metadata_is_current(self):
         self.assertTrue(batch_job_is_current({"status": "done"}, self.source, self.output))
 
+    def test_matching_settings_are_current(self):
+        self.previous["settings"] = {"preset": "mobile", "quality": "balanced",
+                                     "target_size": None}
+        self.assertTrue(batch_job_is_current(
+            self.previous, self.source, self.output,
+            {"preset": "mobile", "quality": "balanced", "target_size": None}))
+
+    def test_changed_settings_are_not_current(self):
+        self.previous["settings"] = {"preset": "mobile", "quality": "balanced",
+                                     "target_size": None}
+        self.assertFalse(batch_job_is_current(
+            self.previous, self.source, self.output,
+            {"preset": "web", "quality": "balanced", "target_size": None}))
+
+    def test_legacy_manifest_without_settings_is_current(self):
+        self.assertTrue(batch_job_is_current(
+            self.previous, self.source, self.output,
+            {"preset": "web", "quality": "small", "target_size": "25M"}))
+
 
 class ConfigTests(unittest.TestCase):
     def setUp(self):
@@ -374,6 +393,31 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                  "-p", "mobile", "--resume", "--json")
         self.assertEqual(third.returncode, 0, third.stderr)
         self.assertEqual(json.loads(third.stdout)["results"][0]["status"], "skipped")
+
+    def test_batch_resume_honours_changed_settings_and_force(self):
+        inbox = self.tmp / "resume-settings"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "resume-settings-out"
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        manifest = json.loads((outdir / "kestrel-batch.json").read_text())
+        job = next(iter(manifest["jobs"].values()))
+        self.assertEqual(job["settings"]["preset"], "mobile")
+        second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "web", "--resume", "--json")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(json.loads(second.stdout)["results"][0]["status"], "done")
+        third = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "web", "--resume", "--json")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual(json.loads(third.stdout)["results"][0]["status"], "skipped")
+        fourth = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "web", "--resume", "--force", "--json")
+        self.assertEqual(fourth.returncode, 0, fourth.stderr)
+        self.assertEqual(json.loads(fourth.stdout)["results"][0]["status"], "done")
 
     def test_batch_target_size(self):
         outdir = self.tmp / "batch-sized"
