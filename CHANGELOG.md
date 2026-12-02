@@ -22,6 +22,8 @@ FFmpeg 7.0.2 engine.
   `concat`, `batch`, `watch`, `compare` (VMAF/SSIM/PSNR) and `bench`.
 - Batch outputs that preserve directory layout and disambiguate duplicate
   stems instead of overwriting one another.
+- Multi-input `convert --outdir` keeps duplicate output names distinct instead
+  of overwriting earlier results.
 - `kestrel batch --target-size` and `kestrel watch --target-size`, applying a
   per-file two-pass size cap.
 - Size targets for lossy audio, with clear refusals for lossless audio, GIF and
@@ -52,6 +54,8 @@ FFmpeg 7.0.2 engine.
   `engine/` rather than flattening them into the archive root.
 - `install.sh` installs the engine provenance docs with the rest of the
   documentation.
+- Watch waits for files being copied to settle, and survives files that vanish
+  between a scan and their stat call.
 - Square and vertical presets crop to the exact requested aspect ratio.
 - Interrupted studio uploads are removed instead of left as partial files, and
   non-loopback binds print a warning.

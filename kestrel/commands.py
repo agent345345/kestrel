@@ -746,6 +746,7 @@ class WatchOptions:
     quality: str = "balanced"
     target_size: str | None = None
     interval: float = 2.0
+    settle: float = 2.0
     once: bool = False
     recursive: bool = False
     force: bool = False
@@ -784,7 +785,14 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 found, opts.outdir, suffix, base=opts.input_dir)))
             for path in found:
                 key = str(path.resolve())
-                stamp = path.stat().st_mtime
+                try:
+                    stamp = path.stat().st_mtime
+                except OSError:
+                    continue
+                # A continuous watch waits for copies to settle; a one-shot
+                # scan (cron, tests, CI) processes what is already there.
+                if not opts.once and opts.settle > 0 and time.time() - stamp < opts.settle:
+                    continue
                 if processed.get(key, {}).get("mtime") == stamp:
                     continue
                 stored = processed.get(key, {}).get("output")

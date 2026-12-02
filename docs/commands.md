@@ -86,10 +86,17 @@ kestrel convert raw.mkv -o final.mp4 --burn-subtitles --subtitle-file subs.srt -
 
 # Explain every decision without encoding
 kestrel convert raw.mkv -o final.mp4 --preset archive --explain --dry-run
+
+# Convert a folder of takes; duplicate names get distinct outputs
+kestrel convert takes/a/clip.mp4 takes/b/clip.mp4 --outdir encoded -p web
 ```
 
 A size target works for video and lossy audio. Lossless audio, GIF and still
 outputs refuse the option with an explanation instead of silently ignoring it.
+
+When several inputs would produce the same name in `--outdir`, Kestrel keeps
+the first and disambiguates later ones with their source extension
+(`clip-kestrel.mp4`, `clip-kestrel-mp4.mp4`) instead of overwriting.
 
 ## probe
 
@@ -176,7 +183,7 @@ subdirectories are created automatically.
 ## watch
 
 ```sh
-kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M] [--recursive] [--interval 2] [--once]
+kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M] [--recursive] [--interval 2] [--settle 2] [--once]
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
@@ -188,6 +195,9 @@ Recursive watches preserve the input layout (`a/clip.mp4` becomes
 disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 `clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
 `--target-size` applies the same per-file two-pass cap as `kestrel batch`.
+A continuous watch waits `--settle` seconds (default 2) after the last write
+before converting, so a file still being copied is not picked up half-written.
+`--once` ignores the settling delay and processes what is already present.
 
 ## recipe
 

@@ -8,7 +8,7 @@ import re
 import tempfile
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import BRAND, presets as preset_mod
@@ -705,6 +705,19 @@ def _print_plan(engine: Engine, plan: Plan, palette: Palette, explain: bool = Fa
         print(f"    {palette.amber('-map')} streams      {palette.amber('-map_metadata')} tags/chapters")
 
 
+def _available_output(candidate: Path, source: Path, used: set[str]) -> Path:
+    """Pick a sibling name when two inputs would produce the same output."""
+    if str(candidate.resolve()) not in used:
+        return candidate
+    tag = source.suffix.lstrip(".").lower() or "source"
+    tagged = candidate.with_name(f"{candidate.stem}-{tag}{candidate.suffix}")
+    counter = 2
+    while str(tagged.resolve()) in used:
+        tagged = candidate.with_name(f"{candidate.stem}-{tag}-{counter}{candidate.suffix}")
+        counter += 1
+    return tagged
+
+
 def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
     if opts.quality not in preset_mod.QUALITY_CHOICES:
         raise KestrelError(f"unknown quality {opts.quality!r}", "choose high, balanced or small")
@@ -726,6 +739,7 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
                               "pass --subtitle-file FILE to burn an external subtitle")
 
     results: list[dict] = []
+    used_outputs: set[str] = set()
     for input_path in opts.inputs:
         try:
             preset = preset_mod.get(opts.preset)
@@ -733,7 +747,11 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
             raise KestrelError(str(exc), f"available presets: {', '.join(preset_mod.names())}") from None
         if preset.kind == "auto":
             preset = resolve_auto(engine, input_path, opts)
-        plan = build_plan(engine, input_path, preset, opts)
+        provisional = _output_for(input_path, preset, opts)
+        chosen = _available_output(provisional, input_path, used_outputs)
+        used_outputs.add(str(chosen.resolve()))
+        local_opts = replace(opts, inputs=[input_path], output=chosen)
+        plan = build_plan(engine, input_path, preset, local_opts)
         if not opts.json and not opts.quiet:
             if len(opts.inputs) > 1:
                 print(f"\n{palette.bold(input_path.name)}")
@@ -742,7 +760,7 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
             else:
                 print(f"  {palette.dim('→')} {plan.output}", flush=True)
                 print(f"  {palette.dim(plan.headline)}", flush=True)
-        result = _execute(engine, plan, opts, palette)
+        result = _execute(engine, plan, local_opts, palette)
         results.append(result)
         if opts.json or opts.quiet or result.get("dry_run"):
             continue

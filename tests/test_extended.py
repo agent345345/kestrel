@@ -397,13 +397,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue((outdir / "a" / "clip.mp4").exists())
         self.assertTrue((outdir / "b" / "clip.mp4").exists())
 
+    def test_convert_disambiguates_same_stem_inputs(self):
+        inbox = self.tmp / "convert-same-stem"
+        (inbox / "a").mkdir(parents=True)
+        (inbox / "b").mkdir()
+        shutil.copy(self.sample, inbox / "a" / "clip.mp4")
+        shutil.copy(self.sample, inbox / "b" / "clip.mp4")
+        outdir = self.tmp / "convert-same-stem-out"
+        result = self.run_kestrel("convert", str(inbox / "a" / "clip.mp4"),
+                                  str(inbox / "b" / "clip.mp4"),
+                                  "--outdir", str(outdir), "-p", "mobile")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "clip-kestrel.mp4").exists())
+        self.assertTrue((outdir / "clip-kestrel-mp4.mp4").exists())
+
     def test_watch_once(self):
         inbox = self.tmp / "inbox"
         inbox.mkdir()
         shutil.copy(self.sample, inbox / "new.mp4")
         outdir = self.tmp / "watched"
         result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
-                                  "--once", "-p", "mobile")
+                                  "--once", "-p", "mobile", "--settle", "60")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())

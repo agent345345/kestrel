@@ -264,6 +264,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--target-size", metavar="SIZE",
                    help="cap each converted file at a size, e.g. 25M (two passes per file)")
     p.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds")
+    p.add_argument("--settle", type=float, default=2.0,
+                   help="wait this long after a file changes (continuous watch only)")
     p.add_argument("--once", action="store_true", help="scan once and exit")
     p.add_argument("--recursive", action="store_true")
     p.add_argument("-f", "--force", action="store_true")
@@ -447,7 +449,7 @@ def cmd_watch(args) -> int:
     return watch_media(_engine(args), WatchOptions(
         input_dir=Path(args.input_dir).expanduser(), outdir=Path(args.outdir).expanduser(),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
-        interval=args.interval, once=args.once,
+        interval=args.interval, settle=args.settle, once=args.once,
         recursive=args.recursive, force=args.force, quiet=args.quiet,
     ), _palette(args))
 
