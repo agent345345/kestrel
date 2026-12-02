@@ -1,0 +1,252 @@
+"""Curated conversion recipes — the opposite of a 400-flag wall."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+QUALITY_CHOICES = ("high", "balanced", "small")
+
+# Hardware encoders use quality knobs that are close enough to CRF to be useful.
+HARDWARE_CODECS = {
+    "h264_nvenc", "hevc_nvenc", "av1_nvenc",
+    "h264_qsv", "hevc_qsv", "av1_qsv",
+    "h264_videotoolbox", "hevc_videotoolbox",
+    "h264_vaapi", "hevc_vaapi",
+}
+
+
+@dataclass(frozen=True)
+class Preset:
+    name: str
+    summary: str
+    container: str
+    video_codec: str | None
+    crf: dict[str, int]
+    encoder_preset: str
+    audio_codec: str | None
+    audio_bitrate: str | None = None
+    max_width: int | None = None
+    max_height: int | None = None
+    faststart: bool = False
+    pix_fmt: str | None = "yuv420p"
+    extra: tuple[str, ...] = ()
+    kind: str = "av"
+    category: str = "general"
+    gif_fps: int = 12
+    gif_width: int = 640
+    tone_map: bool = False
+    prefer_hw: bool = False
+    aspect: float | None = None
+    fit: str = "crop"
+
+    def public(self) -> dict:
+        return {
+            "name": self.name,
+            "summary": self.summary,
+            "container": self.container,
+            "codec": self.video_codec,
+            "audio": self.audio_codec,
+            "category": self.category,
+            "kind": self.kind,
+        }
+
+
+PRESETS: dict[str, Preset] = {
+    "auto": Preset(
+        "auto", "Pick a sensible recipe from the input (recommended)",
+        ".mp4", "libx264", {"high": 19, "balanced": 22, "small": 26},
+        "medium", "aac", "160k", 1920, 1080, True, "yuv420p",
+        ("-profile:v", "high"), category="smart",
+    ),
+    "web": Preset(
+        "web", "H.264 + AAC MP4 that plays everywhere on the web",
+        ".mp4", "libx264", {"high": 19, "balanced": 22, "small": 26},
+        "medium", "aac", "160k", 1920, 1080, True, "yuv420p",
+        ("-profile:v", "high"), category="delivery", prefer_hw=True,
+    ),
+    "web-4k": Preset(
+        "web-4k", "4K H.264 for high-resolution screens and YouTube",
+        ".mp4", "libx264", {"high": 18, "balanced": 21, "small": 25},
+        "slow", "aac", "192k", 3840, 2160, True, "yuv420p",
+        ("-profile:v", "high"), category="delivery",
+    ),
+    "social": Preset(
+        "social", "Vertical 1080×1920 MP4 for Reels, Shorts and Stories",
+        ".mp4", "libx264", {"high": 20, "balanced": 23, "small": 27},
+        "medium", "aac", "128k", 1080, 1920, True, "yuv420p",
+        ("-profile:v", "high"), category="delivery", prefer_hw=True, aspect=9 / 16,
+    ),
+    "square": Preset(
+        "square", "Square 1080×1080 MP4 for feed posts",
+        ".mp4", "libx264", {"high": 20, "balanced": 23, "small": 27},
+        "medium", "aac", "128k", 1080, 1080, True, "yuv420p",
+        ("-profile:v", "high"), category="delivery", prefer_hw=True, aspect=1.0,
+    ),
+    "mobile": Preset(
+        "mobile", "Small 720p file that is kind to data plans",
+        ".mp4", "libx264", {"high": 23, "balanced": 26, "small": 29},
+        "medium", "aac", "96k", 1280, 720, True, "yuv420p",
+        ("-profile:v", "main"), category="delivery", prefer_hw=True,
+    ),
+    "preview": Preset(
+        "preview", "Fast, light 720p draft for review links",
+        ".mp4", "libx264", {"high": 24, "balanced": 28, "small": 32},
+        "veryfast", "aac", "96k", 1280, 720, True, "yuv420p",
+        ("-profile:v", "main"), category="delivery", prefer_hw=True,
+    ),
+    "archive": Preset(
+        "archive", "HEVC + FLAC master copy in Matroska",
+        ".mkv", "libx265", {"high": 18, "balanced": 20, "small": 23},
+        "medium", "flac", None, None, None, False, None,
+        ("-x265-params", "log-level=error"), category="archive",
+    ),
+    "archive-h264": Preset(
+        "archive-h264", "Conservative H.264 + FLAC master for maximum compatibility",
+        ".mkv", "libx264", {"high": 15, "balanced": 18, "small": 21},
+        "slow", "flac", None, None, None, False, "yuv420p",
+        ("-profile:v", "high"), category="archive",
+    ),
+    "av1": Preset(
+        "av1", "Next-gen AV1, often 30–50% smaller than H.264",
+        ".mp4", "libaom-av1", {"high": 28, "balanced": 32, "small": 38},
+        "6", "aac", "128k", 1920, 1080, True, "yuv420p",
+        ("-row-mt", "1", "-cpu-used", "6", "-b:v", "0"), category="codec",
+    ),
+    "vp9": Preset(
+        "vp9", "Royalty-free VP9 + Opus for the open web",
+        ".webm", "libvpx-vp9", {"high": 30, "balanced": 34, "small": 40},
+        "2", "libopus", "128k", 1920, 1080, False, "yuv420p",
+        ("-row-mt", "1", "-cpu-used", "2", "-b:v", "0"), category="codec",
+    ),
+    "cinema": Preset(
+        "cinema", "Apple ProRes 422 editing master with PCM audio",
+        ".mov", "prores_ks", {"high": 6, "balanced": 9, "small": 12},
+        "", "pcm_s16le", None, None, None, False, None,
+        ("-profile:v", "3", "-vendor", "apl0"), category="archive",
+    ),
+    "hdr": Preset(
+        "hdr", "10-bit HEVC HDR master with metadata preserved",
+        ".mkv", "libx265", {"high": 17, "balanced": 20, "small": 24},
+        "medium", "flac", None, None, None, False, "yuv420p10le",
+        ("-x265-params", "log-level=error:hdr10=1"), category="archive",
+    ),
+    "audio": Preset(
+        "audio", "Extract clean Opus audio (small and modern)",
+        ".ogg", None, {}, "", "libopus", "128k", kind="audio", category="audio",
+    ),
+    "podcast": Preset(
+        "podcast", "Loudness-friendly MP3 for spoken word",
+        ".mp3", None, {}, "", "libmp3lame", "128k", kind="audio", category="audio",
+    ),
+    "gif": Preset(
+        "gif", "Smooth, dithered GIF with a generated palette",
+        ".gif", None, {}, "", None, None, kind="gif", category="animation",
+    ),
+    "thumbnail": Preset(
+        "thumbnail", "A single beautiful still frame",
+        ".jpg", None, {}, "", None, None, kind="thumbnail", category="image",
+    ),
+}
+
+ALIASES = {
+    "webm": "vp9",
+    "hevc": "archive",
+    "h265": "archive",
+    "mp3": "podcast",
+    "opus": "audio",
+    "jpg": "thumbnail",
+    "still": "thumbnail",
+    "reels": "social",
+    "shorts": "social",
+    "draft": "preview",
+    "4k": "web-4k",
+}
+
+
+def get(name: str) -> Preset:
+    key = (name or "auto").lower().strip()
+    key = ALIASES.get(key, key)
+    try:
+        return PRESETS[key]
+    except KeyError:
+        raise KeyError(f"unknown preset {name!r} (choose from {', '.join(sorted(PRESETS))})") from None
+
+
+def names() -> list[str]:
+    return sorted(PRESETS)
+
+
+def crf_for(preset: Preset, quality: str) -> int | None:
+    if not preset.crf:
+        return None
+    return preset.crf.get(quality, preset.crf["balanced"])
+
+
+def audio_for_container(preset: Preset, suffix: str) -> tuple[str | None, str | None]:
+    """Pick a sane audio codec for the container, even if the preset differs."""
+    suffix = suffix.lower()
+    if preset.kind == "audio":
+        if suffix in (".mp3",):
+            return "libmp3lame", preset.audio_bitrate or "192k"
+        if suffix in (".m4a", ".aac"):
+            return "aac", preset.audio_bitrate or "192k"
+        if suffix in (".wav",):
+            return "pcm_s16le", None
+        if suffix in (".flac",):
+            return "flac", None
+        if suffix in (".opus", ".ogg"):
+            return "libopus", preset.audio_bitrate or "128k"
+        return preset.audio_codec, preset.audio_bitrate
+    if suffix in (".webm",):
+        return "libopus", "128k"
+    if suffix in (".mkv",):
+        return preset.audio_codec or "aac", preset.audio_bitrate or "160k"
+    if suffix in (".mp3",):
+        return "libmp3lame", "192k"
+    if suffix in (".wav",):
+        return "pcm_s16le", None
+    if suffix in (".flac",):
+        return "flac", None
+    if suffix in (".m4a",):
+        return "aac", preset.audio_bitrate or "160k"
+    return preset.audio_codec, preset.audio_bitrate
+
+
+CONTAINER_CODECS = {
+    ".mp4": {"libx264", "libx265", "libaom-av1", "libsvtav1", "aac", "libmp3lame", "flac", *HARDWARE_CODECS},
+    ".m4v": {"libx264", "libx265", "aac", *HARDWARE_CODECS},
+    ".mov": {"libx264", "libx265", "prores_ks", "aac", "libmp3lame", "pcm_s16le", "pcm_s24le", *HARDWARE_CODECS},
+    ".webm": {"libvpx-vp9", "libaom-av1", "libsvtav1", "libopus", "libvorbis"},
+    ".mkv": {"libx264", "libx265", "libaom-av1", "libsvtav1", "libvpx-vp9", "prores_ks", "aac", "libopus", "flac", "libmp3lame", "pcm_s16le", *HARDWARE_CODECS},
+    ".avi": {"libx264", "libmp3lame"},
+    ".ogg": {"libopus", "libvorbis"},
+    ".opus": {"libopus"},
+    ".mp3": {"libmp3lame"},
+    ".flac": {"flac"},
+    ".wav": {"pcm_s16le", "pcm_s24le"},
+    ".m4a": {"aac", "libmp3lame"},
+    ".aac": {"aac"},
+    ".jpg": {"mjpeg"},
+    ".jpeg": {"mjpeg"},
+    ".png": {"png"},
+    ".webp": {"libwebp"},
+    ".gif": {"gif"},
+}
+
+
+def validate_container(codec: str, suffix: str) -> str | None:
+    allowed = CONTAINER_CODECS.get(suffix.lower())
+    if allowed is None:
+        return f"unknown output container {suffix!r} (try .mp4, .mkv, .webm, .mov, .mp3, .opus, .gif)"
+    if codec not in allowed:
+        return f"{codec} cannot be stored in a {suffix} file (try .mkv instead)"
+    return None
+
+
+def grouped() -> dict[str, list[Preset]]:
+    groups: dict[str, list[Preset]] = {}
+    for preset in PRESETS.values():
+        groups.setdefault(preset.category, []).append(preset)
+    for items in groups.values():
+        items.sort(key=lambda p: p.name)
+    return groups

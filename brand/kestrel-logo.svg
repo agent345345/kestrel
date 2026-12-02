@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320" role="img" aria-label="Kestrel — media, mastered.">
+  <title>Kestrel — media, mastered.</title>
+  <defs>
+    <radialGradient id="tile" cx="0.28" cy="0.12" r="1.15">
+      <stop offset="0" stop-color="#111c30"/>
+      <stop offset="1" stop-color="#060a12"/>
+    </radialGradient>
+    <linearGradient id="amber" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#f5a524"/>
+      <stop offset="1" stop-color="#ffd27a"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f9f92"/>
+      <stop offset="1" stop-color="#7ff0dc"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="24" y="40" width="240" height="240" rx="58" fill="url(#tile)"/>
+  <rect x="24.75" y="40.75" width="238.5" height="238.5" rx="57.25" fill="none"
+        stroke="#ffffff" stroke-opacity="0.06" stroke-width="1.5"/>
+
+  <g transform="translate(24 40) scale(0.46875)">
+    <path d="M196 120 V392" stroke="url(#amber)" stroke-width="54"/>
+    <path d="M208 252 L396 108" stroke="url(#amber)" stroke-width="54"/>
+    <path d="M208 260 L396 404" stroke="url(#teal)" stroke-width="54"/>
+    <g stroke="#0a1018" stroke-width="12">
+      <path d="M330 155 L374 192"/>
+      <path d="M362 128 L406 165"/>
+      <path d="M334 355 L378 318"/>
+      <path d="M366 382 L410 345"/>
+    </g>
+    <circle cx="195" cy="147" r="11" fill="#0a1018"/>
+    <path d="M214 138 L240 146 L214 154 Z" fill="#ffd27a"/>
+  </g>
+
+  <text x="304" y="196"
+        font-family="Inter, ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+        font-size="132" font-weight="700" letter-spacing="-5" fill="#f4f7ff">kestrel</text>
+  <text x="310" y="240"
+        font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        font-size="22" letter-spacing="8.5" fill="#f5a524">MEDIA, MASTERED.</text>
+</svg>

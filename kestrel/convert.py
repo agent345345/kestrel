@@ -1,0 +1,736 @@
+"""The `kestrel convert` engine: intent in, sensible command out."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import BRAND, presets as preset_mod
+from .engine import Engine, KestrelError
+from .presets import Preset
+from .probe import summarize
+from .progress import Reporter
+from .util import (
+    Palette,
+    default_output,
+    ensure_even,
+    human_bytes,
+    parse_size,
+    parse_time,
+    shell_join,
+    temp_output,
+)
+
+
+@dataclass
+class Plan:
+    commands: list[list[str]]
+    weights: list[float]
+    output: Path
+    duration_us: int
+    headline: str
+    details: list[tuple[str, str]] = field(default_factory=list)
+    target_bytes: int | None = None
+    cleanup: list[Path] = field(default_factory=list)
+    preset_name: str = ""
+
+
+@dataclass
+class ConvertOptions:
+    inputs: list[Path]
+    output: Path | None = None
+    outdir: Path | None = None
+    preset: str = "auto"
+    quality: str = "balanced"
+    codec: str | None = None
+    crf: int | None = None
+    resolution: str | None = None
+    fps: float | None = None
+    audio_codec: str | None = None
+    audio_bitrate: str | None = None
+    no_audio: bool = False
+    start: str | None = None
+    end: str | None = None
+    duration: str | None = None
+    target_size: str | None = None
+    target_bitrate: str | None = None
+    at: str | None = None
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+    verbose: bool = False
+    hw: str = "none"
+    loudnorm: bool = False
+    loudnorm_target: float = -16.0
+    burn_subtitles: bool = False
+    subtitle_file: str | None = None
+    tonemap: bool = False
+    rotate: int | None = None
+    flip: str | None = None
+    speed: float | None = None
+    metadata: list[str] = field(default_factory=list)
+    strip_metadata: bool = False
+    faststart: bool | None = None
+    two_pass: bool = False
+    progress: str = "auto"
+    explain: bool = False
+    log_file: Path | None = None
+
+
+def _resolve_dims(width: int, height: int, cap_w: int | None, cap_h: int | None) -> tuple[int, int] | None:
+    if not width or not height or not cap_w or not cap_h:
+        return None
+    ratio = min(cap_w / width, cap_h / height, 1.0)
+    if ratio >= 1.0:
+        return None
+    if cap_w / width <= cap_h / height:
+        target_w = ensure_even(max(2, round(width * ratio)))
+        return target_w, -2
+    target_h = ensure_even(max(2, round(height * ratio)))
+    return -2, target_h
+
+
+def _resolution_override(value: str) -> tuple[int, int] | None:
+    text = value.lower().strip().replace("×", "x")
+    names = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080),
+             "1440p": (2560, 1440), "4k": (3840, 2160), "2160p": (3840, 2160)}
+    if text in names:
+        return names[text]
+    if "x" in text:
+        try:
+            w, h = text.split("x", 1)
+            return int(w), int(h)
+        except ValueError:
+            pass
+    raise KestrelError(f"cannot understand resolution {value!r}",
+                      "try 1080p, 720p, 1280x720 or 4k")
+
+
+def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
+    start = parse_time(opts.start) if opts.start else 0.0
+    duration = parse_time(opts.duration) if opts.duration else None
+    end = parse_time(opts.end) if opts.end else None
+    args: list[str] = []
+    if start:
+        args += ["-ss", f"{start:.6f}"]
+    if duration is None and end is not None:
+        duration = max(0.0, end - start)
+    if duration is not None:
+        if duration <= 0:
+            raise KestrelError("the trim window is empty", "check --start/--end/--duration")
+        args += ["-t", f"{duration:.6f}"]
+    return start, duration, args
+
+
+def _parse_bitrate(value: str | None, fallback: float = 128.0) -> float:
+    if not value:
+        return fallback
+    text = str(value).strip().lower()
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kmg]?)", text)
+    if not match:
+        return fallback
+    amount = float(match.group(1))
+    unit = match.group(2)
+    return amount * {"": 1.0, "k": 1.0, "m": 1000.0, "g": 1000_000.0}[unit]
+
+
+def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
+    suffix = preset.container
+    if opts.output:
+        out = opts.output.expanduser()
+        if len(opts.inputs) > 1 or out.is_dir() or str(opts.output).endswith(os.sep):
+            return out / default_output(input_path, suffix).name
+        return out
+    if opts.outdir:
+        return opts.outdir.expanduser() / default_output(input_path, suffix).name
+    return default_output(input_path, suffix)
+
+
+def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Preset,
+                  opts: ConvertOptions, video: dict) -> str | None:
+    parts: list[str] = []
+    if opts.tonemap:
+        parts.append("zscale=t=linear:npl=100")
+        parts.append("format=gbrpf32le")
+        parts.append("zscale=p=bt709")
+        parts.append("tonemap=tonemap=hable:desat=0")
+        parts.append("zscale=t=bt709:m=bt709:r=tv")
+        parts.append("format=yuv420p")
+    if dims:
+        w, h = dims
+        if preset.aspect and w > 0 and h > 0:
+            # Social/square presets promise exact dimensions.  Fill the frame
+            # from the centre (crop) by default, or letterbox with fit="pad".
+            if preset.fit == "pad":
+                parts.append(f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos")
+                parts.append(f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black")
+            else:
+                parts.append(f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos")
+                parts.append(f"crop={w}:{h}")
+        else:
+            parts.append(f"scale={w}:{h}:flags=lanczos")
+    if fps:
+        parts.append(f"fps={fps:g}")
+    if opts.rotate:
+        if opts.rotate == 90:
+            parts.append("transpose=1")
+        elif opts.rotate == 180:
+            parts.append("transpose=1,transpose=1")
+        elif opts.rotate == 270:
+            parts.append("transpose=2")
+        else:
+            raise KestrelError("--rotate must be 90, 180 or 270")
+    if opts.flip == "h":
+        parts.append("hflip")
+    elif opts.flip == "v":
+        parts.append("vflip")
+    elif opts.flip:
+        raise KestrelError("--flip must be h or v")
+    if opts.speed and opts.speed != 1.0:
+        parts.append(f"setpts=PTS/{opts.speed:g}")
+    if opts.burn_subtitles:
+        subtitle_source = opts.subtitle_file or str(opts.inputs[0])
+        escaped = (subtitle_source.replace("\\", "\\\\").replace("'", "\\'")
+                   .replace(":", "\\:").replace(",", "\\,")
+                   .replace("[", "\\[").replace("]", "\\]"))
+        selector = "" if opts.subtitle_file else ":si=0"
+        parts.append(f"subtitles='{escaped}{selector}'")
+    if parts:
+        return ",".join(parts)
+    return None
+
+
+def _atempo_chain(speed: float) -> list[str]:
+    parts: list[str] = []
+    remaining = speed
+    while remaining > 2.0:
+        parts.append("atempo=2.0")
+        remaining /= 2.0
+    while remaining < 0.5:
+        parts.append("atempo=0.5")
+        remaining /= 0.5
+    if abs(remaining - 1.0) > 1e-6:
+        parts.append(f"atempo={remaining:.6g}")
+    return parts
+
+
+def _audio_filter(opts: ConvertOptions) -> str | None:
+    parts: list[str] = []
+    if opts.loudnorm:
+        parts.append(f"loudnorm=I={opts.loudnorm_target:g}:TP=-1.5:LRA=11")
+    if opts.speed and opts.speed != 1.0:
+        parts.extend(_atempo_chain(opts.speed))
+    return ",".join(parts) if parts else None
+
+
+def _hardware_args(codec: str, crf: int) -> list[str]:
+    if codec.endswith("_nvenc"):
+        return ["-preset", "p5", "-rc", "vbr", "-cq", str(crf), "-b:v", "0"]
+    if codec.endswith("_qsv"):
+        return ["-global_quality", str(crf), "-b:v", "0"]
+    if codec.endswith("_videotoolbox"):
+        return ["-q:v", str(crf)]
+    return []
+
+
+def _choose_encoder(engine: Engine, preset: Preset, opts: ConvertOptions,
+                    details: list[tuple[str, str]]) -> tuple[str, list[str], int | None]:
+    codec = opts.codec or preset.video_codec or "libx264"
+    crf = opts.crf if opts.crf is not None else preset_mod.crf_for(preset, opts.quality)
+    extra: list[str] = []
+    if opts.hw and opts.hw != "none":
+        hardware = engine.hardware_encoder(codec, opts.hw)
+        if hardware:
+            details.append(("acceleration", f"{hardware} (hardware)"))
+            if crf is not None:
+                extra += _hardware_args(hardware, crf)
+            codec = hardware
+        else:
+            details.append(("acceleration", f"unavailable for {codec}; using software"))
+    return codec, extra, crf
+
+
+def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Preset:
+    """Choose a preset from the output extension and the shape of the input."""
+    suffix = (opts.output.suffix if opts.output else "").lower()
+    by_suffix = {
+        ".webm": "vp9", ".mkv": "archive", ".mov": "web", ".gif": "gif",
+        ".mp3": "podcast", ".wav": "audio", ".flac": "audio", ".ogg": "audio",
+        ".opus": "audio", ".m4a": "podcast",
+    }
+    if suffix in by_suffix:
+        return preset_mod.get(by_suffix[suffix])
+    info = summarize(engine, input_path)
+    if not info.get("video"):
+        return preset_mod.get("audio")
+    video = info["video"]
+    if video.get("hdr") and not opts.tonemap:
+        return preset_mod.get("hdr")
+    width, height = video.get("width") or 0, video.get("height") or 0
+    if width and height:
+        ratio = width / height
+        if ratio < 0.85:
+            return preset_mod.get("social")
+        if 0.95 <= ratio <= 1.05:
+            return preset_mod.get("square")
+    return preset_mod.get("web")
+
+
+def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions) -> Plan:
+    if preset.kind == "auto":
+        preset = resolve_auto(engine, input_path, opts)
+    info = summarize(engine, input_path)
+    output = _output_for(input_path, preset, opts)
+    suffix = output.suffix.lower()
+    start, duration, time_args = _time_window(opts)
+    duration_s = info.get("duration") or 0.0
+    if duration is not None:
+        duration_us = int(min(duration, duration_s or duration) * 1_000_000)
+    else:
+        duration_us = int(duration_s * 1_000_000)
+    video = info.get("video")
+    audio = info.get("audio")
+    details: list[tuple[str, str]] = [
+        ("input", str(input_path)),
+        ("output", str(output)),
+        ("preset", f"{preset.name} — {preset.summary}"),
+    ]
+
+    # ------------------------------------------------------------- audio only
+    if preset.kind == "audio":
+        if not audio:
+            raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
+        codec, bitrate = preset_mod.audio_for_container(preset, suffix)
+        if opts.audio_codec:
+            codec = opts.audio_codec
+        if opts.audio_bitrate:
+            bitrate = opts.audio_bitrate
+        args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
+        if bitrate:
+            args += ["-b:a", bitrate]
+        af = _audio_filter(opts)
+        if af:
+            args += ["-af", af]
+            details.append(("audio filter", af))
+        if not opts.strip_metadata:
+            args += ["-map_metadata", "0"]
+        args += [str(output)]
+        headline = f"Extract {str(codec).replace('lib', '')} audio at {opts.audio_bitrate or bitrate or 'source quality'}"
+        return Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
+
+    # -------------------------------------------------------------- thumbnail
+    if preset.kind == "thumbnail":
+        if not video:
+            raise KestrelError(f"{input_path.name} has no video track", "thumbnails need a video stream")
+        at = parse_time(opts.at) if opts.at else (duration_s * 0.1 if duration_s else 0)
+        at = min(at, max(0.0, duration_s - 0.05)) if duration_s else at
+        args = ["-ss", f"{at:.3f}", "-i", str(input_path), "-frames:v", "1", "-an",
+                "-map", "0:v:0", "-q:v", "2"]
+        if opts.resolution:
+            dims = _resolution_override(opts.resolution)
+            args += ["-vf", f"scale={dims[0]}:{dims[1]}:flags=lanczos"]
+        args += [str(output)]
+        details.append(("frame at", f"{at:.3f}s"))
+        headline = f"Grab a still frame at {at:.2f}s"
+        return Plan([args], [1.0], output, 0, headline, details, preset_name=preset.name)
+
+    # ------------------------------------------------------------------- GIF
+    if preset.kind == "gif":
+        if not video:
+            raise KestrelError(f"{input_path.name} has no video track", "GIFs need a video stream")
+        fps = opts.fps or preset.gif_fps
+        width = 720
+        if opts.resolution:
+            width = _resolution_override(opts.resolution)[0]
+        vf = (
+            f"fps={fps:g},scale={width}:-1:flags=lanczos,"
+            "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
+        )
+        args = [*time_args, "-i", str(input_path), "-map", "0:v:0", "-an", "-vf", vf,
+                "-loop", "0", str(output)]
+        details.append(("animation", f"{fps:g} fps, {width}px wide, palette-optimised"))
+        headline = f"Animate to GIF at {fps:g} fps and {width}px wide"
+        return Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
+
+    # -------------------------------------------------------- regular transcode
+    if not video:
+        raise KestrelError(f"{input_path.name} has no video track",
+                          "for audio files use `--preset audio`")
+    if suffix not in preset_mod.CONTAINER_CODECS:
+        raise KestrelError(f"cannot write {suffix} files",
+                          "choose .mp4, .mkv, .webm, .mov, .gif, .jpg or an audio extension")
+
+    codec, hw_args, crf = _choose_encoder(engine, preset, opts, details)
+    if not engine.has_encoder(codec):
+        raise KestrelError(f"this engine has no {codec} encoder",
+                          "run `kestrel doctor` to see available encoders, or try `--preset web`")
+    container_error = preset_mod.validate_container(codec, suffix)
+    if container_error:
+        raise KestrelError(container_error, "use .mkv for broad codec support, or pick a compatible preset")
+    details.append(("video", codec))
+
+    args: list[str] = [*time_args, "-i", str(input_path), "-map", "0:v:0"]
+    if opts.no_audio or not audio:
+        args += ["-an"]
+    else:
+        args += ["-map", "0:a?"]
+
+    cap_w, cap_h = preset.max_width, preset.max_height
+    src_w, src_h = video.get("width") or 0, video.get("height") or 0
+    dims = _resolve_dims(src_w, src_h, cap_w, cap_h)
+    if preset.aspect:
+        # Exact-frame presets: choose the target box, then crop/fill to it.
+        if opts.resolution:
+            requested = _resolution_override(opts.resolution)
+            width, height = requested
+            if preset.aspect <= 0.9 and width > height:
+                width, height = height, width
+            elif preset.aspect >= 1.1 and height > width:
+                width, height = height, width
+            elif abs(preset.aspect - 1.0) < 0.01:
+                side = min(width, height)
+                width = height = side
+            dims = (ensure_even(max(2, width)), ensure_even(max(2, height)))
+        elif cap_w and cap_h:
+            dims = (ensure_even(cap_w), ensure_even(cap_h))
+    elif opts.resolution:
+        requested = _resolution_override(opts.resolution)
+        if requested and src_w and src_h:
+            ratio = min(requested[0] / src_w, requested[1] / src_h, 1.0)
+            if ratio < 1.0:
+                if requested[0] / src_w <= requested[1] / src_h:
+                    dims = (ensure_even(max(2, round(src_w * ratio))), -2)
+                else:
+                    dims = (-2, ensure_even(max(2, round(src_h * ratio))))
+            else:
+                dims = None
+        elif requested:
+            dims = requested
+    vf = _video_filter(dims, opts.fps, preset, opts, video)
+    if vf:
+        args += ["-vf", vf]
+        details.append(("filter", vf))
+
+    if preset.name == "cinema" or codec == "prores_ks":
+        args += ["-c:v", codec]
+        if crf is not None:
+            args += ["-qscale:v", str(max(1, min(31, int(crf))))]
+            details.append(("quality", f"qscale {crf} ({opts.quality})"))
+    else:
+        args += ["-c:v", codec]
+        if crf is not None:
+            args += ["-crf", str(crf)]
+            if codec in ("libaom-av1", "libsvtav1", "libvpx-vp9"):
+                args += ["-b:v", "0"]
+            details.append(("quality", f"CRF {crf} ({opts.quality})"))
+        if preset.encoder_preset and codec in ("libx264", "libx265"):
+            args += ["-preset", preset.encoder_preset]
+        if preset.encoder_preset and codec in ("libaom-av1", "libsvtav1") and preset.encoder_preset.isdigit():
+            args += ["-cpu-used", preset.encoder_preset]
+        args += hw_args
+    if preset.pix_fmt:
+        args += ["-pix_fmt", preset.pix_fmt]
+    args += list(preset.extra)
+
+    if not opts.no_audio and audio:
+        acodec, abitrate = preset_mod.audio_for_container(preset, suffix)
+        if opts.audio_codec:
+            acodec = opts.audio_codec
+        if opts.audio_bitrate:
+            abitrate = opts.audio_bitrate
+        if acodec:
+            args += ["-c:a", acodec]
+            if abitrate:
+                args += ["-b:a", abitrate]
+            af = _audio_filter(opts)
+            if af:
+                args += ["-af", af]
+                details.append(("audio filter", af))
+            if opts.loudnorm:
+                args += ["-ar", "48000"]
+            details.append(("audio", f"{acodec}{' @ ' + abitrate if abitrate else ''}"))
+
+    if opts.strip_metadata:
+        args += ["-map_metadata", "-1"]
+    else:
+        args += ["-map_metadata", "0", "-map_chapters", "0"]
+    for item in opts.metadata:
+        if "=" not in item:
+            raise KestrelError(f"metadata must be key=value, got {item!r}")
+        args += ["-metadata", item]
+    faststart = opts.faststart if opts.faststart is not None else preset.faststart
+    if faststart and suffix in (".mp4", ".mov", ".m4a"):
+        args += ["-movflags", "+faststart"]
+    args += [str(output)]
+
+    if crf is not None and codec == "prores_ks":
+        headline = f"ProRes 422 (qscale {crf})"
+    elif crf is not None:
+        headline = f"{codec.replace('lib', '')} video (CRF {crf})"
+    else:
+        headline = preset.summary
+    if audio and not opts.no_audio:
+        headline += " + audio"
+    plan = Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
+
+    # ------------------------------------------------------- target bitrate / size
+    target_bytes = parse_size(opts.target_size) if opts.target_size else None
+    target_kbps = _parse_bitrate(opts.target_bitrate) if opts.target_bitrate else None
+    if target_bytes is not None:
+        if not duration_s:
+            raise KestrelError("cannot target a file size without a known duration",
+                              "trim with --duration or use --crf")
+        # Use the duration actually being encoded, not the whole source.
+        kept = duration if duration is not None else max(0.0, duration_s - start)
+        kept = max(0.1, kept / (opts.speed or 1.0))
+        audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
+        total_kbps = (target_bytes * 8 / 1000.0) / kept * 0.985
+        target_kbps = total_kbps - audio_kbps - 8.0
+        if target_kbps < 80:
+            needed = int((audio_kbps + 80) * 1000 / 8 * kept)
+            raise KestrelError(f"{human_bytes(target_bytes)} is too small for {duration_s:.1f}s of video",
+                              f"try at least {human_bytes(needed)}")
+        if codec not in ("libx264", "libx265"):
+            codec = "libx264"
+            details.append(("codec fallback", "libx264 (reliable two-pass target sizing)"))
+        if target_kbps < 80:
+            raise KestrelError("the requested bitrate is too low for usable video",
+                              "relax --target-size or use a higher target bitrate")
+        plan.headline = f"Hit {human_bytes(target_bytes)} with 2-pass H.264 @ ~{target_kbps:.0f} kbit/s"
+    if target_kbps is not None:
+        if codec not in ("libx264", "libx265"):
+            details.append(("codec fallback", "libx264 (reliable two-pass target sizing)"))
+            codec = "libx264"
+        plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
+                            duration_s, target_kbps, target_bytes, audio, plan)
+    return plan
+
+
+def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
+                 codec: str, vf: str | None, time_args: list[str], duration_s: float,
+                 target_kbps: float, target_bytes: int | None, audio: dict | None,
+                 base_plan: Plan) -> Plan:
+    output = base_plan.output
+    suffix = output.suffix.lower()
+    audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
+    passlog = output.parent / f".kestrel-pass-{os.getpid()}-{uuid.uuid4().hex[:6]}"
+    common = [*time_args, "-i", str(input_path), "-map", "0:v:0"]
+    if vf:
+        common += ["-vf", vf]
+    common += ["-c:v", codec, "-b:v", f"{max(1, int(target_kbps))}k",
+               "-maxrate", f"{max(1, int(target_kbps * 1.5))}k",
+               "-bufsize", f"{max(1, int(target_kbps * 3))}k",
+               "-passlogfile", str(passlog)]
+    if preset.encoder_preset and codec in ("libx264", "libx265"):
+        common += ["-preset", preset.encoder_preset]
+    if preset.pix_fmt:
+        common += ["-pix_fmt", preset.pix_fmt]
+    if opts.two_pass or target_bytes is not None:
+        first = [*common, "-pass", "1", "-an", "-f", "null", os.devnull]
+        second = [*common, "-pass", "2"]
+    else:
+        first = None
+        second = [*common]
+    if audio and not opts.no_audio:
+        acodec, abitrate = preset_mod.audio_for_container(preset, suffix)
+        if opts.audio_codec:
+            acodec = opts.audio_codec
+        if opts.audio_bitrate:
+            abitrate = opts.audio_bitrate
+        second += ["-map", "0:a?", "-c:a", acodec or "aac", "-b:a", abitrate or "128k"]
+        af = _audio_filter(opts)
+        if af:
+            second += ["-af", af]
+    else:
+        second += ["-an"]
+    if opts.strip_metadata:
+        second += ["-map_metadata", "-1"]
+    else:
+        second += ["-map_metadata", "0", "-map_chapters", "0"]
+    for item in opts.metadata:
+        if "=" in item:
+            second += ["-metadata", item]
+    faststart = opts.faststart if opts.faststart is not None else preset.faststart
+    if faststart and suffix in (".mp4", ".mov", ".m4a"):
+        second += ["-movflags", "+faststart"]
+    second += [str(output)]
+    commands = [first, second] if first else [second]
+    weights = [0.45, 0.55] if first else [1.0]
+    cleanup = [Path(f"{passlog}-0.log"), Path(f"{passlog}-0.log.mbtree")]
+    return Plan(commands, weights, output, base_plan.duration_us, base_plan.headline,
+                base_plan.details + [("target", human_bytes(target_bytes))] if target_bytes else base_plan.details,
+                target_bytes=target_bytes, cleanup=cleanup, preset_name=base_plan.preset_name)
+
+
+def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
+             silent: bool = False, on_progress=None) -> dict:
+    output = plan.output
+    if output.exists() and not opts.force:
+        raise KestrelError(f"{output} already exists",
+                          "choose another name with -o, or pass --force to replace it")
+    if output.resolve() == Path(opts.inputs[0]).resolve():
+        raise KestrelError("input and output are the same file", "pick another output name")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if opts.dry_run:
+        for command in plan.commands:
+            print(shell_join(engine.build_command(command)))
+        return {"dry_run": True, "output": str(output),
+                "commands": [engine.build_command(command) for command in plan.commands],
+                "details": plan.details}
+
+    tmp = temp_output(output)
+    commands: list[list[str]] = []
+    for command in plan.commands:
+        if command[-1] == str(output):
+            commands.append(command[:-1] + [str(tmp)])
+        else:
+            commands.append(command)
+    started = time.monotonic()
+    report_mode = "none" if silent or opts.json or opts.quiet else opts.progress
+    reporter = Reporter(report_mode, plan.duration_us, palette=palette)
+    reporter.start(engine.build_command(commands[-1]), str(output))
+    try:
+        for index, (command, weight) in enumerate(zip(commands, plan.weights)):
+            base = sum(plan.weights[:index])
+            stage = f"pass{index + 1}" if len(commands) > 1 else "encode"
+
+            def callback(update, base=base, weight=weight, stage=stage):
+                scaled = base * 100.0 + (update.percent or 0.0) / 100.0 * weight * 100.0
+                update.percent = scaled
+                update.stage = stage
+                if on_progress:
+                    on_progress(scaled, update, index + 1, len(commands))
+                reporter.update(update, stage=stage, percent=scaled)
+
+            engine.run(command, total_us=plan.duration_us, on_progress=callback,
+                       stage=stage, progress=(report_mode != "none"))
+        elapsed = time.monotonic() - started
+        if not tmp.exists() or tmp.stat().st_size == 0:
+            raise KestrelError("the engine reported success but produced no output",
+                              "the input may be empty; try `kestrel probe`")
+        tmp.replace(output)
+        reporter.finish(True)
+    except Exception:
+        reporter.finish(False)
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        raise
+    finally:
+        for leftover in plan.cleanup:
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+
+    result = {
+        "input": str(opts.inputs[0]) if len(opts.inputs) == 1 else None,
+        "output": str(output),
+        "size": output.stat().st_size,
+        "size_human": human_bytes(output.stat().st_size),
+        "seconds": round(elapsed, 2),
+        "headline": plan.headline,
+        "preset": plan.preset_name or opts.preset,
+        "quality": opts.quality,
+        "target": plan.target_bytes,
+    }
+    try:
+        after = summarize(engine, output)
+        result["duration"] = after.get("duration")
+        result["video"] = after.get("video")
+        result["audio"] = after.get("audio")
+        if result["duration"] and plan.duration_us:
+            speed = (plan.duration_us / 1e6) / max(elapsed, 0.001)
+            result["speed"] = round(speed, 2)
+    except KestrelError:
+        pass
+    if plan.target_bytes:
+        result["target_hit"] = abs(result["size"] - plan.target_bytes) / plan.target_bytes <= 0.10
+    if opts.log_file:
+        opts.log_file.parent.mkdir(parents=True, exist_ok=True)
+        opts.log_file.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return result
+
+
+def _print_plan(engine: Engine, plan: Plan, palette: Palette, explain: bool = False) -> None:
+    print(f"  {palette.dim('→')} {plan.output}")
+    print(f"  {palette.dim(plan.headline)}")
+    for key, value in plan.details:
+        print(f"    {palette.dim(key.ljust(12))} {value}")
+    if explain:
+        print()
+        print(palette.bold("  Engine command"))
+        for command in plan.commands:
+            full = engine.build_command(command)
+            print("   ", palette.dim(shell_join(full)))
+        print()
+        print(palette.dim("  Flags that matter:"))
+        print(f"    {palette.amber('-c:v')} encoder     {palette.amber('-crf')} quality (lower is better)")
+        print(f"    {palette.amber('-preset')} speed    {palette.amber('-movflags +faststart')} web-friendly MP4")
+        print(f"    {palette.amber('-map')} streams      {palette.amber('-map_metadata')} tags/chapters")
+
+
+def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
+    if opts.quality not in preset_mod.QUALITY_CHOICES:
+        raise KestrelError(f"unknown quality {opts.quality!r}", "choose high, balanced or small")
+    if not opts.inputs:
+        raise KestrelError("no input files", "usage: kestrel convert INPUT [-o OUTPUT] --preset web")
+    for path in opts.inputs:
+        if not path.exists():
+            raise KestrelError(f"no such file: {path}", "check the path and quote names with spaces")
+    if len(opts.inputs) > 1 and opts.output and not opts.outdir and not opts.output.is_dir():
+        raise KestrelError("several inputs need an output folder",
+                          "use --outdir DIR or pass a directory to -o")
+    if opts.speed is not None and not (0.25 <= opts.speed <= 4.0):
+        raise KestrelError("--speed must be between 0.25 and 4", "use 0.5 for half speed or 2 for double")
+    if opts.burn_subtitles and not opts.subtitle_file:
+        # Validate that an embedded subtitle exists, with a friendly message.
+        info = summarize(engine, opts.inputs[0])
+        if not info.get("subtitles"):
+            raise KestrelError(f"{opts.inputs[0].name} has no subtitle stream",
+                              "pass --subtitle-file FILE to burn an external subtitle")
+
+    results: list[dict] = []
+    for input_path in opts.inputs:
+        try:
+            preset = preset_mod.get(opts.preset)
+        except KeyError as exc:
+            raise KestrelError(str(exc), f"available presets: {', '.join(preset_mod.names())}") from None
+        if preset.kind == "auto":
+            preset = resolve_auto(engine, input_path, opts)
+        plan = build_plan(engine, input_path, preset, opts)
+        if not opts.json and not opts.quiet:
+            if len(opts.inputs) > 1:
+                print(f"\n{palette.bold(input_path.name)}")
+            if opts.explain or opts.dry_run:
+                _print_plan(engine, plan, palette, explain=opts.explain)
+            else:
+                print(f"  {palette.dim('→')} {plan.output}", flush=True)
+                print(f"  {palette.dim(plan.headline)}", flush=True)
+        result = _execute(engine, plan, opts, palette)
+        results.append(result)
+        if opts.json or opts.quiet or result.get("dry_run"):
+            continue
+        print(
+            f"  {palette.green('✓')} done in {result['seconds']:.1f}s"
+            f"  {palette.dim('·')} {result['size_human']}"
+            + (f"  {palette.dim('·')} {result.get('speed', 0):.2f}× realtime" if result.get("speed") else "")
+        )
+        if result.get("target"):
+            delta = (result["size"] - result["target"]) / result["target"] * 100
+            print(f"  {palette.dim('target')} {human_bytes(result['target'])}  {palette.green('hit') if result.get('target_hit') else palette.amber(f'{delta:+.1f}%')}")
+
+    if opts.json:
+        print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
+    elif not opts.quiet and not opts.dry_run and len(results) == 1 and results[0].get("size"):
+        print(f"\n  {palette.amber(BRAND)} {palette.dim('·')} {results[0]['size_human']} written")
+    return 0

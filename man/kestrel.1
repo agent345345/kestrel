@@ -1,0 +1,173 @@
+.TH KESTREL 1 "December 2026" "Kestrel 2.0.0" "User Commands"
+.SH NAME
+kestrel \- media, mastered. A safer, more explanatory media toolkit.
+.SH SYNOPSIS
+.B kestrel
+.I command
+.RI [ options ]
+.RI [ files ]
+.br
+.B kestrel
+.I INPUT
+.RI [ options ]
+.SH DESCRIPTION
+.B Kestrel
+is a front-end for the bundled
+.B Kestrel Media Engine
+(FFmpeg 7.0.2 core). It provides named presets, refusal to overwrite by
+default, atomic output writes, live progress with ETA, size-targeted
+two-pass encoding, batch and watch modes, declarative recipes, quality
+measurement and a local studio.
+.PP
+A bare file path is treated as
+.BR "convert path" .
+Run
+.B kestrel \-\-help
+or
+.B kestrel \fIcommand\fR \-\-help
+for the full option list.
+.SH COMMANDS
+.TP
+.B convert, compress
+Convert media with a preset. Options include
+.BR \-p/\-\-preset ,
+.BR \-q/\-\-quality ,
+.BR \-\-resolution ,
+.BR \-\-start/\-\-end/\-\-duration ,
+.BR \-\-target\-size ,
+.BR \-\-target\-bitrate ,
+.BR \-\-hw ,
+.BR \-\-loudnorm ,
+.BR \-\-burn\-subtitles ,
+.BR \-\-tonemap ,
+.BR \-\-rotate ,
+.BR \-\-flip ,
+.BR \-\-speed ,
+.BR \-\-metadata ,
+.BR \-\-strip\-metadata ,
+.BR \-\-dry\-run ,
+.BR \-\-explain ,
+.BR \-\-json .
+.TP
+.B probe
+Show container, duration, streams, bitrate and playback compatibility.
+.TP
+.B trim
+Losslessly cut a clip, or re-encode with
+.BR \-\-reencode .
+.TP
+.B gif
+Create a palette-optimised GIF.
+.TP
+.B thumb
+Grab a still frame, a contact sheet with
+.BR \-\-grid ,
+or scene changes with
+.BR \-\-smart .
+.TP
+.B audio
+Extract, convert or loudness-normalise audio.
+.TP
+.B concat
+Join clips; stream copy when codecs and resolutions match, otherwise
+.BR \-\-reencode .
+.TP
+.B batch
+Convert many files in parallel with a resumable manifest.
+.TP
+.B watch
+Watch a folder and convert new media.
+.TP
+.B recipe
+Run a declarative JSON pipeline.
+.TP
+.B compare
+Measure VMAF, SSIM or PSNR between a reference and an encode.
+.TP
+.B bench
+Benchmark presets on a short sample.
+.TP
+.B doctor
+Report engine version, branding, encoders, filters and hardware support.
+.TP
+.B presets
+List or explain conversion recipes.
+.TP
+.B config
+Read or write
+.IR ~/.config/kestrel/config.toml .
+.TP
+.B studio
+Start the local drag-and-drop web studio.
+.TP
+.B completion
+Print a bash, zsh or fish completion script.
+.TP
+.B explain
+Translate an FFmpeg command into plain English.
+.TP
+.B engine
+Run the bundled engine directly; all following arguments are passed through.
+.SH GLOBAL OPTIONS
+.TP
+.BI \-\-engine " PATH"
+Use a specific engine binary.
+.TP
+.BI \-\-probe " PATH"
+Use a specific probe binary.
+.TP
+.B \-\-no\-color
+Disable ANSI colour.
+.TP
+.B \-\-verbose
+Show the engine's own log when a command fails.
+.TP
+.B \-\-version
+Print the Kestrel version.
+.SH ENVIRONMENT
+.TP
+.B KESTREL_ENGINE
+Path to an FFmpeg-compatible engine.
+.TP
+.B KESTREL_PROBE
+Path to an ffprobe-compatible probe.
+.TP
+.B KESTREL_CONFIG
+Override the configuration file location.
+.TP
+.B NO_COLOR
+Disable colour when present.
+.SH FILES
+.TP
+.I ~/.config/kestrel/config.toml
+Persistent defaults.
+.TP
+.I kestrel-batch.json
+Batch manifest written into the output folder.
+.TP
+.I .kestrel-watch.json
+Watcher state written into the output folder.
+.SH EXIT STATUS
+0 on success, 2 for invalid usage or a refused operation, 127 when the engine
+is missing, 130 when interrupted. Batch returns 1 if any job failed.
+.SH EXAMPLES
+.nf
+kestrel convert holiday.mov \-o holiday.mp4 \-\-preset web
+kestrel compress talk.mov \-o talk.mp4 \-\-target\-size 25M
+kestrel convert master.mov \-o short.mp4 \-\-preset social \-\-start 0:12 \-\-duration 0:30
+kestrel trim clip.mp4 \-\-start 0:10 \-\-end 0:20
+kestrel gif clip.mp4 \-\-start 2 \-\-duration 4 \-\-width 720
+kestrel compare source.mov encoded.mp4 \-\-metric vmaf
+kestrel batch \(aqclips/*.mov\(aq \-o delivered \-p web \-j 4 \-\-resume
+kestrel explain \-\- \-i in.mp4 \-c:v libx264 \-crf 22 out.mp4
+kestrel studio
+.fi
+.SH SEE ALSO
+.BR ffmpeg (1),
+.BR ffprobe (1).
+.PP
+Full documentation: https://github.com/agent345345/kestrel
+.SH LICENSE
+GNU General Public License, version 3 or later. The bundled engine is FFmpeg
+and retains the FFmpeg copyright and licence. Kestrel is independent and is
+not affiliated with or endorsed by the FFmpeg project.

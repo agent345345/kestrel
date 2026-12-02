@@ -1,0 +1,403 @@
+"""Find, inspect and drive the underlying media engine."""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .util import Palette, engine_candidates, human_bitrate, probe_candidates
+
+
+class KestrelError(Exception):
+    """An expected failure that should be shown without a traceback."""
+
+    def __init__(self, message: str, hint: str | None = None, code: int = 2, log: str = ""):
+        super().__init__(message)
+        self.message = message
+        self.hint = hint
+        self.code = code
+        self.log = log
+
+    def render(self, palette: Palette | None = None) -> str:
+        p = palette or Palette(enabled=False)
+        text = f"{p.red('kestrel: error:')} {self.message}"
+        if self.hint:
+            text += f"\n  {p.amber('hint:')} {self.hint}"
+        return text
+
+
+class EngineNotFound(KestrelError):
+    def __init__(self):
+        super().__init__(
+            "no media engine found",
+            "install Kestrel with its bundled engine, or set KESTREL_ENGINE=/path/to/kestrel-core",
+            code=127,
+        )
+
+
+@dataclass
+class RunResult:
+    ok: bool
+    returncode: int
+    stderr: str
+    seconds: float
+    output: Path | None = None
+
+
+@dataclass
+class ProgressUpdate:
+    percent: float | None = None
+    out_time_us: int = 0
+    speed: float | None = None
+    fps: float | None = None
+    bitrate: str | None = None
+    frame: int | None = None
+    stage: str = "encoding"
+
+
+HINTS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"Unknown encoder '([^']+)'"),
+     "that encoder is not in this engine build; run `kestrel doctor` to list what is available"),
+    (re.compile(r"Unknown decoder '([^']+)'"),
+     "this engine cannot decode that format; try re-encoding the source elsewhere first"),
+    (re.compile(r"No such file or directory", re.I),
+     "check the input path — quote paths that contain spaces"),
+    (re.compile(r"Invalid data found when processing input", re.I),
+     "the file looks corrupt or is not really a media file; try `kestrel probe`"),
+    (re.compile(r"moov atom not found", re.I),
+     "the MP4 was not finalised (interrupted download/recording); re-download or repair it"),
+    (re.compile(r"height not divisible by 2|width not divisible by 2", re.I),
+     "the encoder needs even dimensions; add `--resolution 1080p` or scale to an even size"),
+    (re.compile(r"Permission denied", re.I),
+     "the output directory is not writable; pick another with `-o`"),
+    (re.compile(r"No space left on device", re.I),
+     "free some disk space or write to another drive"),
+    (re.compile(r"Stream map '([^']+)' matches no streams", re.I),
+     "the stream selector does not exist in this file; `kestrel probe` shows what is there"),
+    (re.compile(r"Could not find tag for codec (\w+) in stream #\d+", re.I),
+     "that codec cannot be stored in the chosen container; try .mkv or .webm"),
+    (re.compile(r"Subtitle encoding currently only possible from text to text", re.I),
+     "burn the subtitle into the picture instead of converting it (use `--burn-subtitles`)"),
+    (re.compile(r"Error while opening encoder", re.I),
+     "an encoder option is invalid for this codec; try a preset, e.g. `--preset web`"),
+    (re.compile(r"Protocol not found", re.I),
+     "the input URL scheme is unsupported (this build may lack https/rtmp support)"),
+    (re.compile(r"Output file #\d+ does not contain any stream", re.I),
+     "nothing was selected for output; remove `-map`/`-vn`/`-an` conflicts"),
+    (re.compile(r"No such filter|Filter not found", re.I),
+     "this build is missing a filter that the chosen option needs; run `kestrel doctor`"),
+    (re.compile(r"Conversion failed", re.I),
+     "the engine stopped early; re-run with `--verbose` to see the full log"),
+]
+
+
+def explain_error(stderr: str) -> str | None:
+    for pattern, hint in HINTS:
+        if pattern.search(stderr):
+            return hint
+    return None
+
+
+HW_MAP = {
+    "libx264": ("h264_nvenc", "h264_qsv", "h264_videotoolbox", "h264_vaapi"),
+    "libx265": ("hevc_nvenc", "hevc_qsv", "hevc_videotoolbox", "hevc_vaapi"),
+    "libaom-av1": ("av1_nvenc", "av1_qsv"),
+    "libsvtav1": ("av1_nvenc", "av1_qsv"),
+}
+
+BUNDLED_ENCODERS = {
+    "h264": "libx264",
+    "h265": "libx265",
+    "vp9": "libvpx-vp9",
+    "av1": "libaom-av1",
+    "aac": "aac",
+    "opus": "libopus",
+    "mp3": "libmp3lame",
+    "flac": "flac",
+    "prores": "prores_ks",
+}
+
+BUNDLED_FILTERS = {
+    "scale": "scale",
+    "subtitles": "subtitles",
+    "loudnorm": "loudnorm",
+    "palettegen": "palettegen",
+    "vmaf": "libvmaf",
+    "tonemap": "tonemap",
+    "zscale": "zscale",
+    "drawtext": "drawtext",
+}
+
+
+class Engine:
+    """A thin, well-behaved wrapper around an ffmpeg-compatible binary."""
+
+    def __init__(self, path: Path | None = None, probe: Path | None = None, verbose: bool = False):
+        self.path = self._find(path)
+        self.probe_path = self._find_probe(probe)
+        self.verbose = verbose
+        self._version: str | None = None
+        self._encoders: set[str] | None = None
+        self._filters: set[str] | None = None
+        self._formats: set[str] | None = None
+
+    @staticmethod
+    def _find(explicit: Path | None) -> Path:
+        for candidate in engine_candidates(str(explicit) if explicit else None):
+            if candidate.exists() and os.access(candidate, os.X_OK):
+                return candidate
+        raise EngineNotFound()
+
+    def _find_probe(self, explicit: Path | None) -> Path:
+        for candidate in probe_candidates(self.path, str(explicit) if explicit else None):
+            if candidate.exists() and os.access(candidate, os.X_OK):
+                return candidate
+        return self.path
+
+    # ---------------------------------------------------------------- identity
+    def version(self) -> str:
+        if self._version is None:
+            try:
+                proc = subprocess.run([str(self.path), "-version"], capture_output=True, text=True, timeout=20)
+                first = (proc.stdout or proc.stderr).splitlines()
+                self._version = first[0] if first else "unknown engine"
+            except (OSError, subprocess.SubprocessError):
+                self._version = "unknown engine"
+        return self._version
+
+    def is_branded(self) -> bool:
+        return "kestrel" in self.version().lower()
+
+    def encoder_names(self) -> set[str]:
+        if self._encoders is None:
+            names: set[str] = set()
+            try:
+                proc = subprocess.run([str(self.path), "-hide_banner", "-encoders"],
+                                      capture_output=True, text=True, timeout=30)
+                for line in proc.stdout.splitlines():
+                    match = re.match(r"^\s*[VAS][.A-Z]{5}\s+(\S+)", line)
+                    if match:
+                        names.add(match.group(1))
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self._encoders = names
+        return self._encoders
+
+    def filter_names(self) -> set[str]:
+        if self._filters is None:
+            names: set[str] = set()
+            try:
+                proc = subprocess.run([str(self.path), "-hide_banner", "-filters"],
+                                      capture_output=True, text=True, timeout=30)
+                for line in proc.stdout.splitlines():
+                    match = re.match(r"^\s*[TSC.]{3}\s+(\S+)", line)
+                    if match:
+                        names.add(match.group(1))
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self._filters = names
+        return self._filters
+
+    def format_names(self) -> set[str]:
+        if self._formats is None:
+            names: set[str] = set()
+            try:
+                proc = subprocess.run([str(self.path), "-hide_banner", "-formats"],
+                                      capture_output=True, text=True, timeout=30)
+                for line in proc.stdout.splitlines():
+                    match = re.match(r"^\s*[D ]{2}[E ]{1}\s+(\S+)", line)
+                    if match:
+                        names.update(match.group(1).split(","))
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self._formats = names
+        return self._formats
+
+    def has_encoder(self, name: str) -> bool:
+        return name in self.encoder_names()
+
+    def has_filter(self, name: str) -> bool:
+        return name in self.filter_names()
+
+    def hardware_encoder(self, codec: str, backend: str = "auto") -> str | None:
+        """Return a usable hardware encoder for a software codec, if any."""
+        choices = HW_MAP.get(codec, ())
+        if backend not in ("auto", "none", ""):
+            choices = tuple(name for name in choices if backend in name)
+        if backend == "none":
+            return None
+        for name in choices:
+            if name in self.encoder_names():
+                return name
+        return None
+
+    def hardware_summary(self) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for software, choices in HW_MAP.items():
+            for name in choices:
+                if name in self.encoder_names():
+                    found[software] = name
+                    break
+        return found
+
+    # ------------------------------------------------------------------ probing
+    def probe_json(self, path: Path) -> dict:
+        cmd = [
+            str(self.probe_path), "-v", "error", "-print_format", "json",
+            "-show_format", "-show_streams", str(path),
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise KestrelError(f"could not run the probe: {exc}",
+                              "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
+        if proc.returncode != 0 or not proc.stdout.strip():
+            detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "unknown error"
+            raise KestrelError(f"cannot read {path.name}: {detail}",
+                              explain_error(proc.stderr) or "check the file is complete and supported")
+        try:
+            return json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
+
+    # ------------------------------------------------------------------- running
+    def build_command(self, args: list[str], progress: bool = True) -> list[str]:
+        base = [str(self.path), "-hide_banner", "-nostdin", "-y"]
+        if not self.verbose:
+            base += ["-loglevel", "error"]
+        if progress:
+            base += ["-progress", "pipe:1", "-nostats"]
+        return base + args
+
+    def run(
+        self,
+        args: list[str],
+        total_us: int | None = None,
+        on_progress: Callable[[ProgressUpdate], None] | None = None,
+        stage: str = "encoding",
+        progress: bool = True,
+        timeout: float | None = None,
+    ) -> RunResult:
+        """Run the engine, streaming structured progress and surfacing helpful errors."""
+        command = self.build_command(args, progress=progress)
+        started = time.monotonic()
+        with tempfile.TemporaryFile(mode="w+b") as errfile:
+            try:
+                proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errfile,
+                                        text=True, bufsize=1)
+            except OSError as exc:
+                raise KestrelError(f"could not start the engine: {exc}", "check KESTREL_ENGINE") from exc
+
+            update = ProgressUpdate(stage=stage)
+            assert proc.stdout is not None
+            try:
+                for line in proc.stdout:
+                    line = line.strip()
+                    if "=" not in line:
+                        continue
+                    key, _, value = line.partition("=")
+                    if key in ("out_time_us", "out_time_ms"):  # some builds mislabel microseconds
+                        try:
+                            update.out_time_us = int(value)
+                        except ValueError:
+                            continue
+                    elif key == "speed":
+                        match = re.match(r"([\d.]+)x", value)
+                        if match:
+                            update.speed = float(match.group(1))
+                    elif key == "fps":
+                        try:
+                            update.fps = float(value)
+                        except ValueError:
+                            pass
+                    elif key == "bitrate":
+                        update.bitrate = value
+                    elif key == "frame":
+                        try:
+                            update.frame = int(value)
+                        except ValueError:
+                            pass
+                    elif key == "progress":
+                        if total_us and total_us > 0:
+                            update.percent = max(0.0, min(100.0, update.out_time_us / total_us * 100.0))
+                        if on_progress:
+                            on_progress(update)
+                        if value == "end":
+                            update.percent = 100.0 if total_us else update.percent
+                proc.wait(timeout=timeout)
+            except KeyboardInterrupt:
+                proc.kill()
+                proc.wait()
+                raise
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise KestrelError("the engine timed out", f"increase the timeout or try a smaller input")
+            elapsed = time.monotonic() - started
+            errfile.seek(0)
+            stderr = errfile.read().decode("utf-8", "replace").strip()
+            if proc.returncode != 0:
+                last = stderr.splitlines()[-1] if stderr else f"engine exited with {proc.returncode}"
+                raise KestrelError(last, explain_error(stderr), log=stderr)
+            return RunResult(True, proc.returncode, stderr, elapsed)
+
+    def run_simple(self, args: list[str], timeout: float = 120) -> str:
+        proc = subprocess.run([str(self.path), "-hide_banner", *args],
+                              capture_output=True, text=True, timeout=timeout)
+        if proc.returncode != 0:
+            stderr = proc.stderr.strip()
+            raise KestrelError(stderr.splitlines()[-1] if stderr else "engine failed",
+                              explain_error(stderr), log=stderr)
+        return proc.stdout
+
+    # ------------------------------------------------------------------ doctor
+    def capabilities(self) -> dict:
+        encoders = self.encoder_names()
+        filters = self.filter_names()
+        return {
+            "engine": str(self.path),
+            "probe": str(self.probe_path),
+            "version": self.version(),
+            "branded": self.is_branded(),
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "encoders": {label: codec in encoders for label, codec in BUNDLED_ENCODERS.items()},
+            "filters": {label: name in filters for label, name in BUNDLED_FILTERS.items()},
+            "hardware": self.hardware_summary(),
+        }
+
+    def doctor(self) -> dict:
+        return self.capabilities()
+
+    def describe(self, info: dict) -> str:
+        p = Palette()
+        lines = []
+        lines.append(f"{p.amber('engine')}   {info['engine']}")
+        lines.append(f"{p.amber('probe')}    {info['probe']}")
+        lines.append(f"{p.amber('version')}  {info['version']}")
+        if info.get("branded"):
+            lines.append(f"  {p.green('✓')} Kestrel branding active")
+        else:
+            lines.append(f"  {p.yellow('·')} upstream-compatible engine (set KESTREL_ENGINE to use the bundled build)")
+        lines.append("")
+        lines.append(p.bold("Encoders"))
+        for name, ok in info["encoders"].items():
+            lines.append(f"  {p.green('✓') if ok else p.dim('·')} {name:7} {'available' if ok else 'missing'}")
+        lines.append("")
+        lines.append(p.bold("Filters"))
+        for name, ok in info["filters"].items():
+            lines.append(f"  {p.green('✓') if ok else p.dim('·')} {name:11} {'available' if ok else 'missing'}")
+        if info.get("hardware"):
+            lines.append("")
+            lines.append(p.bold("Hardware acceleration"))
+            for software, hw in info["hardware"].items():
+                lines.append(f"  {p.green('✓')} {software} -> {hw}")
+        return "\n".join(lines)

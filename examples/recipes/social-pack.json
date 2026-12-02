@@ -1,0 +1,30 @@
+{
+  "name": "social-pack",
+  "input": "../demo.mp4",
+  "steps": [
+    {
+      "op": "convert",
+      "preset": "social",
+      "resolution": "540x960",
+      "start": "0:01",
+      "duration": "0:03",
+      "output": "out/demo-vertical.mp4"
+    },
+    {
+      "op": "convert",
+      "preset": "square",
+      "resolution": "540x540",
+      "start": "0:01",
+      "duration": "0:03",
+      "output": "out/demo-square.mp4",
+      "input": "../demo.mp4"
+    },
+    {
+      "op": "thumb",
+      "at": "0:02",
+      "width": 540,
+      "output": "out/demo-vertical-cover.jpg",
+      "input": "out/demo-vertical.mp4"
+    }
+  ]
+}

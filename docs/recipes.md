@@ -1,0 +1,111 @@
+# Recipes
+
+A recipe is a JSON file describing a short pipeline. It exists so that a
+repeatable job — trim, convert, thumbnail, loudness — can be reviewed and
+versioned instead of living in someone's shell history.
+
+```sh
+kestrel recipe episode.json --var episode=ep07
+kestrel recipe episode.json --dry-run        # print every engine command
+kestrel recipe episode.json --keep-work      # keep intermediate files
+```
+
+## Schema
+
+```json
+{
+  "name": "episode-delivery",
+  "input": "masters/episode.mov",
+  "vars": {
+    "episode": "ep01",
+    "loudness": "-16"
+  },
+  "steps": [
+    { "op": "trim",    "start": "0:12", "end": "24:12", "output": "$work/cut.mov" },
+    { "op": "convert", "preset": "web", "output": "out/$episode.mp4" },
+    { "op": "audio",   "input": "$work/cut.mov", "normalize": true,
+      "target_lufs": "$loudness", "output": "out/$episode.m4a" },
+    { "op": "thumb",   "input": "$work/cut.mov", "at": "0:05",
+      "output": "out/$episode.jpg" }
+  ]
+}
+```
+
+Top-level fields:
+
+| Field | Meaning |
+|---|---|
+| `name` | Human label used in reports |
+| `input` | Default input for the first step; resolved relative to the recipe |
+| `vars` | Default variables; `--var key=value` overrides them |
+| `steps` | Ordered list of operations (at least one) |
+
+Variables can be written `$name` or `${name}`. Unknown variables are an error,
+not an empty string. Relative paths in the recipe are resolved against the
+recipe file, not the caller's working directory.
+
+`$work` is a fresh temporary directory, created for the run and removed at the
+end unless `--keep-work` is passed. Intermediate files should go there.
+
+Each step inherits the previous step's output as its input when `input` is
+omitted. This makes simple chains short.
+
+## Operations
+
+### `convert`
+
+Every option from `kestrel convert` that makes sense in a pipeline is
+available: `preset`, `quality`, `codec`, `crf`, `resolution`, `fps`,
+`audio_codec`, `audio_bitrate`, `no_audio`, `start`, `end`, `duration`,
+`target_size`, `target_bitrate`, `hw`, `loudnorm`, `loudnorm_target`,
+`burn_subtitles`, `subtitle_file`, `tonemap`, `rotate`, `flip`, `speed`,
+`metadata` (a list), `strip_metadata`, `faststart`, `two_pass`.
+
+```json
+{ "op": "convert", "preset": "social", "start": "0:10", "duration": "0:30",
+  "output": "out/clip-vertical.mp4" }
+```
+
+### `trim`
+
+`start`, `end`, `duration`, `copy` (default `true`), `preset`, `quality`.
+With `copy: false` the cut is frame-accurate and re-encoded.
+
+### `audio`
+
+`codec`, `bitrate`, `normalize`, `target_lufs`, `channels`, `sample_rate`,
+`start`, `end`, `duration`.
+
+### `gif`
+
+`start`, `end`, `duration`, `fps`, `width`, `colors`, `loop`.
+
+### `thumb`
+
+`at`, `grid`, `every`, `width`, `smart`.
+
+### `engine`
+
+An escape hatch: `args` is an argument list with `{input}` and `{output}`
+placeholders and `output` is required. The command is run through the same
+atomic writer, so a failure never leaves a partial deliverable.
+
+```json
+{ "op": "engine",
+  "args": ["-i", "{input}", "-c:v", "libx264", "-crf", "20"],
+  "output": "out/raw.mp4" }
+```
+
+## Failure behaviour
+
+Steps run in order and stop at the first failure. Each step is atomic, so
+already-completed deliverables remain valid. `--dry-run` validates paths and
+prints commands without writing anything.
+
+## Examples
+
+See [examples/recipes](../examples/recipes) for:
+
+- `web-delivery.json` — trim, web encode, poster frame.
+- `social-pack.json` — vertical cut, square cut, two thumbnails.
+- `archive-and-proxy.json` — HEVC archive plus a small review proxy.

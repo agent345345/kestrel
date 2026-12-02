@@ -1,0 +1,21 @@
+#compdef kestrel
+# zsh completion for kestrel
+_kestrel() {
+  local -a commands presets
+  commands=(convert compress probe trim gif thumb audio concat batch watch recipe compare bench explain doctor presets config studio completion version)
+  presets=(auto web web-4k social square mobile preview archive archive-h264 av1 vp9 cinema hdr audio podcast gif thumbnail)
+  if (( CURRENT == 2 )); then
+    _describe 'command' commands
+    return
+  fi
+  case $words[2] in
+    convert|compress|trim|gif|thumb|audio|batch|watch|recipe|compare|bench)
+      if [[ $words[CURRENT-1] == --preset ]]; then
+        _describe 'preset' presets
+      else
+        _files
+      fi
+      ;;
+  esac
+}
+_kestrel "$@"

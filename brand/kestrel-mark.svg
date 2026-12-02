@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Kestrel">
+  <title>Kestrel</title>
+  <defs>
+    <radialGradient id="tile" cx="0.28" cy="0.12" r="1.15">
+      <stop offset="0" stop-color="#111c30"/>
+      <stop offset="1" stop-color="#060a12"/>
+    </radialGradient>
+    <linearGradient id="amber" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#f5a524"/>
+      <stop offset="1" stop-color="#ffd27a"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f9f92"/>
+      <stop offset="1" stop-color="#7ff0dc"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.06" stroke-width="3"/>
+
+  <!-- A kestrel-wing K: bold stem, two swept feather arms, watchful eye. -->
+  <g stroke-linecap="butt">
+    <path d="M196 120 V392" stroke="url(#amber)" stroke-width="54"/>
+    <path d="M208 252 L396 108" stroke="url(#amber)" stroke-width="54"/>
+    <path d="M208 260 L396 404" stroke="url(#teal)" stroke-width="54"/>
+  </g>
+
+  <!-- Feather separations cut back to the tile colour. -->
+  <g stroke="#0a1018" stroke-width="12" stroke-linecap="butt">
+    <path d="M330 155 L374 192"/>
+    <path d="M362 128 L406 165"/>
+    <path d="M334 355 L378 318"/>
+    <path d="M366 382 L410 345"/>
+  </g>
+
+  <circle cx="195" cy="147" r="11" fill="#0a1018"/>
+  <path d="M214 138 L240 146 L214 154 Z" fill="#ffd27a"/>
+</svg>

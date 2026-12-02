@@ -1,0 +1,255 @@
+"""Media probing with a human-first presentation."""
+
+from __future__ import annotations
+
+import json
+from fractions import Fraction
+from pathlib import Path
+
+from .engine import Engine, KestrelError
+from .util import Palette, human_bitrate, human_bytes, human_duration
+
+
+def _float(value) -> float | None:
+    try:
+        if value is None:
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _int(value) -> int | None:
+    try:
+        if value is None:
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _fps(value: str | None) -> float | None:
+    if not value or value in ("0/0", "N/A"):
+        return None
+    try:
+        return float(Fraction(value))
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _rotation(stream: dict) -> int | None:
+    for side in stream.get("side_data_list") or []:
+        if "rotation" in side:
+            try:
+                return int(float(side["rotation"])) % 360
+            except (TypeError, ValueError):
+                return None
+    try:
+        return int(float(stream.get("tags", {}).get("rotate", 0))) % 360 or None
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_name(value: str | None) -> str:
+    if not value:
+        return "?"
+    aliases = {
+        "mov,mp4,m4a,3gp,3g2,mj2": "MP4 / QuickTime",
+        "matroska,webm": "Matroska / WebM",
+        "mp3": "MP3",
+        "ogg": "Ogg",
+        "wav": "WAV",
+        "flac": "FLAC",
+    }
+    return aliases.get(value, value.split(",")[0].upper())
+
+
+def summarize(engine: Engine, path: Path) -> dict:
+    raw = engine.probe_json(path)
+    fmt = raw.get("format") or {}
+    streams = raw.get("streams") or []
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    subtitles = [s for s in streams if s.get("codec_type") == "subtitle"]
+    duration = None
+    for value in (fmt.get("duration"), (video or {}).get("duration")):
+        parsed = _float(value)
+        if parsed is not None:
+            duration = parsed
+            break
+    size = _int(fmt.get("size"))
+    if size is None:
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = None
+    result = {
+        "path": str(path),
+        "name": path.name,
+        "container": fmt.get("format_long_name") or _format_name(fmt.get("format_name")),
+        "format": fmt.get("format_name"),
+        "duration": duration,
+        "duration_human": human_duration(duration),
+        "size": size,
+        "size_human": human_bytes(size),
+        "bitrate": _int(fmt.get("bit_rate")),
+        "streams": len(streams),
+        "video": None,
+        "audio": None,
+        "subtitles": len(subtitles),
+        "subtitle_tracks": [
+            {
+                "codec": item.get("codec_name") or "?",
+                "language": (item.get("tags") or {}).get("language"),
+                "title": (item.get("tags") or {}).get("title"),
+            }
+            for item in subtitles
+        ],
+        "chapters": len(raw.get("chapters") or []),
+    }
+    if video:
+        tags = video.get("tags") or {}
+        result["video"] = {
+            "codec": video.get("codec_name") or "?",
+            "codec_long": video.get("codec_long_name"),
+            "profile": video.get("profile"),
+            "width": _int(video.get("width")),
+            "height": _int(video.get("height")),
+            "fps": _fps(video.get("avg_frame_rate")) or _fps(video.get("r_frame_rate")),
+            "pix_fmt": video.get("pix_fmt"),
+            "bitrate": _int(video.get("bit_rate")),
+            "frames": _int(video.get("nb_frames")),
+            "duration": _float(video.get("duration")),
+            "hdr": video.get("color_transfer") in ("smpte2084", "arib-std-b67"),
+            "color_transfer": video.get("color_transfer"),
+            "color_primaries": video.get("color_primaries"),
+            "color_space": video.get("color_space"),
+            "rotation": _rotation(video),
+            "language": tags.get("language"),
+            "title": tags.get("title"),
+        }
+    if audio:
+        tags = audio.get("tags") or {}
+        result["audio"] = {
+            "codec": audio.get("codec_name") or "?",
+            "codec_long": audio.get("codec_long_name"),
+            "sample_rate": _int(audio.get("sample_rate")),
+            "channels": _int(audio.get("channels")),
+            "layout": audio.get("channel_layout"),
+            "bitrate": _int(audio.get("bit_rate")),
+            "language": tags.get("language"),
+            "title": tags.get("title"),
+        }
+    result["compatibility"] = compatibility(result)
+    return result
+
+
+def compatibility(info: dict) -> dict:
+    """A short, opinionated playability note for the 90% case."""
+    video = info.get("video") or {}
+    audio = info.get("audio") or {}
+    container = (info.get("format") or "").lower()
+    codec = (video.get("codec") or "").lower()
+    acodec = (audio.get("codec") or "").lower()
+    notes: list[str] = []
+    score = 100
+    if codec in ("h264", "vp8", "vp9", "av1", "hevc", "h265"):
+        if codec in ("hevc", "h265"):
+            notes.append("HEVC plays on modern Apple/Android devices, but not every browser.")
+            score -= 15
+    else:
+        notes.append(f"{codec or 'unknown video codec'} has limited browser support.")
+        score -= 35
+    if acodec and acodec not in ("aac", "mp3", "opus", "vorbis", "flac"):
+        notes.append(f"{acodec} audio may not play in browsers.")
+        score -= 20
+    if "mp4" in container and codec == "h264" and (not acodec or acodec in ("aac", "mp3")):
+        notes.append("Universal: H.264/AAC in MP4 plays almost everywhere.")
+    if video.get("width") and video.get("height"):
+        ratio = video["width"] / video["height"]
+        if ratio > 1.2:
+            notes.append("Landscape source; social presets will crop or pad to vertical.")
+    if video.get("hdr"):
+        notes.append("HDR source: use `--tonemap` for SDR players or `--preset hdr` to keep HDR.")
+        score -= 5
+    return {"score": max(0, min(100, score)), "notes": notes}
+
+
+def render(info: dict, palette: Palette | None = None) -> str:
+    p = palette or Palette()
+    lines = [p.bold(info["name"]), f"  {p.dim('container')}  {info['container']}"]
+    lines.append(
+        f"  {p.dim('duration')}   {info['duration_human']}   "
+        f"{p.dim('size')} {info['size_human']}   {p.dim('bitrate')} {human_bitrate(info['bitrate'])}"
+    )
+    video = info.get("video")
+    if video:
+        dimensions = f"{video['width']}x{video['height']}" if video.get("width") else "?"
+        fps = f"{video['fps']:.3g} fps" if video.get("fps") else "?"
+        extras = []
+        if video.get("pix_fmt"):
+            extras.append(str(video["pix_fmt"]))
+        if video.get("hdr"):
+            extras.append("HDR")
+        if video.get("rotation"):
+            extras.append(f"rotate {video['rotation']}°")
+        suffix = "  " + "  ".join(extras) if extras else ""
+        lines.append(
+            f"  {p.cyan('video')}      {video['codec']}  {dimensions}  {fps}{suffix}".rstrip()
+        )
+    audio = info.get("audio")
+    if audio:
+        layout = audio.get("layout") or (f"{audio['channels']} ch" if audio.get("channels") else "?")
+        language = f"  {audio['language']}" if audio.get("language") else ""
+        lines.append(
+            f"  {p.cyan('audio')}      {audio['codec']}  {audio.get('sample_rate') or '?'} Hz  "
+            f"{layout}  {human_bitrate(audio.get('bitrate'))}{language}".rstrip()
+        )
+    if info.get("subtitles"):
+        lines.append(f"  {p.cyan('subtitles')}  {info['subtitles']} track(s)")
+    if info.get("chapters"):
+        lines.append(f"  {p.cyan('chapters')}   {info['chapters']}")
+    compat = info.get("compatibility") or {}
+    if compat.get("notes"):
+        lines.append("")
+        if compat["score"] >= 90:
+            rating = p.green("universal")
+        else:
+            rating = p.amber(f"score {compat['score']}/100")
+        lines.append(f"  {p.dim('playback')}   {rating}")
+        for note in compat["notes"]:
+            lines.append(f"    {p.dim('·')} {note}")
+    return "\n".join(lines)
+
+
+def one_line(info: dict) -> str:
+    video = info.get("video") or {}
+    audio = info.get("audio") or {}
+    bits = [info.get("duration_human") or "?"]
+    if video:
+        bits.append(f"{video.get('width')}x{video.get('height')}")
+        bits.append(str(video.get("codec") or "?"))
+    if audio:
+        bits.append(str(audio.get("codec") or "?"))
+    bits.append(info.get("size_human") or "?")
+    return "  ".join(bits)
+
+
+def probe_paths(engine: Engine, paths: list[Path], as_json: bool = False, summary: bool = False) -> int:
+    infos = []
+    for path in paths:
+        if not path.exists() and "://" not in str(path):
+            raise KestrelError(f"no such file: {path}", "check the path and try again")
+        infos.append(summarize(engine, path))
+    if as_json:
+        print(json.dumps(infos if len(infos) > 1 else infos[0], indent=2, ensure_ascii=False))
+        return 0
+    if summary:
+        for info in infos:
+            print(f"{info['name']}  {one_line(info)}")
+        return 0
+    for index, info in enumerate(infos):
+        if index:
+            print()
+        print(render(info))
+    return 0

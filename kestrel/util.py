@@ -1,0 +1,318 @@
+"""Small, dependency-free helpers shared across Kestrel."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+RED = "\033[31m"
+GREEN = "\033[32m"
+YELLOW = "\033[33m"
+BLUE = "\033[34m"
+MAGENTA = "\033[35m"
+CYAN = "\033[36m"
+WHITE = "\033[97m"
+AMBER = "\033[38;5;214m"
+TEAL = "\033[38;5;80m"
+
+
+class Palette:
+    """ANSI palette that disables itself when output is not a terminal."""
+
+    def __init__(self, enabled: bool | None = None):
+        if enabled is None:
+            enabled = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+        self.enabled = enabled
+
+    def __call__(self, code: str, text: str) -> str:
+        if not self.enabled:
+            return text
+        return f"{code}{text}{RESET}"
+
+    def bold(self, text: str) -> str:
+        return self(BOLD, text)
+
+    def dim(self, text: str) -> str:
+        return self(DIM, text)
+
+    def red(self, text: str) -> str:
+        return self(RED, text)
+
+    def green(self, text: str) -> str:
+        return self(GREEN, text)
+
+    def yellow(self, text: str) -> str:
+        return self(YELLOW, text)
+
+    def cyan(self, text: str) -> str:
+        return self(CYAN, text)
+
+    def magenta(self, text: str) -> str:
+        return self(MAGENTA, text)
+
+    def blue(self, text: str) -> str:
+        return self(BLUE, text)
+
+    def amber(self, text: str) -> str:
+        return self(AMBER, text)
+
+    def teal(self, text: str) -> str:
+        return self(TEAL, text)
+
+
+def human_bytes(num: float | int | None) -> str:
+    if num is None:
+        return "?"
+    num = float(num)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(num) < 1024.0 or unit == "TiB":
+            if unit == "B":
+                return f"{int(num)} {unit}"
+            return f"{num:.1f} {unit}"
+        num /= 1024.0
+    return f"{num:.1f} TiB"
+
+
+def human_bitrate(bits_per_sec: float | int | None) -> str:
+    if not bits_per_sec:
+        return "?"
+    value = float(bits_per_sec)
+    for unit in ("bit/s", "kbit/s", "Mbit/s", "Gbit/s"):
+        if value < 1000 or unit == "Gbit/s":
+            return f"{value:.0f} {unit}" if unit == "bit/s" else f"{value:.2f} {unit}"
+        value /= 1000.0
+    return "?"
+
+
+def human_duration(seconds: float | None, milliseconds: bool = False) -> str:
+    if seconds is None or seconds < 0:
+        return "?"
+    total_ms = int(round(seconds * 1000))
+    ms = total_ms % 1000
+    total_s = total_ms // 1000
+    s = total_s % 60
+    m = (total_s // 60) % 60
+    h = total_s // 3600
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    if milliseconds:
+        return f"{m:02d}:{s:02d}.{ms:03d}"
+    return f"{m:02d}:{s:02d}" if ms == 0 else f"{m:02d}:{s:02d}.{ms:03d}"
+
+
+def parse_time(value: str | float | int) -> float:
+    """Parse '90', '1:30', '00:01:30.5', '250ms', '2m', '1m30s' into seconds."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip().lower()
+    if not text:
+        raise ValueError("time cannot be empty")
+    if ":" in text:
+        parts = text.split(":")
+        try:
+            if len(parts) == 2:
+                minutes, seconds = parts
+                return int(minutes) * 60 + float(seconds)
+            if len(parts) == 3:
+                hours, minutes, seconds = parts
+                return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        except ValueError:
+            pass
+        raise ValueError(f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)")
+    # 1h2m3.5s, 2m30s, 250ms, 90s
+    if re.fullmatch(r"(?:\d+(?:\.\d+)?\s*[hms])+", text):
+        total = 0.0
+        for amount, unit in re.findall(r"(\d+(?:\.\d+)?)\s*([hms])", text):
+            total += float(amount) * {"h": 3600.0, "m": 60.0, "s": 1.0}[unit]
+        return total
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)?", text)
+    if not match:
+        raise ValueError(f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)")
+    amount = float(match.group(1))
+    unit = match.group(2) or "s"
+    return amount * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+
+
+_SIZE_RE = re.compile(r"^\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<u>b|k|kb|kib|m|mb|mib|g|gb|gib)?\s*$", re.IGNORECASE)
+
+
+def parse_size(value: str | int) -> int:
+    """Parse '25M', '700 MiB', '1.5GB' into bytes."""
+    if isinstance(value, int):
+        return value
+    match = _SIZE_RE.match(str(value))
+    if not match:
+        raise ValueError(f"cannot understand size {value!r} (try 25M or 700MB)")
+    amount = float(match.group("n"))
+    unit = (match.group("u") or "b").lower()
+    factors = {
+        "b": 1, "k": 1024, "kb": 1000, "kib": 1024,
+        "m": 1024**2, "mb": 1000**2, "mib": 1024**2,
+        "g": 1024**3, "gb": 1000**3, "gib": 1024**3,
+    }
+    return int(amount * factors[unit])
+
+
+def parse_ratio(value: str) -> float:
+    """Parse '16:9', '1.777' or '4/3' into a float."""
+    text = str(value).strip()
+    if ":" in text:
+        a, b = text.split(":", 1)
+        return float(a) / float(b)
+    if "/" in text:
+        a, b = text.split("/", 1)
+        return float(a) / float(b)
+    return float(text)
+
+
+def shell_join(args: list[str]) -> str:
+    return " ".join(shlex.quote(a) for a in args)
+
+
+def engine_candidates(explicit: str | None = None) -> list[Path]:
+    """Locations to search for the media engine, best first."""
+    here = Path(__file__).resolve().parent.parent
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    env = os.environ.get("KESTREL_ENGINE")
+    if env:
+        candidates.append(Path(env).expanduser())
+    candidates += [
+        here / "bin" / "kestrel-core",
+        here / "bin" / "kestrel-engine",
+        here / "libexec" / "kestrel" / "kestrel-core",
+        here / "engine" / "kestrel-core",
+        Path.home() / ".local" / "lib" / "kestrel" / "kestrel-core",
+        Path("/usr/local/lib/kestrel/kestrel-core"),
+        Path("/usr/lib/kestrel/kestrel-core"),
+    ]
+    for name in ("kestrel-core", "kestrel-engine"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(Path(found))
+    # Development fallback: an upstream or compatible ffmpeg on PATH.
+    found = shutil.which("ffmpeg")
+    if found:
+        candidates.append(Path(found))
+    seen: set[str] = set()
+    unique: list[Path] = []
+    for candidate in candidates:
+        key = str(candidate)
+        if key not in seen:
+            seen.add(key)
+            unique.append(candidate)
+    return unique
+
+
+def probe_candidates(engine: Path, explicit: str | None = None) -> list[Path]:
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    env = os.environ.get("KESTREL_PROBE")
+    if env:
+        candidates.append(Path(env).expanduser())
+    candidates += [
+        engine.with_name("kestrel-probe"),
+        engine.with_name("kestrel-probe.bin"),
+        engine.parent / "kestrel-probe",
+    ]
+    if engine.name.startswith("ffmpeg"):
+        candidates.append(engine.with_name("ffprobe"))
+    for name in ("kestrel-probe", "ffprobe"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(Path(found))
+    # If the engine is a multi-call build, the probe may not exist; callers
+    # fall back to the engine path and surface a clear error.
+    candidates.append(engine)
+    seen: set[str] = set()
+    unique: list[Path] = []
+    for candidate in candidates:
+        key = str(candidate)
+        if key not in seen:
+            seen.add(key)
+            unique.append(candidate)
+    return unique
+
+
+def temp_output(final: Path) -> Path:
+    """A same-directory, same-extension temp path so the muxer is selected correctly."""
+    directory = final.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix=f".{final.stem}.kestrel-", suffix=final.suffix, dir=directory)
+    os.close(handle)
+    os.unlink(name)  # ffmpeg wants to create it itself
+    return Path(name)
+
+
+def default_output(input_path: Path, suffix: str) -> Path:
+    """Pick a friendly output name that never silently overwrites the input."""
+    suffix = suffix if suffix.startswith(".") else "." + suffix
+    if input_path.suffix.lower() == suffix.lower():
+        return input_path.with_name(f"{input_path.stem}-kestrel{suffix}")
+    return input_path.with_suffix(suffix)
+
+
+def ensure_even(value: int) -> int:
+    return value if value % 2 == 0 else value - 1
+
+
+def clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def human_speed(factor: float | None) -> str:
+    if not factor:
+        return "—"
+    if factor >= 10:
+        return f"{factor:.0f}×"
+    return f"{factor:.2f}×"
+
+
+def sanitize_filename(name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._() \-]+", "_", name).strip(" .")
+    return cleaned or "media"
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def free_space(path: Path) -> int | None:
+    try:
+        target = path if path.exists() else path.parent
+        return shutil.disk_usage(target).free
+    except OSError:
+        return None
+
+
+def ffconcat_quote(path: Path) -> str:
+    """Escape a path for the concat demuxer's single-quoted syntax."""
+    return str(path).replace("'", "'\\''")
+
+
+def json_print(data) -> None:
+    print(json.dumps(data, indent=2, ensure_ascii=False, default=str))

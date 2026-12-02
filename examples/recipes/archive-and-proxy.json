@@ -1,0 +1,25 @@
+{
+  "name": "archive-and-proxy",
+  "input": "../demo.mp4",
+  "steps": [
+    {
+      "op": "convert",
+      "preset": "archive",
+      "quality": "balanced",
+      "output": "out/demo-archive.mkv"
+    },
+    {
+      "op": "convert",
+      "input": "../demo.mp4",
+      "preset": "preview",
+      "quality": "small",
+      "output": "out/demo-proxy.mp4"
+    },
+    {
+      "op": "convert",
+      "input": "out/demo-archive.mkv",
+      "preset": "audio",
+      "output": "out/demo-audio.ogg"
+    }
+  ]
+}

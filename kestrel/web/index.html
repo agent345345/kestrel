@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel — media, mastered.</title>
+<style>
+  :root{
+    --bg:#07070d; --bg2:#0d0d18; --panel:rgba(255,255,255,.045); --panel2:rgba(255,255,255,.07);
+    --line:rgba(255,255,255,.1); --text:#f4f3fb; --muted:#9b99b0; --dim:#6f6d85;
+    --a:#f5a524; --b:#2dd4bf; --c:#f97362; --ok:#41d99b; --warn:#ffc861; --err:#ff6b81;
+    --radius:18px; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+    --font:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{
+    background:
+      radial-gradient(900px 500px at 12% -8%, rgba(245,165,36,.2), transparent 60%),
+      radial-gradient(800px 500px at 92% 4%, rgba(45,212,191,.13), transparent 55%),
+      radial-gradient(700px 600px at 60% 110%, rgba(249,115,98,.1), transparent 60%),
+      var(--bg);
+    color:var(--text); font-family:var(--font); font-size:15px; line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  ::selection{background:rgba(245,165,36,.45)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:20px;
+    padding:26px clamp(20px,4vw,54px) 20px;max-width:1380px;margin:0 auto}
+  .brand{display:flex;align-items:center;gap:14px}
+  .orb{width:42px;height:42px;border-radius:50%;position:relative;flex:0 0 auto;
+    background:conic-gradient(from 210deg,var(--b),var(--a),var(--c),var(--b));
+    box-shadow:0 0 30px rgba(245,165,36,.45), inset 0 0 14px rgba(0,0,0,.35)}
+  .orb:after{content:"";position:absolute;inset:7px;border-radius:50%;background:#0b1018;
+    box-shadow:inset 0 0 12px rgba(245,165,36,.35)}
+  h1{font-size:19px;letter-spacing:.2px;margin:0;font-weight:650}
+  .brand p{margin:0;color:var(--muted);font-size:12.5px;letter-spacing:.4px}
+  .meta{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:12.5px;flex-wrap:wrap;justify-content:flex-end}
+  .meta code{font-family:var(--mono);font-size:11.5px;color:var(--dim);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .live{display:inline-flex;align-items:center;gap:7px;color:var(--ok)}
+  .live:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  main{max-width:1380px;margin:0 auto;padding:0 clamp(20px,4vw,54px) 40px;
+    display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr);gap:22px;align-items:start}
+  .panel{background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));
+    border:1px solid var(--line);border-radius:var(--radius);padding:22px;
+    backdrop-filter:blur(18px);box-shadow:0 28px 60px -34px rgba(0,0,0,.9)}
+  .dropzone{border:1.5px dashed rgba(255,255,255,.16);border-radius:15px;padding:34px 20px;
+    text-align:center;cursor:pointer;transition:.25s;position:relative;overflow:hidden}
+  .dropzone:hover,.dropzone.drag{border-color:rgba(245,165,36,.85);
+    background:radial-gradient(400px 160px at 50% 120%,rgba(245,165,36,.16),transparent)}
+  .dropzone .glyph{font-size:30px;line-height:1;margin-bottom:10px;
+    background:linear-gradient(120deg,var(--b),var(--a) 55%,var(--c));-webkit-background-clip:text;
+    background-clip:text;color:transparent}
+  .dropzone strong{font-weight:600;font-size:15.5px}
+  .dropzone span{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+  .dropzone small{display:block;color:var(--dim);font-size:11.5px;margin-top:12px}
+  .dropzone.busy{pointer-events:none;opacity:.7}
+  .pathrow{display:flex;gap:8px;margin-top:12px}
+  .pathrow input{flex:1;min-width:0;background:rgba(0,0,0,.28);border:1px solid var(--line);
+    color:var(--text);border-radius:10px;padding:9px 12px;font-family:var(--mono);font-size:12px;outline:none}
+  .pathrow input:focus{border-color:rgba(245,165,36,.7)}
+  .pathrow button{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:9px 14px;cursor:pointer;font-size:12.5px}
+  .pathrow button:hover{background:rgba(255,255,255,.12)}
+  .filelist{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+  .file{display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.22);
+    border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13px}
+  .file .ext{font-family:var(--mono);font-size:10px;letter-spacing:.6px;color:var(--b);
+    border:1px solid rgba(45,212,191,.3);background:rgba(45,212,191,.08);padding:2px 7px;border-radius:6px;text-transform:uppercase}
+  .file .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .file .sz{color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}
+  .file button{background:none;border:0;color:var(--dim);cursor:pointer;font-size:16px;padding:0 2px}
+  .file button:hover{color:var(--err)}
+  .section-title{display:flex;align-items:baseline;gap:9px;margin:24px 0 11px;font-size:13px;
+    font-weight:600;letter-spacing:.3px;text-transform:uppercase;color:#d9d6ee}
+  .section-title .hint{font-size:11px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--dim)}
+  .presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .preset{position:relative;text-align:left;background:rgba(255,255,255,.035);border:1px solid var(--line);
+    border-radius:12px;padding:11px 10px;cursor:pointer;transition:.18s;color:var(--text);font-family:var(--font)}
+  .preset:hover{background:rgba(255,255,255,.075);transform:translateY(-1px)}
+  .preset.sel{border-color:rgba(245,165,36,.8);background:linear-gradient(150deg,rgba(245,165,36,.2),rgba(45,212,191,.07));
+    box-shadow:0 0 0 1px rgba(245,165,36,.25),0 8px 24px -14px rgba(245,165,36,.9)}
+  .preset .mono{font-family:var(--mono);font-size:10px;letter-spacing:.9px;color:var(--muted);
+    border:1px solid var(--line);border-radius:5px;padding:1px 5px;display:inline-block;margin-bottom:7px}
+  .preset.sel .mono{color:var(--b);border-color:rgba(45,212,191,.35)}
+  .preset b{display:block;font-size:12.5px;font-weight:600;text-transform:capitalize;margin-bottom:2px}
+  .preset em{display:block;color:var(--dim);font-size:10.5px;font-style:normal;line-height:1.35}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+  .label{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--dim);margin-bottom:6px}
+  .seg{display:inline-flex;background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+  .seg button{border:0;background:none;color:var(--muted);padding:6px 13px;border-radius:7px;
+    cursor:pointer;font-size:12.5px;font-family:var(--font);transition:.15s}
+  .seg button.sel{background:var(--panel2);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+  select{width:100%;background:rgba(0,0,0,.28);border:1px solid var(--line);color:var(--text);
+    border-radius:10px;padding:9px 12px;font-size:13px;font-family:var(--font);outline:none}
+  select:focus{border-color:rgba(245,165,36,.7)}
+  details.advanced{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+  details.advanced summary{cursor:pointer;color:var(--muted);font-size:12.5px;list-style:none;
+    display:flex;align-items:center;gap:7px;user-select:none}
+  details.advanced summary::-webkit-details-marker{display:none}
+  details.advanced summary:before{content:"›";font-size:16px;transition:.2s;color:var(--dim)}
+  details.advanced[open] summary:before{transform:rotate(90deg)}
+  .adv-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:12px}
+  .adv-grid label{display:block;font-size:11px;color:var(--dim);margin-bottom:5px;letter-spacing:.4px}
+  .adv-grid input[type=text]{width:100%;background:rgba(0,0,0,.28);border:1px solid var(--line);
+    color:var(--text);border-radius:9px;padding:8px 11px;font-size:12.5px;font-family:var(--mono);outline:none}
+  .adv-grid input:focus{border-color:rgba(245,165,36,.7)}
+  .check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-top:11px}
+  .check input{accent-color:var(--a);width:15px;height:15px}
+  .actions{display:flex;align-items:center;gap:14px;margin-top:20px}
+  .actions .out{flex:1;min-width:0;color:var(--dim);font-size:11.5px;font-family:var(--mono);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .convert{border:0;border-radius:12px;padding:12px 26px;font-size:14px;font-weight:650;
+    font-family:var(--font);color:#fff;cursor:pointer;
+    background:linear-gradient(120deg,var(--a),#ffc45e 40%,var(--c));background-size:160% 100%;
+    box-shadow:0 10px 30px -10px rgba(245,165,36,.8);transition:.2s}
+  .convert:hover{background-position:100% 0;transform:translateY(-1px)}
+  .convert:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+  .errbox{display:none;margin-top:14px;border:1px solid rgba(255,107,129,.35);
+    background:rgba(255,107,129,.08);border-radius:10px;padding:10px 13px;font-size:12.5px;color:#ffb3bf}
+  .errbox.show{display:block}
+  .errbox code{display:block;color:var(--muted);font-size:11px;margin-top:3px;font-family:var(--mono)}
+  .queue-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .queue-head h2{font-size:15px;margin:0;font-weight:650}
+  .queue-head .n{color:var(--dim);font-size:12px;font-family:var(--mono)}
+  .jobs{display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 190px);overflow:auto;padding-right:3px}
+  .jobs::-webkit-scrollbar{width:6px}
+  .jobs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:3px}
+  .empty{color:var(--dim);text-align:center;padding:70px 20px;font-size:13px;line-height:1.8;
+    border:1px dashed rgba(255,255,255,.08);border-radius:13px}
+  .job{display:flex;gap:12px;background:rgba(0,0,0,.22);border:1px solid var(--line);
+    border-radius:13px;padding:11px 12px;animation:in .25s ease}
+  @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .job .thumb{width:74px;height:48px;border-radius:8px;object-fit:cover;background:#12121c;
+    flex:0 0 auto;border:1px solid var(--line)}
+  .job .body{flex:1;min-width:0}
+  .job .top{display:flex;align-items:center;gap:8px}
+  .job .name{flex:1;min-width:0;font-size:13px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip{font-family:var(--mono);font-size:9.5px;letter-spacing:.7px;text-transform:uppercase;
+    padding:2px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted)}
+  .status{font-size:10px;letter-spacing:.6px;text-transform:uppercase;font-weight:650}
+  .status.done{color:var(--ok)} .status.error{color:var(--err)}
+  .status.running{color:var(--b)} .status.queued{color:var(--warn)}
+  .bar{height:4px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;margin:8px 0 6px}
+  .bar span{display:block;height:100%;width:0;border-radius:3px;
+    background:linear-gradient(90deg,var(--b),var(--a));transition:width .4s ease}
+  .status.error ~ .bar span{background:var(--err)}
+  .job .sub{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:11px;
+    font-variant-numeric:tabular-nums;flex-wrap:wrap}
+  .job .sub a,.job .sub button{color:var(--muted);font-size:11px;text-decoration:none;background:none;
+    border:0;cursor:pointer;padding:0;font-family:var(--font)}
+  .job .sub a:hover{color:var(--b)} .job .sub button:hover{color:var(--err)}
+  .job .error{color:#ff9eae;font-size:11.5px;margin-top:4px;line-height:1.4}
+  .job .hint{color:var(--dim);font-size:11px;margin-top:1px}
+  footer{max-width:1380px;margin:0 auto;padding:0 clamp(20px,4vw,54px) 34px;color:var(--dim);font-size:11.5px;
+    display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+  #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+    background:rgba(20,20,32,.95);border:1px solid var(--line);color:var(--text);padding:11px 18px;
+    border-radius:11px;font-size:13px;box-shadow:0 18px 50px rgba(0,0,0,.6);transition:.25s;z-index:9;max-width:80vw}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+  @media(max-width:980px){
+    main{grid-template-columns:1fr}
+    .presets{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .jobs{max-height:none}
+    header{flex-direction:column;align-items:flex-start;gap:12px}
+    .meta{justify-content:flex-start}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="orb"></div>
+    <div><h1>Kestrel</h1><p>media, mastered.</p></div>
+  </div>
+  <div class="meta">
+    <span class="live">local · private</span>
+    <code id="engine">connecting…</code>
+    <span>v<span id="ver">2.0.0</span></span>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="dropzone" id="drop">
+      <div class="glyph">✦</div>
+      <strong>Drop a video, audio or image</strong>
+      <span>or click to choose files</span>
+      <small>Files stay on this machine. Nothing is uploaded to the cloud.</small>
+    </div>
+    <input type="file" id="file" multiple hidden
+      accept="video/*,audio/*,image/*,.mkv,.mov,.webm,.avi,.m4v,.ts,.flac,.opus,.m4a,.srt,.ass">
+    <div class="pathrow">
+      <input id="path" placeholder="…or paste a path: /home/you/clip.mov">
+      <button id="addpath">Add</button>
+    </div>
+    <div class="filelist" id="files"></div>
+
+    <div class="section-title">Preset <span class="hint">what are you making?</span></div>
+    <div class="presets" id="presets"></div>
+
+    <div class="row">
+      <div>
+        <div class="label">Quality</div>
+        <div class="seg" id="quality">
+          <button data-q="high">High</button>
+          <button data-q="balanced" class="sel">Balanced</button>
+          <button data-q="small">Small</button>
+        </div>
+      </div>
+      <div>
+        <div class="label">Resolution cap</div>
+        <select id="resolution">
+          <option value="">Preset default</option>
+          <option value="1080p">1080p</option>
+          <option value="720p">720p</option>
+          <option value="480p">480p</option>
+          <option value="4k">4K</option>
+        </select>
+      </div>
+    </div>
+
+    <details class="advanced">
+      <summary>Fine tuning</summary>
+      <div class="adv-grid">
+        <div><label>Target size (e.g. 25M)</label><input type="text" id="target_size" placeholder="off"></div>
+        <div><label>Audio bitrate (e.g. 192k)</label><input type="text" id="audio_bitrate" placeholder="preset default"></div>
+        <div><label>Start (e.g. 1:30)</label><input type="text" id="start" placeholder="beginning"></div>
+        <div><label>End / duration</label><input type="text" id="end" placeholder="end"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="no_audio"> Remove audio</label>
+    </details>
+
+    <div class="actions">
+      <div class="out" id="outdir"></div>
+      <button class="convert" id="convert" disabled>Convert</button>
+    </div>
+    <div class="errbox" id="error"><span id="errmsg"></span><code id="errhint"></code></div>
+  </section>
+
+  <section class="panel">
+    <div class="queue-head"><h2>Queue</h2><span class="n" id="count">0 jobs</span></div>
+    <div class="jobs" id="jobs">
+      <div class="empty">Nothing here yet.<br>Converted files will appear here, ready to preview and download.</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Runs locally · powered by the Kestrel Media Engine (FFmpeg)</span>
+  <span id="footdir"></span>
+</footer>
+<div id="toast"></div>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+const state = { files: [], preset: "web", quality: "balanced", info: null, jobs: new Map(), uploading: 0 };
+
+const EXT = { web:"MP4", social:"MP4", mobile:"MP4", archive:"MKV", av1:"MP4", audio:"OGG", gif:"GIF", thumbnail:"JPG" };
+const MONO = { web:"WEB", social:"SOC", mobile:"MOB", archive:"ARC", av1:"AV1", audio:"AUD", gif:"GIF", thumbnail:"PNG" };
+
+function humanSize(bytes){
+  if (bytes == null) return "";
+  const units = ["B","KiB","MiB","GiB"]; let n = bytes, i = 0;
+  while (n >= 1024 && i < units.length-1){ n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + " " + units[i];
+}
+function humanTime(seconds){
+  if (seconds == null) return "";
+  seconds = Math.max(0, Math.round(seconds));
+  const h = Math.floor(seconds/3600), m = Math.floor(seconds%3600/60), s = seconds%60;
+  return h ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`;
+}
+function toast(message){
+  const el = $("#toast"); el.textContent = message; el.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 2600);
+}
+function showError(message, hint){
+  $("#errmsg").textContent = message || "";
+  $("#errhint").textContent = hint || "";
+  $("#error").classList.toggle("show", !!message);
+}
+
+async function api(path, options){
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `request failed (${response.status})`, { cause: data });
+  return data;
+}
+
+/* ---------------------------------------------------------------- bootstrap */
+async function boot(){
+  try {
+    const info = await api("/api/info");
+    state.info = info;
+    $("#engine").textContent = info.engine.replace("ffmpeg version", "engine").split(" ").slice(0,2).join(" ");
+    $("#engine").title = info.engine;
+    $("#ver").textContent = info.version;
+    $("#outdir").textContent = "→ " + info.directory;
+    $("#footdir").textContent = info.directory;
+    renderPresets(info.presets);
+    const uploads = info.uploads || [];
+    if (uploads.length && !state.files.length) uploads.forEach(addFile);
+  } catch (err) {
+    $("#engine").textContent = "engine offline";
+    showError(err.message, "Start the server with `kestrel studio`.");
+  }
+  refreshJobs();
+  setInterval(refreshJobs, 900);
+}
+
+function renderPresets(presets){
+  const host = $("#presets");
+  host.innerHTML = "";
+  Object.entries(presets).forEach(([name, p]) => {
+    const button = document.createElement("button");
+    button.className = "preset" + (name === state.preset ? " sel" : "");
+    button.dataset.preset = name;
+    button.innerHTML = `<span class="mono">${MONO[name] || name.toUpperCase()}</span>
+      <b>${name}</b><em>${p.summary}</em>`;
+    button.title = p.summary;
+    button.onclick = () => {
+      state.preset = name;
+      document.querySelectorAll(".preset").forEach(el => el.classList.toggle("sel", el.dataset.preset === name));
+      renderFiles();
+    };
+    host.appendChild(button);
+  });
+}
+
+/* -------------------------------------------------------------------- files */
+function addFile(path, size){
+  if (!path || state.files.some(f => f.path === path)) return;
+  state.files.push({ path, name: path.split("/").pop(), size });
+  renderFiles();
+}
+function renderFiles(){
+  const host = $("#files");
+  host.innerHTML = "";
+  state.files.forEach(file => {
+    const ext = (file.name.split(".").pop() || "?").toUpperCase();
+    const row = document.createElement("div");
+    row.className = "file";
+    row.innerHTML = `<span class="ext">${ext}</span><span class="nm" title="${file.path}">${file.name}</span>
+      <span class="sz">${humanSize(file.size)}</span><button title="remove">×</button>`;
+    row.querySelector("button").onclick = () => {
+      state.files = state.files.filter(f => f.path !== file.path);
+      renderFiles();
+    };
+    host.appendChild(row);
+  });
+  updateConvertButton();
+}
+function updateConvertButton(){
+  $("#convert").disabled = state.files.length === 0 || state.uploading > 0;
+  $("#convert").textContent = state.uploading ? "Uploading…" : (state.files.length > 1 ? `Convert ${state.files.length} files` : "Convert");
+}
+
+async function upload(file){
+  state.uploading++;
+  updateConvertButton();
+  const drop = $("#drop");
+  drop.classList.add("busy");
+  drop.querySelector("strong").textContent = `Uploading ${file.name}…`;
+  try {
+    const response = await fetch("/api/upload", {
+      method: "POST",
+      headers: { "X-Filename": encodeURIComponent(file.name) },
+      body: file,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "upload failed", { cause: data });
+    addFile(data.path, data.size);
+    toast(`${file.name} added`);
+  } catch (err) {
+    showError(err.message, err.cause?.hint || "check the file type and size");
+  } finally {
+    state.uploading--;
+    drop.classList.remove("busy");
+    drop.querySelector("strong").textContent = "Drop a video, audio or image";
+    updateConvertButton();
+  }
+}
+async function uploadAll(files){
+  for (const file of files) await upload(file);
+}
+
+/* ----------------------------------------------------------------- transfer */
+async function convert(){
+  showError("");
+  if (!state.files.length) return;
+  const options = {
+    preset: state.preset,
+    quality: state.quality,
+    resolution: $("#resolution").value,
+    target_size: $("#target_size").value.trim(),
+    audio_bitrate: $("#audio_bitrate").value.trim(),
+    start: $("#start").value.trim(),
+    end: $("#end").value.trim(),
+    no_audio: $("#no_audio").checked,
+  };
+  $("#convert").disabled = true;
+  try {
+    const data = await api("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paths: state.files.map(f => f.path), ...options }),
+    });
+    toast(`Queued ${data.jobs.length} conversion${data.jobs.length > 1 ? "s" : ""}`);
+    state.files = [];
+    renderFiles();
+    await refreshJobs();
+  } catch (err) {
+    showError(err.message, err.cause?.hint || "");
+    $("#convert").disabled = false;
+  }
+}
+
+/* -------------------------------------------------------------------- queue */
+async function refreshJobs(){
+  try {
+    const data = await api("/api/jobs");
+    renderJobs(data.jobs);
+  } catch (_) { /* server restarting; keep the last view */ }
+}
+function renderJobs(jobs){
+  const host = $("#jobs");
+  $("#count").textContent = `${jobs.length} job${jobs.length === 1 ? "" : "s"}`;
+  if (!jobs.length){
+    host.innerHTML = `<div class="empty">Nothing here yet.<br>Converted files will appear here, ready to preview and download.</div>`;
+    state.jobs.clear();
+    return;
+  }
+  const seen = new Set();
+  jobs.slice().reverse().forEach(job => {
+    seen.add(job.id);
+    let card = state.jobs.get(job.id);
+    if (!card || !card.isConnected){
+      card = document.createElement("div");
+      card.className = "job"; card.dataset.id = job.id;
+      card.innerHTML = `
+        <img class="thumb" loading="lazy" alt="">
+        <div class="body">
+          <div class="top"><span class="name"></span><span class="chip"></span><span class="status"></span></div>
+          <div class="bar"><span></span></div>
+          <div class="sub"></div>
+          <div class="error"></div><div class="hint"></div>
+        </div>`;
+      host.prepend(card);
+      state.jobs.set(job.id, card);
+    }
+    const thumb = card.querySelector(".thumb");
+    if (!thumb.dataset.loaded && job.status !== "queued"){
+      thumb.src = job.thumb; thumb.dataset.loaded = "1";
+    } else if (!thumb.getAttribute("src")) {
+      thumb.src = job.thumb; thumb.dataset.loaded = "1";
+    }
+    thumb.onerror = () => { thumb.style.visibility = "hidden"; };
+    card.querySelector(".name").textContent = job.name;
+    card.querySelector(".name").title = job.input;
+    card.querySelector(".chip").textContent = `${job.preset} · ${job.quality}`;
+    const status = card.querySelector(".status");
+    status.textContent = job.status === "done" ? "done" : job.status === "error" ? "failed" : job.status;
+    status.className = "status " + job.status;
+    const bar = card.querySelector(".bar span");
+    bar.style.width = Math.min(100, job.percent || 0) + "%";
+    const sub = card.querySelector(".sub");
+    if (job.status === "running"){
+      const eta = job.speed ? humanTime((job.duration || 0) * (1 - job.percent/100) / job.speed) : "";
+      sub.innerHTML = `<span>${(job.percent||0).toFixed(0)}%${job.speed ? " · " + job.speed.toFixed(2) + "×" : ""}${eta ? " · eta " + eta : ""}${job.stage ? " · " + job.stage : ""}</span>`;
+    } else if (job.status === "queued"){
+      sub.innerHTML = `<span>waiting for the encoder…</span>`;
+    } else if (job.status === "done"){
+      sub.innerHTML = `<span>${job.size_human || ""}${job.duration_human ? " · " + job.duration_human : ""}${job.seconds ? " · " + job.seconds.toFixed(1) + "s" : ""}</span>
+        <a href="${job.download}" download>Download</a>
+        <button data-act="remove">Remove</button>`;
+    } else {
+      sub.innerHTML = `<span>failed</span><button data-act="remove">Remove</button>`;
+    }
+    const errEl = card.querySelector(".error");
+    errEl.textContent = job.status === "error" ? job.error : "";
+    const hintEl = card.querySelector(".hint");
+    hintEl.textContent = job.status === "error" ? job.hint : "";
+    const remove = sub.querySelector("[data-act=remove]");
+    if (remove) remove.onclick = () => removeJob(job.id);
+  });
+  // Drop cards for jobs removed elsewhere.
+  for (const [id, card] of state.jobs){
+    if (!seen.has(id)){ card.remove(); state.jobs.delete(id); }
+  }
+}
+async function removeJob(id){
+  try { await api("/api/jobs/" + id, { method: "DELETE" }); } catch (_) {}
+  const card = state.jobs.get(id);
+  if (card){ card.remove(); state.jobs.delete(id); }
+  refreshJobs();
+}
+
+/* ------------------------------------------------------------------- events */
+const drop = $("#drop");
+drop.onclick = () => $("#file").click();
+$("#file").onchange = (event) => { uploadAll([...event.target.files]); event.target.value = ""; };
+["dragenter","dragover"].forEach(name => drop.addEventListener(name, event => {
+  event.preventDefault(); drop.classList.add("drag");
+}));
+["dragleave","drop"].forEach(name => drop.addEventListener(name, event => {
+  event.preventDefault(); drop.classList.remove("drag");
+}));
+drop.addEventListener("drop", event => {
+  const files = [...(event.dataTransfer?.files || [])];
+  if (files.length) uploadAll(files);
+});
+$("#addpath").onclick = () => {
+  const value = $("#path").value.trim();
+  if (!value) return;
+  addFile(value.startsWith("/") || value.startsWith("~") ? value : value);
+  $("#path").value = "";
+};
+$("#path").addEventListener("keydown", event => { if (event.key === "Enter") $("#addpath").click(); });
+document.querySelectorAll("#quality button").forEach(button => {
+  button.onclick = () => {
+    state.quality = button.dataset.q;
+    document.querySelectorAll("#quality button").forEach(el => el.classList.toggle("sel", el === button));
+  };
+});
+$("#convert").onclick = convert;
+document.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") convert();
+});
+boot();
+</script>
+</body>
+</html>

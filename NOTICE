@@ -1,0 +1,69 @@
+Kestrel — media, mastered.
+Copyright (c) 2026 the Kestrel contributors.
+Distributed under the GNU General Public License, version 3 or later.
+See LICENSE for the full text.
+
+This distribution bundles a rebranded FFmpeg binary as the media engine.
+
+FFmpeg
+------
+Kestrel Media Engine is FFmpeg.
+Copyright (c) 2000-2024 the FFmpeg developers.
+Licensed under the GNU General Public License v3 (the build enables GPL
+components). FFmpeg is a trademark of the FFmpeg project.
+
+  Project:  https://ffmpeg.org/
+  Source:   https://github.com/FFmpeg/FFmpeg
+  Release:  https://ffmpeg.org/releases/ffmpeg-7.0.2.tar.xz
+  License:  https://www.gnu.org/licenses/gpl-3.0.html
+
+The bundled `bin/kestrel-core` and `bin/kestrel-probe` are the FFmpeg 7.0.2
+static Linux x86-64 build (the johnvansickle.com build used by the Aurora
+project) with the embedded program identity strings changed to Kestrel.
+
+Exact modifications, all equal-length byte replacements with no effect on
+codec, filter, muxer or rate-control code:
+
+  "Aurora Media Engine 1.0.0" -> "Kestrel Media Engine v2.0"   (25 bytes)
+  "Aurora Probe 1.0.0"        -> "Kestrel Probe v2.0"          (18 bytes)
+
+The patch is reproducible with `tools/rebrand_engine.py`; the tool accepts
+either binary and refuses to run if a known banner is missing. The engine's
+`-version` output retains "(FFmpeg 7.0.2 core)" and the FFmpeg copyright line.
+
+Corresponding source for the bundled engine is FFmpeg 7.0.2, available from
+the release URL above. The static build configuration is recorded in
+`engine/README.md`. The build enables GPL components; redistribution of the
+combined binary is therefore under GPL v3.
+
+Statically linked third-party libraries include, among others: libx264,
+libx265, libvpx, libaom, libdav1d, libopus, libvorbis, libmp3lame, libass,
+libfreetype, libgnutls, libsrt, libzimg, libvidstab, libwebp, libtheora and
+libspeex. Their copyrights and licences apply to the combined binary; see the
+FFmpeg build documentation and the upstream projects.
+
+Python front-end
+----------------
+The Kestrel Python package, launchers, documentation, recipes, tests and
+packaging are original work by the Kestrel contributors, distributed under
+the GNU GPL v3 or later.
+
+Kestrel 2.0 began from the Aurora Prism front-end (GPL-3.0-or-later) and was
+substantially extended: new presets, size targeting, batch/watch/recipes,
+quality comparison, configuration, completion, new studio branding and a new
+command surface. It also learned from sibling swarm projects:
+
+  Aurora Prism        front-end baseline and studio architecture
+  Aurora full engine  prebuilt full-codec engine used for the rebrand
+  Aurora Lens         VMAF/SSIM quality-ladder methodology
+  Lyrebird            target-size and two-pass UX patterns
+  FFmpeg lead work    source/build and release verification artifacts
+
+Those projects remain the work of their respective authors; see
+CONTRIBUTORS.md. No endorsement by them is implied.
+
+Trademarks
+----------
+"Kestrel", the Kestrel wing mark and "media, mastered." identify this
+independent distribution. This project is not affiliated with or endorsed by
+the FFmpeg project or by any of the projects listed above.

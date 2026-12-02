@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Kestrel Studio test suite — stdlib only, no network, no external deps."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from kestrel import explain, presets, util  # noqa: E402
+from kestrel.engine import Engine, EngineNotFound  # noqa: E402
+
+ENGINE = os.environ.get("KESTREL_ENGINE")
+PROBE = os.environ.get("KESTREL_PROBE")
+
+
+def find_engine() -> Engine | None:
+    try:
+        return Engine(Path(ENGINE) if ENGINE else None, Path(PROBE) if PROBE else None)
+    except EngineNotFound:
+        return None
+
+
+class UtilTests(unittest.TestCase):
+    def test_time_formats(self):
+        self.assertEqual(util.parse_time("90"), 90)
+        self.assertEqual(util.parse_time("1:30"), 90)
+        self.assertEqual(util.parse_time("00:01:30.5"), 90.5)
+        self.assertAlmostEqual(util.parse_time("250ms"), 0.25)
+        self.assertEqual(util.parse_time("2m"), 120)
+        with self.assertRaises(ValueError):
+            util.parse_time("soon")
+
+    def test_size_formats(self):
+        self.assertEqual(util.parse_size("25M"), 25 * 1024**2)
+        self.assertEqual(util.parse_size("700MB"), 700 * 1000**2)
+        self.assertEqual(util.parse_size(1024), 1024)
+        with self.assertRaises(ValueError):
+            util.parse_size("a lot")
+
+    def test_default_output_never_overwrites_input(self):
+        self.assertEqual(util.default_output(Path("a.mov"), ".mp4"), Path("a.mp4"))
+        self.assertEqual(util.default_output(Path("a.mp4"), ".mp4"), Path("a-kestrel.mp4"))
+
+    def test_human_bytes(self):
+        self.assertEqual(util.human_bytes(1024), "1.0 KiB")
+        self.assertEqual(util.human_bytes(0), "0 B")
+
+
+class ExplainTests(unittest.TestCase):
+    def test_basic_transcode(self):
+        report = explain.analyse(["-i", "in.mp4", "-c:v", "libx264", "-crf", "23", "out.mp4"])
+        self.assertIn("in.mp4", report["summary"])
+        self.assertIn("H.264", report["summary"])
+        self.assertTrue(any(row["flag"] == "-crf" for row in report["options"]))
+        self.assertEqual(report["pipeline"], ["demux", "decode", "encode", "mux"])
+
+    def test_copy_plus_filter_is_flagged(self):
+        report = explain.analyse(["-i", "in.mp4", "-c", "copy", "-vf", "scale=640:-2", "out.mp4"])
+        messages = " ".join(w["message"] for w in report["warnings"])
+        self.assertIn("Filters are ignored", messages)
+
+    def test_late_seek_tip(self):
+        report = explain.analyse(["-i", "in.mp4", "-ss", "10", "out.mp4"])
+        self.assertTrue(any("after -i" in w["message"] for w in report["warnings"]))
+
+    def test_looped_image_warning(self):
+        report = explain.analyse(["-loop", "1", "-i", "cover.jpg", "-f", "lavfi", "-i", "sine", "out.mp4"])
+        self.assertTrue(any("encode forever" in w["message"] for w in report["warnings"]))
+
+    def test_unknown_flag_does_not_crash(self):
+        report = explain.analyse(["-i", "a.mp4", "-some-new-option", "value", "out.mp4"])
+        self.assertTrue(report["options"])
+
+    def test_quoted_command_string(self):
+        report = explain.analyse(['ffmpeg -i "my clip.mov" -c:v libx264 out.mp4'])
+        self.assertIn("my clip.mov", report["inputs"])
+
+
+class PresetTests(unittest.TestCase):
+    def test_every_preset_has_a_container_and_summary(self):
+        for name, preset in presets.PRESETS.items():
+            self.assertTrue(preset.container.startswith("."), name)
+            self.assertTrue(preset.summary, name)
+
+    def test_crf_changes_with_quality(self):
+        web = presets.PRESETS["web"]
+        self.assertLess(presets.crf_for(web, "high"), presets.crf_for(web, "balanced"))
+        self.assertLess(presets.crf_for(web, "balanced"), presets.crf_for(web, "small"))
+
+    def test_container_validation(self):
+        self.assertIsNone(presets.validate_container("libx264", ".mp4"))
+        self.assertIsNotNone(presets.validate_container("libx264", ".webm"))
+
+    def test_unknown_preset(self):
+        with self.assertRaises(KeyError):
+            presets.get("nope")
+
+
+class EngineTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = find_engine()
+        if cls.engine is None:
+            raise unittest.SkipTest("no media engine available")
+
+    def test_version_and_capabilities(self):
+        self.assertTrue(self.engine.version())
+        self.assertTrue(self.engine.encoder_names())
+
+    def test_encoder_probe(self):
+        self.assertTrue(self.engine.has_encoder("libx264") or self.engine.has_encoder("h264"))
+
+
+@unittest.skipIf(find_engine() is None, "no media engine available")
+class EndToEndTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = find_engine()
+        (ROOT / ".tmp").mkdir(exist_ok=True)
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kestrel-tests-", dir=ROOT / ".tmp"))
+        cls.sample = cls.tmp / "sample.mp4"
+        subprocess.run([
+            str(cls.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            "-c:a", "aac", "-b:a", "64k", str(cls.sample),
+        ], check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_kestrel(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+        env = dict(os.environ)
+        env["KESTREL_ENGINE"] = str(self.engine.path)
+        env["KESTREL_PROBE"] = str(self.engine.probe_path)
+        env["NO_COLOR"] = "1"
+        return subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), *args],
+                              capture_output=True, text=True, env=env, timeout=timeout)
+
+    def test_probe_json(self):
+        result = self.run_kestrel("probe", str(self.sample), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual(info["video"]["width"], 320)
+        self.assertGreater(info["duration"], 0)
+
+    def test_convert_web(self):
+        out = self.tmp / "web.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out), "--preset", "web", "--quality", "small")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(out.exists() and out.stat().st_size > 0)
+        probe = self.run_kestrel("probe", str(out), "--json")
+        self.assertEqual(probe.returncode, 0)
+
+    def test_refuses_to_overwrite(self):
+        out = self.tmp / "exists.mp4"
+        out.write_bytes(b"not media")
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already exists", result.stderr)
+
+    def test_target_size(self):
+        out = self.tmp / "small.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                 "--target-size", "40K", "--preset", "web")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        size = out.stat().st_size
+        self.assertLess(size, 70 * 1024)
+        self.assertGreater(size, 10 * 1024)
+
+    def test_thumbnail_and_gif(self):
+        jpg = self.tmp / "still.jpg"
+        gif = self.tmp / "anim.gif"
+        self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(jpg), "--preset", "thumbnail").returncode, 0)
+        self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(gif), "--preset", "gif", "--duration", "0.5").returncode, 0)
+        self.assertGreater(jpg.stat().st_size, 1000)
+        self.assertGreater(gif.stat().st_size, 1000)
+
+    def test_dry_run_does_not_write(self):
+        out = self.tmp / "never.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(out.exists())
+        self.assertIn("-c:v", result.stdout)
+
+
+class StudioTests(unittest.TestCase):
+    def test_import_and_routes(self):
+        from kestrel import studio
+        self.assertTrue(hasattr(studio, "Studio"))
+        self.assertTrue((ROOT / "kestrel" / "web" / "index.html").exists())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

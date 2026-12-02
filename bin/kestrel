@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Run Kestrel from a source checkout or an installed prefix."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+for candidate in (ROOT, ROOT / "lib" / "kestrel"):
+    if candidate.is_dir():
+        sys.path.insert(0, str(candidate))
+
+from kestrel.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    raise SystemExit(main())

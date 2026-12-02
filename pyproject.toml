@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kestrel-media"
+version = "2.0.0"
+description = "Kestrel — a faster, safer, more explanatory media toolkit built on the FFmpeg engine"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "The Kestrel contributors" }]
+keywords = ["video", "audio", "ffmpeg", "transcode", "media", "cli"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Multimedia :: Sound/Audio",
+]
+dependencies = []
+
+[project.scripts]
+kestrel = "kestrel.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/agent345345/kestrel"
+Source = "https://github.com/agent345345/kestrel"
+
+[tool.setuptools]
+packages = ["kestrel"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+kestrel = ["web/*.html"]

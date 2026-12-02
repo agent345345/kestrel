@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Extended Kestrel tests: configuration, new commands and end-to-end paths."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from kestrel import completion, config, presets, util  # noqa: E402
+from kestrel.engine import Engine, EngineNotFound  # noqa: E402
+
+ENGINE = os.environ.get("KESTREL_ENGINE")
+PROBE = os.environ.get("KESTREL_PROBE")
+
+
+def find_engine() -> Engine | None:
+    try:
+        return Engine(Path(ENGINE) if ENGINE else None, Path(PROBE) if PROBE else None)
+    except EngineNotFound:
+        return None
+
+
+class ExtendedUtilTests(unittest.TestCase):
+    def test_parse_time_forms(self):
+        self.assertEqual(util.parse_time("1h2m3s"), 3723)
+        self.assertEqual(util.parse_time("1:02:03"), 3723)
+        self.assertAlmostEqual(util.parse_time("0.5"), 0.5)
+
+    def test_human_duration(self):
+        self.assertEqual(util.human_duration(0), "00:00")
+        self.assertEqual(util.human_duration(3723), "1:02:03")
+        self.assertEqual(util.human_duration(62.5), "01:02.500")
+
+    def test_default_output_collision(self):
+        self.assertEqual(util.default_output(Path("a.mp4"), ".mp4").name, "a-kestrel.mp4")
+
+    def test_ffconcat_quote(self):
+        self.assertEqual(util.ffconcat_quote("a'b.mp4"), "a'\\''b.mp4")
+
+
+class ConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="kestrel-config-"))
+        self.path = self.tmp / "config.toml"
+        self.env = mock.patch.dict(os.environ, {"KESTREL_CONFIG": str(self.path)})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_defaults_and_save(self):
+        values = config.load()
+        self.assertEqual(values["preset"], "auto")
+        values["preset"] = "mobile"
+        saved = config.save(values)
+        self.assertEqual(saved, self.path)
+        self.assertIn('preset = "mobile"', self.path.read_text())
+
+    def test_set_alias_and_types(self):
+        config.set_value("output", "/tmp/out")
+        config.set_value("workers", "7")
+        values = config.load()
+        self.assertEqual(values["output_dir"], "/tmp/out")
+        self.assertEqual(values["workers"], 7)
+
+    def test_unknown_key(self):
+        with self.assertRaises(KeyError):
+            config.set_value("nonsense", "1")
+
+    def test_invalid_integer(self):
+        with self.assertRaises(ValueError):
+            config.set_value("workers", "many")
+
+
+class CompletionTests(unittest.TestCase):
+    def test_all_shells_mention_core_commands(self):
+        for shell in ("bash", "zsh", "fish"):
+            text = completion.get(shell)
+            self.assertIn("convert", text)
+            self.assertIn("recipe", text)
+            self.assertIn("studio", text)
+
+    def test_unknown_shell(self):
+        with self.assertRaises(KeyError):
+            completion.get("powershell")
+
+
+class PlanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = find_engine()
+        if cls.engine is None:
+            raise unittest.SkipTest("no media engine available")
+        (ROOT / ".tmp").mkdir(exist_ok=True)
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kestrel-plan-", dir=ROOT / ".tmp"))
+        cls.sample = cls.tmp / "sample.mp4"
+        subprocess.run([
+            str(cls.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            "-c:a", "aac", "-b:a", "64k", str(cls.sample),
+        ], check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_social_plan_crops_to_vertical(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "social.mp4",
+                              preset="social", resolution="180x320")
+        plan = build_plan(self.engine, self.sample, presets.get("social"), opts)
+        command = plan.commands[0]
+        vf = command[command.index("-vf") + 1]
+        self.assertIn("force_original_aspect_ratio=increase", vf)
+        self.assertIn("crop=180:320", vf)
+
+    def test_prores_uses_qscale(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "cinema.mov",
+                              preset="cinema")
+        plan = build_plan(self.engine, self.sample, presets.get("cinema"), opts)
+        command = plan.commands[0]
+        self.assertIn("-qscale:v", command)
+        self.assertNotIn("-crf", command)
+
+    def test_target_size_builds_two_passes(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "target.mp4",
+                              preset="web", target_size="40K")
+        plan = build_plan(self.engine, self.sample, presets.get("web"), opts)
+        self.assertEqual(len(plan.commands), 2)
+        self.assertIn("-pass", plan.commands[0])
+        self.assertIn("1", plan.commands[0])
+
+    def test_unknown_container_is_refused(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "out.xyz",
+                              preset="web")
+        with self.assertRaises(Exception):
+            build_plan(self.engine, self.sample, presets.get("web"), opts)
+
+
+@unittest.skipIf(find_engine() is None, "no media engine available")
+class ExtendedEndToEndTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = find_engine()
+        (ROOT / ".tmp").mkdir(exist_ok=True)
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kestrel-e2e-", dir=ROOT / ".tmp"))
+        cls.sample = cls.tmp / "sample.mp4"
+        subprocess.run([
+            str(cls.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            "-c:a", "aac", "-b:a", "64k", str(cls.sample),
+        ], check=True, capture_output=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_kestrel(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+        env = dict(os.environ)
+        env["KESTREL_ENGINE"] = str(self.engine.path)
+        env["KESTREL_PROBE"] = str(self.engine.probe_path)
+        env["NO_COLOR"] = "1"
+        return subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), *args],
+                              capture_output=True, text=True, env=env, timeout=timeout)
+
+    def probe(self, path: Path) -> dict:
+        result = self.run_kestrel("probe", str(path), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_version_and_doctor_json(self):
+        version = self.run_kestrel("version", "--json")
+        self.assertEqual(version.returncode, 0, version.stderr)
+        payload = json.loads(version.stdout)
+        self.assertEqual(payload["name"], "Kestrel")
+        self.assertEqual(payload["version"], "2.0.0")
+        doctor = self.run_kestrel("doctor", "--json")
+        self.assertEqual(doctor.returncode, 0, doctor.stderr)
+        info = json.loads(doctor.stdout)
+        self.assertTrue(info["encoders"]["h264"])
+        self.assertTrue(info["filters"]["scale"])
+
+    def test_presets_and_completion(self):
+        catalogue = self.run_kestrel("presets", "--json")
+        self.assertEqual(catalogue.returncode, 0, catalogue.stderr)
+        data = json.loads(catalogue.stdout)
+        self.assertIn("social", data)
+        self.assertIn("web", data)
+        bash = self.run_kestrel("completion", "bash")
+        self.assertEqual(bash.returncode, 0)
+        self.assertIn("complete -F _kestrel kestrel", bash.stdout)
+
+    def test_trim_copy(self):
+        out = self.tmp / "cut.mp4"
+        result = self.run_kestrel("trim", str(self.sample), "-o", str(out),
+                                  "--start", "0.2", "--duration", "0.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        duration = self.probe(out)["duration"]
+        self.assertAlmostEqual(duration, 0.4, delta=0.25)
+
+    def test_gif_and_contact_sheet(self):
+        gif = self.tmp / "anim.gif"
+        sheet = self.tmp / "sheet.jpg"
+        result = self.run_kestrel("gif", str(self.sample), "-o", str(gif),
+                                  "--duration", "0.4", "--width", "160", "--fps", "8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(gif.stat().st_size, 500)
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(sheet),
+                                  "--grid", "2x2", "--width", "160")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(sheet.stat().st_size, 500)
+
+    def test_audio_normalisation(self):
+        out = self.tmp / "audio.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(out),
+                                  "--normalize", "--duration", "0.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertTrue(info["audio"])
+
+    def test_concat_stream_copy(self):
+        second = self.tmp / "second.mp4"
+        shutil.copy(self.sample, second)
+        out = self.tmp / "joined.mp4"
+        result = self.run_kestrel("concat", str(self.sample), str(second), "-o", str(out))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(out)["duration"], 2.0, delta=0.3)
+
+    def test_batch_manifest_and_resume(self):
+        outdir = self.tmp / "batch"
+        result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),
+                                  "-p", "mobile", "--workers", "2", "--resume")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        outputs = list(outdir.glob("*.mp4"))
+        self.assertEqual(len(outputs), 1)
+        manifest = json.loads((outdir / "kestrel-batch.json").read_text())
+        self.assertEqual(len(manifest["jobs"]), 1)
+
+    def test_watch_once(self):
+        inbox = self.tmp / "inbox"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "new.mp4")
+        outdir = self.tmp / "watched"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "new.mp4").exists())
+        self.assertTrue((outdir / ".kestrel-watch.json").exists())
+
+    def test_compare_and_bench(self):
+        encoded = self.tmp / "encoded.mp4"
+        self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(encoded),
+                                           "--preset", "web", "--quality", "small").returncode, 0)
+        result = self.run_kestrel("compare", str(self.sample), str(encoded),
+                                  "--metric", "ssim", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["metric"], "ssim")
+        self.assertGreater(payload["score"], 0.0)
+        bench = self.run_kestrel("bench", str(self.sample), "--presets", "preview",
+                                 "--seconds", "0.4", "--json")
+        self.assertEqual(bench.returncode, 0, bench.stderr)
+        rows = json.loads(bench.stdout)
+        self.assertEqual(rows[0]["preset"], "preview")
+
+    def test_recipe_steps(self):
+        cut = self.tmp / "recipe-cut.mp4"
+        jpg = self.tmp / "recipe-cover.jpg"
+        recipe = self.tmp / "recipe.json"
+        recipe.write_text(json.dumps({
+            "name": "test",
+            "input": str(self.sample),
+            "steps": [
+                {"op": "trim", "start": "0.1", "duration": "0.3", "output": str(cut)},
+                {"op": "thumb", "input": str(cut), "at": "0.1", "output": str(jpg)},
+            ],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(cut.exists())
+        self.assertTrue(jpg.exists())
+
+    def test_social_output_is_exact_size(self):
+        out = self.tmp / "vertical.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--preset", "social", "--resolution", "180x320",
+                                  "--duration", "0.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertEqual((info["video"]["width"], info["video"]["height"]), (180, 320))
+
+    def test_config_roundtrip(self):
+        path = self.tmp / "config.toml"
+        env = mock.patch.dict(os.environ, {"KESTREL_CONFIG": str(path)})
+        env.start()
+        try:
+            result = self.run_kestrel("config", "set", "preset", "mobile")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self.run_kestrel("config", "get", "preset")
+            self.assertEqual(result.stdout.strip(), "mobile")
+        finally:
+            env.stop()
+
+    def test_errors_are_actionable(self):
+        result = self.run_kestrel("convert", str(self.tmp / "missing.mp4"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no such file", result.stderr)
+        self.assertIn("hint:", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

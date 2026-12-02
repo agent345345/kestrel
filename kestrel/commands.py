@@ -1,0 +1,865 @@
+"""Intent-first commands that sit on top of the conversion engine.
+
+Everything here is deliberately engine-agnostic: a command builds an argument
+list, runs it through the same progress/error/atomic-write path, and returns a
+JSON-friendly result.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .convert import ConvertOptions, _execute, build_plan, resolve_auto
+from .engine import Engine, KestrelError
+from .presets import get, names as preset_names
+from .probe import summarize
+from .progress import Reporter, Spinner
+from .util import (
+    Palette,
+    atomic_write_text,
+    default_output,
+    ffconcat_quote,
+    human_bytes,
+    human_duration,
+    parse_size,
+    parse_time,
+    shell_join,
+    temp_output,
+)
+
+MEDIA_EXTENSIONS = {
+    ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts",
+    ".m2ts", ".mpg", ".mpeg", ".ogv", ".3gp", ".mts", ".mxf", ".gif", ".jpg",
+    ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".mp3", ".wav", ".flac",
+    ".ogg", ".opus", ".m4a", ".aac", ".wma", ".aiff", ".aif",
+}
+
+
+def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str) -> Path:
+    if output:
+        out = output.expanduser()
+        if out.is_dir() or str(output).endswith(os.sep):
+            return out / f"{input_path.stem}{tag}{suffix}"
+        return out
+    return input_path.with_name(f"{input_path.stem}{tag}{suffix}")
+
+
+def _window(start: str | None, end: str | None, duration: str | None) -> tuple[float, float | None, list[str]]:
+    start_s = parse_time(start) if start else 0.0
+    duration_s = parse_time(duration) if duration else None
+    end_s = parse_time(end) if end else None
+    if duration_s is None and end_s is not None:
+        duration_s = max(0.0, end_s - start_s)
+    if duration_s is not None and duration_s <= 0:
+        raise KestrelError("the trim window is empty", "check --start/--end/--duration")
+    args: list[str] = []
+    if start_s:
+        args += ["-ss", f"{start_s:.6f}"]
+    if duration_s is not None:
+        args += ["-t", f"{duration_s:.6f}"]
+    return start_s, duration_s, args
+
+
+def _run_engine(engine: Engine, args: list[str], total_us: int, palette: Palette,
+                mode: str = "auto", label: str = "encode") -> object:
+    reporter = Reporter(mode, total_us, label=label, palette=palette)
+    reporter.start(engine.build_command(args))
+    result = engine.run(
+        args, total_us=total_us or None,
+        on_progress=lambda update: reporter.update(update),
+        stage=label, progress=(reporter.mode != "none"),
+    )
+    reporter.finish(True)
+    return result
+
+
+def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
+                palette: Palette, force: bool, mode: str = "auto") -> object:
+    if output.exists() and not force:
+        raise KestrelError(f"{output} already exists",
+                          "choose another name, or pass --force to replace it")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = temp_output(output)
+    command = args[:-1] + [str(tmp)]
+    try:
+        result = _run_engine(engine, command, total_us, palette, mode)
+        if not tmp.exists() or tmp.stat().st_size == 0:
+            raise KestrelError("the engine produced no output", "check the input with `kestrel probe`")
+        tmp.replace(output)
+        return result
+    except Exception:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _duration_us(info: dict, start: float, duration: float | None) -> int:
+    total = info.get("duration") or 0.0
+    if duration is not None:
+        total = min(duration, total or duration)
+    else:
+        total = max(0.0, total - start)
+    return int(total * 1_000_000)
+
+
+# --------------------------------------------------------------------------
+# trim
+# --------------------------------------------------------------------------
+@dataclass
+class TrimOptions:
+    inputs: list[Path]
+    output: Path | None = None
+    start: str | None = None
+    end: str | None = None
+    duration: str | None = None
+    copy: bool = True
+    preset: str = "auto"
+    quality: str = "balanced"
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+    progress: str = "auto"
+
+
+def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
+    results = []
+    for input_path in opts.inputs:
+        if not input_path.exists():
+            raise KestrelError(f"no such file: {input_path}", "check the path and try again")
+        info = summarize(engine, input_path)
+        start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+        suffix = input_path.suffix or ".mp4"
+        output = _output_path(input_path, opts.output, suffix, "-trim")
+        total_us = _duration_us(info, start, duration)
+
+        if opts.copy:
+            args = [*time_args, "-i", str(input_path), "-map", "0", "-c", "copy",
+                    "-avoid_negative_ts", "make_zero", str(output)]
+            if opts.dry_run:
+                print(shell_join(engine.build_command(args)))
+                results.append({"dry_run": True, "output": str(output), "commands": [engine.build_command(args)]})
+                continue
+            _atomic_run(engine, args, output, total_us, palette, opts.force,
+                        "none" if opts.quiet or opts.json else opts.progress)
+        else:
+            conv = ConvertOptions(
+                inputs=[input_path], output=output, preset=opts.preset,
+                quality=opts.quality, start=opts.start, end=opts.end,
+                duration=opts.duration, force=opts.force, dry_run=opts.dry_run,
+                json=opts.json, quiet=opts.quiet, verbose=False,
+                progress="none" if opts.quiet or opts.json else opts.progress,
+            )
+            preset = get(opts.preset)
+            if preset.kind == "auto":
+                preset = resolve_auto(engine, input_path, conv)
+                conv.preset = preset.name
+            plan = build_plan(engine, input_path, preset, conv)
+            result = _execute(engine, plan, conv, palette, silent=opts.quiet or opts.json)
+            results.append(result)
+            if not opts.json and not opts.quiet:
+                print(f"  {palette.green('✓')} {output.name}  {result.get('size_human', '')}")
+            continue
+
+        size = output.stat().st_size if output.exists() else 0
+        result = {"input": str(input_path), "output": str(output), "size": size,
+                  "size_human": human_bytes(size), "copy": True}
+        results.append(result)
+        if not opts.json and not opts.quiet:
+            print(f"  {palette.green('✓')} {output.name}  {human_bytes(size)}  {palette.dim('stream copy')}")
+    if opts.json:
+        print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# gif
+# --------------------------------------------------------------------------
+@dataclass
+class GifOptions:
+    input: Path
+    output: Path | None = None
+    start: str | None = None
+    end: str | None = None
+    duration: str | None = None
+    fps: float = 12
+    width: int = 720
+    colors: int = 256
+    loop: int = 0
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+    progress: str = "auto"
+
+
+def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
+    if not opts.input.exists():
+        raise KestrelError(f"no such file: {opts.input}", "check the path and try again")
+    if not (2 <= opts.colors <= 256):
+        raise KestrelError("--colors must be between 2 and 256")
+    if not (1 <= opts.fps <= 60):
+        raise KestrelError("--fps must be between 1 and 60")
+    info = summarize(engine, opts.input)
+    start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+    output = _output_path(opts.input, opts.output, ".gif", "")
+    vf = (
+        f"fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
+        f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
+        "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+    )
+    args = [*time_args, "-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
+            "-loop", str(opts.loop), str(output)]
+    total_us = _duration_us(info, start, duration)
+    if opts.dry_run:
+        print(shell_join(engine.build_command(args)))
+        if opts.json:
+            print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
+        return 0
+    _atomic_run(engine, args, output, total_us, palette, opts.force,
+                "none" if opts.quiet or opts.json else opts.progress)
+    result = {"input": str(opts.input), "output": str(output), "size": output.stat().st_size,
+              "size_human": human_bytes(output.stat().st_size), "fps": opts.fps, "width": opts.width}
+    if opts.json:
+        print(json.dumps(result, indent=2))
+    elif not opts.quiet:
+        print(f"  {palette.green('✓')} {output.name}  {result['size_human']}  {palette.dim(f'{opts.fps:g} fps · {opts.width}px')}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# thumbnails
+# --------------------------------------------------------------------------
+@dataclass
+class ThumbOptions:
+    input: Path
+    output: Path | None = None
+    at: str | None = None
+    grid: str | None = None
+    every: str | None = None
+    width: int = 480
+    smart: bool = False
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+
+
+def _parse_grid(value: str | None, duration: float) -> tuple[int, int]:
+    if not value:
+        return 3, 3
+    text = value.lower().strip()
+    if "x" in text:
+        cols, rows = text.split("x", 1)
+        return max(1, int(cols)), max(1, int(rows))
+    count = max(1, int(text))
+    duration = max(1.0, duration)
+    if duration > 3600:
+        return 4, 4
+    side = max(1, int(count ** 0.5))
+    return side, side
+
+
+def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
+    if not opts.input.exists():
+        raise KestrelError(f"no such file: {opts.input}", "check the path and try again")
+    info = summarize(engine, opts.input)
+    duration = info.get("duration") or 0.0
+    output = _output_path(opts.input, opts.output, ".jpg", "-contact" if opts.grid else "-thumb")
+    args: list[str]
+    total_us = 0
+
+    if opts.grid:
+        cols, rows = _parse_grid(opts.grid, duration)
+        cells = cols * rows
+        interval = parse_time(opts.every) if opts.every else (duration / cells if duration else 1.0)
+        interval = max(0.04, interval)
+        vf = (f"fps=1/{interval:.6f},scale={opts.width}:-2:flags=lanczos,"
+              f"tile={cols}x{rows}:padding=4:margin=4:color=white")
+        args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
+                "-frames:v", "1", "-q:v", "3", str(output)]
+        label = f"{cols}×{rows} contact sheet"
+    elif opts.smart:
+        vf = (f"select='gt(scene,0.30)',scale={opts.width}:-2:flags=lanczos,"
+              "tile=3x2:padding=4:margin=4:color=white")
+        args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
+                "-frames:v", "1", "-q:v", "3", str(output)]
+        label = "scene-aware contact sheet"
+    else:
+        at = parse_time(opts.at) if opts.at else (duration * 0.1 if duration else 0)
+        at = min(at, max(0.0, duration - 0.05)) if duration else at
+        args = ["-ss", f"{at:.3f}", "-i", str(opts.input), "-map", "0:v:0", "-an",
+                "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",
+                "-q:v", "2", str(output)]
+        label = f"frame at {at:.2f}s"
+    if opts.dry_run:
+        print(shell_join(engine.build_command(args)))
+        if opts.json:
+            print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
+        return 0
+    _atomic_run(engine, args, output, total_us, palette, opts.force, "none")
+    result = {"input": str(opts.input), "output": str(output), "size": output.stat().st_size,
+              "size_human": human_bytes(output.stat().st_size), "description": label}
+    if opts.json:
+        print(json.dumps(result, indent=2))
+    elif not opts.quiet:
+        print(f"  {palette.green('✓')} {output.name}  {result['size_human']}  {palette.dim(label)}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# audio extraction / normalisation
+# --------------------------------------------------------------------------
+@dataclass
+class AudioOptions:
+    inputs: list[Path]
+    output: Path | None = None
+    codec: str | None = None
+    bitrate: str | None = None
+    normalize: bool = False
+    target_lufs: float = -16.0
+    channels: int | None = None
+    sample_rate: int | None = None
+    start: str | None = None
+    end: str | None = None
+    duration: str | None = None
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+    progress: str = "auto"
+
+
+AUDIO_CODECS = {
+    ".m4a": ("aac", "192k"), ".aac": ("aac", "192k"),
+    ".mp3": ("libmp3lame", "192k"), ".opus": ("libopus", "128k"),
+    ".ogg": ("libopus", "128k"), ".flac": ("flac", None),
+    ".wav": ("pcm_s16le", None),
+}
+
+
+def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
+    results = []
+    for input_path in opts.inputs:
+        if not input_path.exists():
+            raise KestrelError(f"no such file: {input_path}", "check the path and try again")
+        info = summarize(engine, input_path)
+        if not info.get("audio"):
+            raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
+        suffix = (opts.output.suffix if opts.output and not opts.output.is_dir() else ".m4a")
+        codec, default_bitrate = AUDIO_CODECS.get(suffix, ("aac", "192k"))
+        codec = opts.codec or codec
+        bitrate = opts.bitrate or default_bitrate
+        output = _output_path(input_path, opts.output, suffix, "")
+        start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+        args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
+        if bitrate:
+            args += ["-b:a", bitrate]
+        af: list[str] = []
+        if opts.normalize:
+            af.append(f"loudnorm=I={opts.target_lufs:g}:TP=-1.5:LRA=11")
+            args += ["-ar", str(opts.sample_rate or 48000)]
+        elif opts.sample_rate:
+            args += ["-ar", str(opts.sample_rate)]
+        if af:
+            args += ["-af", ",".join(af)]
+        if opts.channels:
+            args += ["-ac", str(opts.channels)]
+        args += ["-map_metadata", "0", str(output)]
+        total_us = _duration_us(info, start, duration)
+        if opts.dry_run:
+            print(shell_join(engine.build_command(args)))
+            results.append({"dry_run": True, "output": str(output), "command": engine.build_command(args)})
+            continue
+        _atomic_run(engine, args, output, total_us, palette, opts.force,
+                    "none" if opts.quiet or opts.json else opts.progress)
+        result = {"input": str(input_path), "output": str(output),
+                  "size": output.stat().st_size, "size_human": human_bytes(output.stat().st_size),
+                  "codec": codec, "normalized": opts.normalize}
+        results.append(result)
+        if not opts.json and not opts.quiet:
+            note = " · loudness-normalised" if opts.normalize else ""
+            print(f"  {palette.green('✓')} {output.name}  {result['size_human']}{palette.dim(note)}")
+    if opts.json:
+        print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# concat
+# --------------------------------------------------------------------------
+@dataclass
+class ConcatOptions:
+    inputs: list[Path]
+    output: Path | None = None
+    reencode: bool = False
+    preset: str = "web"
+    quality: str = "balanced"
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+    progress: str = "auto"
+
+
+def _read_concat_list(path: Path) -> list[Path]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    items: list[Path] = []
+    for line in lines:
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        candidate = Path(text)
+        if not candidate.is_absolute():
+            candidate = path.parent / candidate
+        items.append(candidate)
+    return items
+
+
+def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
+    if len(opts.inputs) == 1 and opts.inputs[0].suffix.lower() in (".txt", ".list", ".concat"):
+        inputs = _read_concat_list(opts.inputs[0])
+    else:
+        inputs = list(opts.inputs)
+    if len(inputs) < 2:
+        raise KestrelError("concat needs at least two inputs", "pass several files, or a .txt list")
+    for path in inputs:
+        if not path.exists():
+            raise KestrelError(f"no such file: {path}", "check the list paths")
+    output = (opts.output.expanduser() if opts.output else Path("concat.mp4"))
+    if output.exists() and not opts.force:
+        raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
+    infos = [summarize(engine, path) for path in inputs]
+    total_duration = sum((info.get("duration") or 0.0) for info in infos)
+    total_us = int(total_duration * 1_000_000)
+
+    if not opts.reencode:
+        first = infos[0].get("video") or {}
+        for info in infos[1:]:
+            video = info.get("video") or {}
+            if video.get("codec") != first.get("codec") or video.get("width") != first.get("width") or video.get("height") != first.get("height"):
+                raise KestrelError("the inputs do not share codec/resolution",
+                                  "use `--reencode` to join mismatched files safely")
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, dir=output.parent,
+                                         encoding="utf-8") as handle:
+            for path in inputs:
+                handle.write(f"file '{ffconcat_quote(path.resolve())}'\n")
+            listfile = Path(handle.name)
+        try:
+            args = ["-f", "concat", "-safe", "0", "-i", str(listfile), "-map", "0",
+                    "-c", "copy", "-avoid_negative_ts", "make_zero", str(output)]
+            if opts.dry_run:
+                print(shell_join(engine.build_command(args)))
+            else:
+                _atomic_run(engine, args, output, total_us, palette, True,
+                            "none" if opts.quiet or opts.json else opts.progress)
+        finally:
+            try:
+                listfile.unlink()
+            except OSError:
+                pass
+    else:
+        preset = get(opts.preset)
+        if preset.kind in ("audio", "thumbnail", "gif"):
+            raise KestrelError("--reencode needs a video preset", "try --preset web or archive")
+        args: list[str] = []
+        for path in inputs:
+            args += ["-i", str(path)]
+        has_audio = all(info.get("audio") for info in infos)
+        chains = []
+        for index in range(len(inputs)):
+            chains.append(f"[{index}:v:0]setpts=PTS-STARTPTS[v{index}]")
+            if has_audio:
+                chains.append(f"[{index}:a:0]asetpts=PTS-STARTPTS[a{index}]")
+        joined = "".join(f"[v{index}][a{index}]" for index in range(len(inputs))) if has_audio else "".join(f"[v{index}]" for index in range(len(inputs)))
+        chains.append(f"{joined}concat=n={len(inputs)}:v=1:a={1 if has_audio else 0}[outv]" + ("[outa]" if has_audio else ""))
+        args += ["-filter_complex", ";".join(chains), "-map", "[outv]"]
+        if has_audio:
+            args += ["-map", "[outa]"]
+        args += ["-c:v", preset.video_codec or "libx264", "-crf", str(preset.crf.get(opts.quality, 22))]
+        if has_audio:
+            args += ["-c:a", "aac", "-b:a", "160k"]
+        args += ["-movflags", "+faststart", str(output)]
+        if opts.dry_run:
+            print(shell_join(engine.build_command(args)))
+        else:
+            _atomic_run(engine, args, output, total_us, palette, True,
+                        "none" if opts.quiet or opts.json else opts.progress)
+
+    result = {"inputs": [str(path) for path in inputs], "output": str(output),
+              "dry_run": opts.dry_run, "duration": total_duration}
+    if not opts.dry_run:
+        result["size"] = output.stat().st_size
+        result["size_human"] = human_bytes(output.stat().st_size)
+    if opts.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    elif not opts.quiet and not opts.dry_run:
+        print(f"  {palette.green('✓')} {output.name}  {result['size_human']}  {palette.dim(f'{len(inputs)} clips · {human_duration(total_duration)}')}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# batch
+# --------------------------------------------------------------------------
+@dataclass
+class BatchOptions:
+    inputs: list[Path]
+    outdir: Path
+    preset: str = "auto"
+    quality: str = "balanced"
+    workers: int = 2
+    resume: bool = False
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+
+
+def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
+    if not opts.inputs:
+        raise KestrelError("no input files", "pass files or a glob, e.g. `kestrel batch 'clips/*.mov'`")
+    opts.outdir.mkdir(parents=True, exist_ok=True)
+    preset = get(opts.preset)
+    suffix = preset.container if preset.kind != "auto" else ".mp4"
+    jobs: list[tuple[Path, Path]] = []
+    for input_path in opts.inputs:
+        if not input_path.exists():
+            raise KestrelError(f"no such file: {input_path}", "check the glob or path")
+        output = opts.outdir / f"{input_path.stem}{suffix}"
+        jobs.append((input_path, output))
+
+    if opts.dry_run:
+        for input_path, output in jobs:
+            print(f"{input_path} -> {output}")
+        if opts.json:
+            print(json.dumps({"dry_run": True, "jobs": [{"input": str(i), "output": str(o)} for i, o in jobs]}, indent=2))
+        return 0
+
+    manifest_path = opts.outdir / "kestrel-batch.json"
+    manifest: dict = {"version": 1, "started": time.time(), "jobs": {}}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    manifest.setdefault("jobs", {})
+    lock = threading.Lock()
+    results: list[dict] = []
+
+    def work(input_path: Path, output: Path) -> dict:
+        key = str(input_path.resolve())
+        with lock:
+            previous = manifest["jobs"].get(key)
+        if opts.resume and output.exists() and previous and previous.get("status") == "done":
+            return {"input": str(input_path), "output": str(output), "status": "skipped",
+                    "size": output.stat().st_size}
+        conv = ConvertOptions(
+            inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
+            force=opts.force, quiet=True, json=True, progress="none",
+        )
+        try:
+            chosen = preset
+            if chosen.kind == "auto":
+                chosen = resolve_auto(engine, input_path, conv)
+                conv.preset = chosen.name
+            plan = build_plan(engine, input_path, chosen, conv)
+            result = _execute(engine, plan, conv, palette, silent=True)
+            status = "done"
+            error = None
+        except KestrelError as exc:
+            result = {"input": str(input_path), "output": str(output), "status": "error",
+                      "error": exc.message, "hint": exc.hint}
+            status, error = "error", exc.message
+        with lock:
+            manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
+                                     "status": status, "error": error,
+                                     "updated": time.time(),
+                                     "size": result.get("size")}
+            atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
+        result["status"] = status
+        return result
+
+    started = time.monotonic()
+    if opts.workers <= 1:
+        for input_path, output in jobs:
+            result = work(input_path, output)
+            results.append(result)
+            _print_batch_line(result, palette, opts.quiet or opts.json)
+    else:
+        with ThreadPoolExecutor(max_workers=min(opts.workers, 8)) as pool:
+            futures = {pool.submit(work, input_path, output): (input_path, output) for input_path, output in jobs}
+            for future in as_completed(futures):
+                result = future.result()
+                results.append(result)
+                _print_batch_line(result, palette, opts.quiet or opts.json)
+    elapsed = time.monotonic() - started
+    ok = sum(1 for result in results if result["status"] in ("done", "skipped"))
+    failed = len(results) - ok
+    summary = {"total": len(results), "ok": ok, "failed": failed,
+               "seconds": round(elapsed, 2), "manifest": str(manifest_path),
+               "results": results}
+    if opts.json:
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+    elif not opts.quiet:
+        color = palette.green if failed == 0 else palette.amber
+        print(f"\n  {color(f'{ok} ok')}" + (f" · {palette.red(f'{failed} failed')}" if failed else "")
+              + palette.dim(f" · {elapsed:.1f}s · manifest {manifest_path.name}"))
+    return 0 if failed == 0 else 1
+
+
+def _print_batch_line(result: dict, palette: Palette, quiet: bool) -> None:
+    if quiet:
+        return
+    name = Path(result["output"]).name
+    if result["status"] == "error":
+        print(f"  {palette.red('✗')} {name}  {result.get('error', 'failed')}")
+    elif result["status"] == "skipped":
+        print(f"  {palette.dim('·')} {name}  {palette.dim('already done')}")
+    else:
+        print(f"  {palette.green('✓')} {name}  {result.get('size_human', human_bytes(result.get('size')))}")
+
+
+# --------------------------------------------------------------------------
+# watch
+# --------------------------------------------------------------------------
+@dataclass
+class WatchOptions:
+    input_dir: Path
+    outdir: Path
+    preset: str = "auto"
+    quality: str = "balanced"
+    interval: float = 2.0
+    once: bool = False
+    recursive: bool = False
+    force: bool = False
+    quiet: bool = False
+
+
+def _media_files(root: Path, recursive: bool) -> list[Path]:
+    iterator = root.rglob("*") if recursive else root.glob("*")
+    return [path for path in iterator if path.is_file() and path.suffix.lower() in MEDIA_EXTENSIONS
+            and not path.name.startswith(".")]
+
+
+def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
+    if not opts.input_dir.is_dir():
+        raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
+    opts.outdir.mkdir(parents=True, exist_ok=True)
+    state_path = opts.outdir / ".kestrel-watch.json"
+    state: dict = {"processed": {}}
+    if state_path.exists():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            state = {"processed": {}}
+    processed = state.setdefault("processed", {})
+    preset = get(opts.preset)
+    suffix = preset.container if preset.kind != "auto" else ".mp4"
+    print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
+    try:
+        while True:
+            found = _media_files(opts.input_dir, opts.recursive)
+            for path in found:
+                try:
+                    relative = path.relative_to(opts.input_dir)
+                except ValueError:
+                    continue
+                if opts.outdir in path.parents:
+                    continue
+                key = str(path.resolve())
+                stamp = path.stat().st_mtime
+                if processed.get(key, {}).get("mtime") == stamp:
+                    continue
+                output = opts.outdir / relative.parent / f"{path.stem}{suffix}"
+                if output.exists() and not opts.force:
+                    processed[key] = {"mtime": stamp, "status": "exists"}
+                    continue
+                output.parent.mkdir(parents=True, exist_ok=True)
+                conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
+                                      quality=opts.quality, force=True, quiet=True,
+                                      json=True, progress="none")
+                try:
+                    chosen = preset
+                    if chosen.kind == "auto":
+                        chosen = resolve_auto(engine, path, conv)
+                        conv.preset = chosen.name
+                    plan = build_plan(engine, path, chosen, conv)
+                    result = _execute(engine, plan, conv, palette, silent=True)
+                    processed[key] = {"mtime": stamp, "status": "done", "size": result.get("size")}
+                    if not opts.quiet:
+                        print(f"  {palette.green('✓')} {path.name} -> {output.name}  {result.get('size_human', '')}")
+                except KestrelError as exc:
+                    processed[key] = {"mtime": stamp, "status": "error", "error": exc.message}
+                    print(f"  {palette.red('✗')} {path.name}  {exc.message}")
+                atomic_write_text(state_path, json.dumps(state, indent=2))
+            if opts.once:
+                break
+            time.sleep(max(0.25, opts.interval))
+    except KeyboardInterrupt:
+        print(palette.dim("\n  stopped."))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# quality comparison
+# --------------------------------------------------------------------------
+@dataclass
+class CompareOptions:
+    reference: Path
+    encoded: Path
+    metric: str = "auto"
+    json: bool = False
+    quiet: bool = False
+
+
+def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
+    for path in (opts.reference, opts.encoded):
+        if not path.exists():
+            raise KestrelError(f"no such file: {path}", "check both paths")
+    ref_info = summarize(engine, opts.reference)
+    enc_info = summarize(engine, opts.encoded)
+    rv = ref_info.get("video") or {}
+    ev = enc_info.get("video") or {}
+    if not rv or not ev:
+        raise KestrelError("both files need a video stream", "compare video encodes")
+    if (rv.get("width"), rv.get("height")) != (ev.get("width"), ev.get("height")):
+        raise KestrelError("the videos have different resolutions",
+                          f"reference is {rv.get('width')}x{rv.get('height')}, "
+                          f"encoded is {ev.get('width')}x{ev.get('height')}; scale one first")
+    metric = opts.metric.lower()
+    if metric == "auto":
+        metric = "vmaf" if engine.has_filter("libvmaf") else "ssim"
+    if metric == "vmaf" and not engine.has_filter("libvmaf"):
+        raise KestrelError("this engine has no libvmaf filter", "use `--metric ssim` or `--metric psnr`")
+    started = time.monotonic()
+    log_path = None
+    if metric == "vmaf":
+        handle, name = tempfile.mkstemp(suffix=".json", prefix="kestrel-vmaf-")
+        os.close(handle)
+        log_path = Path(name)
+        escaped = str(log_path).replace("\\", "/").replace(":", "\\:")
+        lavfi = (f"[0:v]setpts=PTS-STARTPTS[ref];[1:v]setpts=PTS-STARTPTS[dist];"
+                 f"[dist][ref]libvmaf=log_fmt=json:log_path={escaped}:n_threads=2")
+        args = ["-i", str(opts.reference), "-i", str(opts.encoded), "-lavfi", lavfi, "-f", "null", "-"]
+        try:
+            result = engine.run(args, progress=False)
+            data = json.loads(log_path.read_text(encoding="utf-8"))
+            pooled = data.get("pooled_metrics") or {}
+            vmaf = pooled.get("vmaf") or pooled.get("VMAF") or {}
+            score = vmaf.get("mean")
+            if score is None and data.get("frames"):
+                scores = [frame.get("metrics", {}).get("vmaf") for frame in data["frames"]]
+                scores = [value for value in scores if value is not None]
+                score = sum(scores) / len(scores) if scores else None
+            frames = len(data.get("frames") or [])
+        finally:
+            try:
+                if log_path:
+                    log_path.unlink()
+            except OSError:
+                pass
+    elif metric == "ssim":
+        args = ["-i", str(opts.reference), "-i", str(opts.encoded), "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-"]
+        previous = engine.verbose
+        engine.verbose = True
+        try:
+            result = engine.run(args, progress=False)
+        finally:
+            engine.verbose = previous
+        match = re.search(r"All:([0-9.]+)", result.stderr)
+        score = float(match.group(1)) if match else None
+        frames = None
+    elif metric == "psnr":
+        args = ["-i", str(opts.reference), "-i", str(opts.encoded), "-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"]
+        previous = engine.verbose
+        engine.verbose = True
+        try:
+            result = engine.run(args, progress=False)
+        finally:
+            engine.verbose = previous
+        match = re.search(r"average:([0-9.]+)", result.stderr)
+        score = float(match.group(1)) if match else None
+        frames = None
+    else:
+        raise KestrelError(f"unknown metric {opts.metric!r}", "choose auto, vmaf, ssim or psnr")
+    if score is None:
+        raise KestrelError("the engine returned no score", "try another metric or check the files have matching frames")
+    verdict = ""
+    if metric == "vmaf":
+        verdict = "visually transparent" if score >= 95 else ("good" if score >= 90 else "visible loss")
+    elif metric == "ssim":
+        verdict = "visually transparent" if score >= 0.98 else ("good" if score >= 0.95 else "visible loss")
+    payload = {
+        "reference": str(opts.reference), "encoded": str(opts.encoded),
+        "metric": metric, "score": round(float(score), 4), "frames": frames,
+        "seconds": round(time.monotonic() - started, 2), "verdict": verdict,
+    }
+    if opts.json:
+        print(json.dumps(payload, indent=2))
+    elif not opts.quiet:
+        shown = f"{score:.2f}" if metric == "vmaf" else f"{score:.4f}"
+        print(f"  {palette.amber(metric.upper())}  {palette.bold(shown)}  {palette.dim(verdict)}")
+        print(palette.dim(f"  {opts.reference.name} vs {opts.encoded.name} · {payload['seconds']}s"))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# bench
+# --------------------------------------------------------------------------
+@dataclass
+class BenchOptions:
+    input: Path
+    presets: list[str]
+    seconds: float = 3.0
+    resolution: str | None = None
+    quality: str = "balanced"
+    json: bool = False
+    quiet: bool = False
+
+
+def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
+    if not opts.input.exists():
+        raise KestrelError(f"no such file: {opts.input}", "check the path")
+    results = []
+    with tempfile.TemporaryDirectory(prefix="kestrel-bench-") as tmp:
+        for name in opts.presets:
+            preset = get(name)
+            output = Path(tmp) / f"{preset.name}{preset.container}"
+            conv = ConvertOptions(
+                inputs=[opts.input], output=output, preset=preset.name,
+                quality=opts.quality, duration=f"{opts.seconds:g}", resolution=opts.resolution,
+                force=True, quiet=True, json=True, progress="none",
+            )
+            try:
+                plan = build_plan(engine, opts.input, preset, conv)
+                result = _execute(engine, plan, conv, palette, silent=True)
+                results.append({"preset": preset.name, "seconds": result["seconds"],
+                                "speed": result.get("speed"), "size": result.get("size"),
+                                "size_human": result.get("size_human"),
+                                "codec": (result.get("video") or {}).get("codec")})
+            except KestrelError as exc:
+                results.append({"preset": preset.name, "error": exc.message})
+    if opts.json:
+        print(json.dumps(results, indent=2))
+    elif not opts.quiet:
+        print(palette.bold(f"  Benchmark · {opts.input.name} · {opts.seconds:g}s sample"))
+        print(palette.dim("  preset      time     speed      size     codec"))
+        for row in results:
+            if row.get("error"):
+                print(f"  {row['preset']:<10}  {palette.red('failed')}   {row['error']}")
+                continue
+            print(f"  {row['preset']:<10}  {row['seconds']:6.2f}s  "
+                  f"{(row.get('speed') or 0):5.2f}×  {row.get('size_human') or '?':>8}  "
+                  f"{row.get('codec') or '?'}")
+    return 0

@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.tmp/
+dist/
+build/
+
+# Runtime artifacts
+examples/demo.mp4
+examples/recipes/out/
+kestrel-batch.json
+.kestrel-watch.json
+*.kestrel-tmp
+.kestrel-*.tmp
+
+# Local config and logs
+kestrel-output/
+*.log
+
+# Local engine originals
+engine/*.orig
+
+# Bundled engines ship in the release tarball, not the source history
+/bin/kestrel-core
+/bin/kestrel-probe

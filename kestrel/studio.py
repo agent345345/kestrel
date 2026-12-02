@@ -1,0 +1,497 @@
+"""Kestrel Studio — a local, zero-dependency web interface for the engine.
+
+Everything stays on this machine: the server binds to localhost, uploads land
+in the chosen output folder, and no third-party assets are loaded.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import re
+import shutil
+import threading
+import time
+import urllib.parse
+import uuid
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import BRAND, __version__
+from .convert import ConvertOptions, _execute, build_plan
+from .engine import KestrelError, Engine
+from .presets import PRESETS
+from .probe import summarize
+from .util import Palette, human_bytes, human_duration
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+MAX_UPLOAD = 8 * 1024**3  # 8 GiB safety cap
+ALLOWED_EXTENSIONS = {
+    ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts",
+    ".mpg", ".mpeg", ".ogv", ".3gp", ".mts", ".mxf", ".gif", ".jpg", ".jpeg", ".png",
+    ".webp", ".bmp", ".tif", ".tiff", ".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a",
+    ".aac", ".wma", ".aiff", ".aif", ".srt", ".ass", ".vtt",
+}
+
+
+@dataclass
+class Job:
+    id: str
+    input: str
+    name: str
+    output: str
+    preset: str
+    quality: str
+    status: str = "queued"
+    percent: float = 0.0
+    speed: float | None = None
+    stage: str = ""
+    error: str = ""
+    hint: str = ""
+    created: float = field(default_factory=time.time)
+    finished: float | None = None
+    size: int | None = None
+    duration: float | None = None
+    seconds: float | None = None
+
+    def public(self) -> dict:
+        data = asdict(self)
+        data["size_human"] = human_bytes(self.size) if self.size else None
+        data["duration_human"] = human_duration(self.duration) if self.duration else None
+        data["download"] = f"/api/jobs/{self.id}/media" if self.status == "done" else None
+        data["thumb"] = f"/api/jobs/{self.id}/thumb"
+        return data
+
+
+class Studio:
+    def __init__(self, engine: Engine, directory: Path):
+        self.engine = engine
+        self.directory = directory
+        self.inbox = directory / "inbox"
+        self.inbox.mkdir(parents=True, exist_ok=True)
+        self.jobs: dict[str, Job] = {}
+        self.order: list[str] = []
+        self.lock = threading.Lock()
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kestrel-job")
+        self.thumb_cache: dict[str, Path] = {}
+        self._thumb_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ jobs
+    def unique_output(self, input_path: Path, preset_name: str) -> Path:
+        from .util import default_output
+        preset = PRESETS[preset_name]
+        base = default_output(input_path, preset.container)
+        target = self.directory / base.name
+        if not target.exists():
+            return target
+        for index in range(2, 1000):
+            candidate = self.directory / f"{base.stem} ({index}){base.suffix}"
+            if not candidate.exists():
+                return candidate
+        return self.directory / f"{base.stem}-{uuid.uuid4().hex[:6]}{base.suffix}"
+
+    def submit(self, paths: list[Path], preset: str, quality: str, options: dict) -> list[Job]:
+        created: list[Job] = []
+        for path in paths:
+            output = self.unique_output(path, preset)
+            job = Job(id=uuid.uuid4().hex[:10], input=str(path), name=path.name,
+                      output=str(output), preset=preset, quality=quality)
+            with self.lock:
+                self.jobs[job.id] = job
+                self.order.insert(0, job.id)
+            self.pool.submit(self._work, job, options)
+            created.append(job)
+        return created
+
+    def _work(self, job: Job, options: dict) -> None:
+        job.status = "running"
+        job.stage = "preparing"
+        opts = ConvertOptions(
+            inputs=[Path(job.input)],
+            output=Path(job.output),
+            preset=job.preset,
+            quality=job.quality,
+            resolution=options.get("resolution") or None,
+            target_size=options.get("target_size") or None,
+            start=options.get("start") or None,
+            end=options.get("end") or None,
+            duration=options.get("duration") or None,
+            audio_bitrate=options.get("audio_bitrate") or None,
+            no_audio=bool(options.get("no_audio")),
+            force=True,
+            json=True,
+            quiet=True,
+        )
+        started = time.monotonic()
+        try:
+            plan = build_plan(self.engine, Path(job.input), PRESETS[job.preset], opts)
+            job.duration = plan.duration_us / 1e6 if plan.duration_us else None
+
+            def on_progress(percent, update, pass_index, pass_count):
+                job.percent = round(percent, 1)
+                job.speed = update.speed
+                job.stage = f"pass {pass_index}/{pass_count}" if pass_count > 1 else "encoding"
+
+            result = _execute(self.engine, plan, opts, Palette(enabled=False), silent=True,
+                              on_progress=on_progress)
+            job.status = "done"
+            job.percent = 100.0
+            job.size = result.get("size")
+            job.duration = result.get("duration") or job.duration
+            job.seconds = result.get("seconds")
+            job.stage = "complete"
+        except KestrelError as exc:
+            job.status = "error"
+            job.error = exc.message
+            job.hint = exc.hint or ""
+        except Exception as exc:  # noqa: BLE001 - never let a job kill the server
+            job.status = "error"
+            job.error = f"unexpected failure: {exc}"
+            job.hint = "check the engine log with `kestrel convert` in a terminal"
+        finally:
+            job.finished = time.time()
+
+    def job_list(self) -> list[dict]:
+        with self.lock:
+            return [self.jobs[job_id].public() for job_id in self.order[:60]]
+
+    def get(self, job_id: str) -> Job | None:
+        return self.jobs.get(job_id)
+
+    # ------------------------------------------------------------ thumbnails
+    def thumbnail(self, job: Job) -> Path | None:
+        source = Path(job.input)
+        key = f"{source}:{source.stat().st_mtime if source.exists() else 0}"
+        with self._thumb_lock:
+            cached = self.thumb_cache.get(key)
+        if cached and cached.exists():
+            return cached
+        if not source.exists():
+            return None
+        cache_dir = self.directory / ".thumbnails"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        target = cache_dir / f"{uuid.uuid4().hex[:12]}.jpg"
+        try:
+            args = ["-ss", "1", "-i", str(source), "-frames:v", "1",
+                    "-vf", "scale=480:-2:flags=lanczos", "-q:v", "4", "-y", str(target)]
+            self.engine.run(args, progress=False)
+        except KestrelError:
+            try:
+                args = ["-i", str(source), "-frames:v", "1", "-vf", "scale=480:-2",
+                        "-q:v", "4", "-y", str(target)]
+                self.engine.run(args, progress=False)
+            except KestrelError:
+                return None
+        with self._thumb_lock:
+            self.thumb_cache[key] = target
+        return target
+
+    # --------------------------------------------------------------- uploads
+    def save_upload(self, filename: str, stream, length: int) -> Path:
+        name = Path(filename).name
+        name = re.sub(r"[^A-Za-z0-9._() \-]+", "_", name).strip() or f"upload-{int(time.time())}"
+        stem, suffix = Path(name).stem, Path(name).suffix.lower()
+        if suffix not in ALLOWED_EXTENSIONS:
+            raise KestrelError(f"{suffix or 'that file type'} is not a media format",
+                              f"supported: {', '.join(sorted(ALLOWED_EXTENSIONS))}")
+        target = self.inbox / name
+        index = 2
+        while target.exists():
+            target = self.inbox / f"{stem} ({index}){suffix}"
+            index += 1
+        remaining = length
+        with open(target, "wb") as handle:
+            while remaining > 0:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    break
+                handle.write(chunk)
+                remaining -= len(chunk)
+        return target
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = f"KestrelStudio/{__version__}"
+    protocol_version = "HTTP/1.1"
+    studio: Studio
+
+    def log_message(self, fmt: str, *args) -> None:
+        if os.environ.get("KESTREL_DEBUG"):
+            super().log_message(fmt, *args)
+
+    # ------------------------------------------------------------- utilities
+    def _send(self, status: int, body: bytes, content_type: str = "application/json",
+              headers: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, payload, status: int = 200) -> None:
+        self._send(status, json.dumps(payload).encode(), "application/json")
+
+    def _error(self, message: str, hint: str = "", status: int = 400) -> None:
+        self._json({"error": message, "hint": hint}, status)
+
+    def _body(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_UPLOAD:
+            raise KestrelError("upload is too large", "8 GiB is the per-file limit")
+        return self.rfile.read(length) if length else b""
+
+    def _json_body(self) -> dict:
+        raw = self._body()
+        try:
+            return json.loads(raw or b"{}")
+        except json.JSONDecodeError:
+            raise KestrelError("invalid JSON request") from None
+
+    # ---------------------------------------------------------------- routing
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+        try:
+            if path in ("/", "/index.html"):
+                self._serve_index()
+            elif path == "/api/info":
+                self._json({
+                    "brand": BRAND,
+                    "version": __version__,
+                    "engine": self.studio.engine.version(),
+                    "engine_path": str(self.studio.engine.path),
+                    "directory": str(self.studio.directory),
+                    "presets": {name: {"summary": p.summary, "container": p.container,
+                                       "codec": p.video_codec, "kind": p.kind}
+                                for name, p in PRESETS.items()},
+                    "uploads": [str(p) for p in sorted(self.studio.inbox.iterdir())
+                                if p.suffix.lower() in ALLOWED_EXTENSIONS][:200],
+                })
+            elif path == "/api/jobs":
+                self._json({"jobs": self.studio.job_list()})
+            elif re.fullmatch(r"/api/jobs/[0-9a-f]+", path):
+                job = self.studio.get(path.rsplit("/", 1)[-1])
+                if job:
+                    self._json(job.public())
+                else:
+                    self._error("no such job", status=404)
+            elif path.endswith("/thumb"):
+                self._serve_thumb(path)
+            elif path.endswith("/media"):
+                self._serve_media(path)
+            elif path == "/api/browse":
+                self._serve_browse(query)
+            else:
+                self._error("not found", status=404)
+        except KestrelError as exc:
+            self._error(exc.message, exc.hint or "", 400)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:  # noqa: BLE001
+            self._error(f"server error: {exc}", status=500)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self.do_GET()
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        try:
+            if parsed.path == "/api/upload":
+                self._upload()
+            elif parsed.path == "/api/jobs":
+                self._create_jobs()
+            elif parsed.path == "/api/probe":
+                payload = self._json_body()
+                info = summarize(self.studio.engine, Path(payload.get("path", "")))
+                self._json(info)
+            else:
+                self._error("not found", status=404)
+        except KestrelError as exc:
+            self._error(exc.message, exc.hint or "", 400)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:  # noqa: BLE001
+            self._error(f"server error: {exc}", status=500)
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/jobs/"):
+            job_id = parsed.path.rsplit("/", 1)[-1]
+            with self.studio.lock:
+                job = self.studio.jobs.pop(job_id, None)
+                if job_id in self.studio.order:
+                    self.studio.order.remove(job_id)
+            if job:
+                self._json({"removed": job_id})
+            else:
+                self._error("no such job", status=404)
+        else:
+            self._error("not found", status=404)
+
+    # --------------------------------------------------------------- handlers
+    def _serve_index(self) -> None:
+        index = WEB_DIR / "index.html"
+        if not index.exists():
+            self._error("Studio UI is missing", "reinstall Kestrel Studio", 500)
+            return
+        self._send(200, index.read_bytes(), "text/html; charset=utf-8")
+
+    def _serve_thumb(self, path: str) -> None:
+        job = self.studio.get(path.split("/")[3])
+        if not job:
+            self._error("no such job", status=404)
+            return
+        thumb = self.studio.thumbnail(job)
+        if not thumb:
+            self._error("no thumbnail", status=404)
+            return
+        self._send(200, thumb.read_bytes(), "image/jpeg")
+
+    def _serve_media(self, path: str) -> None:
+        job = self.studio.get(path.split("/")[3])
+        if not job or job.status != "done":
+            self._error("no finished media for this job", status=404)
+            return
+        media = Path(job.output)
+        if not media.exists():
+            self._error("output file is gone", status=404)
+            return
+        size = media.stat().st_size
+        content_type = mimetypes.guess_type(media.name)[0] or "application/octet-stream"
+        range_header = self.headers.get("Range")
+        start, end = 0, size - 1
+        status = 200
+        if range_header and range_header.startswith("bytes="):
+            try:
+                begin, _, finish = range_header[6:].partition("-")
+                start = int(begin) if begin else 0
+                end = int(finish) if finish else size - 1
+                end = min(end, size - 1)
+                status = 206
+            except ValueError:
+                pass
+        length = max(0, end - start + 1)
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        with open(media, "rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = handle.read(min(1024 * 256, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def _serve_browse(self, query: dict) -> None:
+        requested = (query.get("dir") or [""])[0]
+        base = Path(requested).expanduser() if requested else Path.home()
+        if not base.is_dir():
+            self._error("not a folder", status=404)
+            return
+        entries = []
+        try:
+            for item in sorted(base.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))[:300]:
+                if item.name.startswith("."):
+                    continue
+                if item.is_dir():
+                    entries.append({"name": item.name, "path": str(item), "type": "dir"})
+                elif item.suffix.lower() in ALLOWED_EXTENSIONS:
+                    entries.append({"name": item.name, "path": str(item), "type": "file",
+                                    "size": item.stat().st_size})
+        except PermissionError:
+            self._error("permission denied", status=403)
+            return
+        self._json({"dir": str(base), "parent": str(base.parent), "entries": entries})
+
+    def _upload(self) -> None:
+        filename = self.headers.get("X-Filename") or "upload"
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            raise KestrelError("empty upload")
+        if length > MAX_UPLOAD:
+            raise KestrelError("upload too large", "8 GiB per-file limit")
+        target = self.studio.save_upload(urllib.parse.unquote(filename), self.rfile, length)
+        self._json({"path": str(target), "name": target.name, "size": target.stat().st_size})
+
+    def _create_jobs(self) -> None:
+        payload = self._json_body()
+        paths: list[Path] = []
+        for value in payload.get("paths") or []:
+            path = Path(str(value)).expanduser()
+            if not path.exists():
+                raise KestrelError(f"no such file: {path}", "upload it first or pick another path")
+            if not path.is_file():
+                raise KestrelError(f"not a file: {path}")
+            paths.append(path)
+        if not paths:
+            raise KestrelError("choose at least one file")
+        preset = payload.get("preset", "web")
+        if preset not in PRESETS:
+            raise KestrelError(f"unknown preset: {preset}")
+        quality = payload.get("quality", "balanced")
+        if quality not in ("high", "balanced", "small"):
+            raise KestrelError(f"unknown quality: {quality}")
+        options = {key: payload.get(key) for key in
+                   ("resolution", "target_size", "start", "end", "duration", "audio_bitrate", "no_audio")}
+        jobs = self.studio.submit(paths, preset, quality, options)
+        self._json({"jobs": [job.public() for job in jobs]}, status=202)
+
+
+def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Engine) -> int:
+    directory = directory.expanduser().resolve()
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise KestrelError(f"cannot create the output folder: {exc}", "pick a writable --dir") from exc
+    studio = Studio(engine, directory)
+    handler = type("BoundHandler", (Handler,), {"studio": studio})
+    try:
+        httpd = ThreadingHTTPServer((host, port), handler)
+    except OSError as exc:
+        raise KestrelError(f"cannot listen on {host}:{port}: {exc}",
+                          "choose another port with --port") from exc
+    httpd.daemon_threads = True
+    url = f"http://{host}:{port}/"
+    p = Palette()
+    print(p.amber("\n  KESTREL"))
+    print(p.dim("  media, mastered.\n"))
+    print(f"  {p.cyan('local')}    {url}")
+    print(f"  {p.cyan('output')}   {directory}")
+    print(f"  {p.cyan('engine')}   {engine.path}")
+    print(p.dim("\n  Ctrl-C to stop.\n"))
+    if open_browser:
+        threading.Timer(0.6, lambda: _open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n  stopped.")
+    finally:
+        httpd.server_close()
+        studio.pool.shutdown(wait=False, cancel_futures=True)
+    return 0
+
+
+def _open(url: str) -> None:
+    try:
+        webbrowser.open(url)
+    except Exception:  # noqa: BLE001
+        pass

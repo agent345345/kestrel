@@ -1,0 +1,26 @@
+{
+  "name": "web-delivery",
+  "input": "../demo.mp4",
+  "vars": { "slug": "demo" },
+  "steps": [
+    {
+      "op": "trim",
+      "start": "0:01",
+      "end": "0:05",
+      "output": "$work/cut.mp4"
+    },
+    {
+      "op": "convert",
+      "preset": "web",
+      "quality": "balanced",
+      "output": "out/$slug-web.mp4"
+    },
+    {
+      "op": "thumb",
+      "input": "$work/cut.mp4",
+      "at": "0:02",
+      "width": 960,
+      "output": "out/$slug-poster.jpg"
+    }
+  ]
+}
