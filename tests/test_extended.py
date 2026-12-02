@@ -258,6 +258,13 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-pass", plan.commands[0])
         self.assertIn("1", plan.commands[0])
 
+    def test_target_size_headline_names_the_codec(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "target.mkv",
+                              preset="hdr", target_size="120K")
+        plan = build_plan(self.engine, self.sample, presets.get("hdr"), opts)
+        self.assertIn("2-pass HEVC", plan.headline)
+
     def test_audio_target_size_sets_bitrate(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "sized.ogg",
@@ -497,6 +504,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "-p", "web", "--resume", "--force", "--json")
         self.assertEqual(fourth.returncode, 0, fourth.stderr)
         self.assertEqual(json.loads(fourth.stdout)["results"][0]["status"], "done")
+
+    def test_target_size_webm_uses_vp9(self):
+        out = self.tmp / "sized.webm"
+        result = self.run_kestrel("compress", str(self.sample), "-o", str(out),
+                                  "-p", "vp9", "--target-size", "150K", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["video"]["codec"], "vp9")
+        self.assertTrue(data["target_hit"])
+        self.assertLessEqual(data["size"], int(150 * 1024 * 1.10))
 
     def test_batch_target_size(self):
         outdir = self.tmp / "batch-sized"

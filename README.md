@@ -210,8 +210,10 @@ or `1280x720`.
 
 ## Size targets
 
-`--target-size` solves the bitrate budget for you and runs two-pass H.264,
-reserving room for the audio track:
+`--target-size` solves the bitrate budget for you with a two-pass encode
+(H.264 for MP4/MOV, HEVC for MKV, VP9 for WebM), reserving room for the audio
+track. The target is a ceiling: undershooting is fine, small container
+overhead is tolerated.
 
 ```console
 $ kestrel compress talk.mov -o talk.mp4 --target-size 25M

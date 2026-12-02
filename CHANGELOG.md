@@ -57,6 +57,9 @@ FFmpeg 7.0.2 engine.
 - Unknown preset names in `presets`, `batch`, `watch`, `trim`, `concat` and
   recipes fail with an actionable error instead of a traceback; unknown
   quality names are rejected instead of silently using the balanced default.
+- Size targets choose a container-compatible two-pass codec (H.264, HEVC or
+  VP9) instead of trying to write H.264 into WebM; under-budget encodes count
+  as hits rather than misses.
 - `probe` no longer penalises audio-only files or still images for having no
   video codec; audio and image compatibility notes are accurate.
 - Invalid speed, frame-rate and resolution values are rejected before the

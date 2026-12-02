@@ -550,17 +550,36 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             needed = int((audio_kbps + 80) * 1000 / 8 * kept)
             raise KestrelError(f"{human_bytes(target_bytes)} is too small for {duration_s:.1f}s of video",
                               f"try at least {human_bytes(needed)}")
-        if codec not in ("libx264", "libx265"):
-            codec = "libx264"
-            details.append(("codec fallback", "libx264 (reliable two-pass target sizing)"))
+        two_pass_codecs = ("libx264", "libx265", "libvpx-vp9")
+        if codec not in two_pass_codecs:
+            codec = "libvpx-vp9" if suffix == ".webm" else "libx264"
+            details.append(("codec fallback",
+                            f"{codec} (reliable two-pass target sizing)"))
+        container_error = preset_mod.validate_container(codec, suffix)
+        if container_error:
+            raise KestrelError(container_error,
+                              "choose a compatible container or drop --target-size")
+        if not engine.has_encoder(codec):
+            raise KestrelError(f"this engine has no {codec} encoder for target sizing",
+                              "run `kestrel doctor` or drop --target-size")
         if target_kbps < 80:
             raise KestrelError("the requested bitrate is too low for usable video",
                               "relax --target-size or use a higher target bitrate")
-        plan.headline = f"Hit {human_bytes(target_bytes)} with 2-pass H.264 @ ~{target_kbps:.0f} kbit/s"
+        codec_label = {"libx264": "H.264", "libx265": "HEVC", "libvpx-vp9": "VP9"}[codec]
+        plan.headline = (f"Hit {human_bytes(target_bytes)} with 2-pass {codec_label} "
+                         f"@ ~{target_kbps:.0f} kbit/s")
     if target_kbps is not None:
-        if codec not in ("libx264", "libx265"):
-            details.append(("codec fallback", "libx264 (reliable two-pass target sizing)"))
-            codec = "libx264"
+        if codec not in ("libx264", "libx265", "libvpx-vp9"):
+            codec = "libvpx-vp9" if suffix == ".webm" else "libx264"
+            details.append(("codec fallback",
+                            f"{codec} (reliable target-bitrate encoding)"))
+        container_error = preset_mod.validate_container(codec, suffix)
+        if container_error:
+            raise KestrelError(container_error,
+                              "choose a compatible container or drop the bitrate target")
+        if not engine.has_encoder(codec):
+            raise KestrelError(f"this engine has no {codec} encoder for target sizing",
+                              "run `kestrel doctor` or drop the bitrate target")
         plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
                             duration_s, target_kbps, target_bytes, audio, plan)
     return plan
@@ -707,7 +726,9 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
     except KestrelError:
         pass
     if plan.target_bytes:
-        result["target_hit"] = abs(result["size"] - plan.target_bytes) / plan.target_bytes <= 0.10
+        # A size target is a ceiling; undershooting is fine, minor container
+        # overhead is tolerated.
+        result["target_hit"] = result["size"] <= plan.target_bytes * 1.10
     if opts.log_file:
         opts.log_file.parent.mkdir(parents=True, exist_ok=True)
         opts.log_file.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
