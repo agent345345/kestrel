@@ -24,6 +24,8 @@ FFmpeg 7.0.2 engine.
   stems instead of overwriting one another.
 - Multi-input `convert --outdir` keeps duplicate output names distinct instead
   of overwriting earlier results.
+- Multi-input `trim` and `audio` require an output folder and disambiguate
+  duplicate names; `concat` creates missing output folders.
 - `kestrel batch --target-size` and `kestrel watch --target-size`, applying a
   per-file two-pass size cap.
 - Size targets for lossy audio, with clear refusals for lossless audio, GIF and

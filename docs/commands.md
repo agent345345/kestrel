@@ -116,7 +116,9 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 ```
 
 Stream copy by default: fast and lossless, but cuts seek to the nearest
-keyframe. `--reencode` gives frame-accurate cuts and applies a preset.
+keyframe. `--reencode` gives frame-accurate cuts and applies a preset. With
+several inputs, `-o` must be an existing folder; duplicate names are
+disambiguated with the source extension instead of overwriting.
 
 ## gif
 
@@ -147,7 +149,9 @@ kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16l
 
 The output extension picks a sensible codec; overrides are explicit. With
 `--normalize`, loudness is brought to the target LUFS, true peak is held at
--1.5 dBTP and the sample rate defaults to 48 kHz.
+-1.5 dBTP and the sample rate defaults to 48 kHz. Several inputs need an
+existing output folder with `-o`; outputs that would share a name are
+disambiguated with the source extension.
 
 ## concat
 
@@ -158,7 +162,8 @@ kestrel concat list.txt -o joined.mp4
 
 Stream copy requires matching codecs and resolutions and is refused otherwise.
 `--reencode` joins mismatched inputs through a concat filter. A `.txt` list
-contains one path per line; `#` starts a comment.
+contains one path per line; `#` starts a comment. Missing output folders are
+created automatically.
 
 ## batch
 

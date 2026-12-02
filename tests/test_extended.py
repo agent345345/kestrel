@@ -355,12 +355,50 @@ class ExtendedEndToEndTests(unittest.TestCase):
         info = self.probe(out)
         self.assertTrue(info["audio"])
 
+    def test_audio_disambiguates_default_outputs(self):
+        inbox = self.tmp / "audio-collisions"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        shutil.copy(self.sample, inbox / "clip.mov")
+        result = self.run_kestrel("audio", str(inbox / "clip.mp4"), str(inbox / "clip.mov"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((inbox / "clip.m4a").exists())
+        self.assertTrue((inbox / "clip-mov.m4a").exists())
+        refused = self.run_kestrel("audio", str(inbox / "clip.mp4"),
+                                   str(inbox / "clip.mov"),
+                                   "-o", str(self.tmp / "one.m4a"))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("output folder", refused.stderr)
+
+    def test_trim_disambiguates_multi_inputs(self):
+        inbox = self.tmp / "trim-collisions"
+        for folder in ("a", "b"):
+            (inbox / folder).mkdir(parents=True)
+            shutil.copy(self.sample, inbox / folder / "clip.mp4")
+        outdir = self.tmp / "trim-collision-out"
+        outdir.mkdir()
+        result = self.run_kestrel("trim", str(inbox / "a" / "clip.mp4"),
+                                  str(inbox / "b" / "clip.mp4"),
+                                  "-o", str(outdir), "--duration", "0.3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "clip-trim.mp4").exists())
+        self.assertTrue((outdir / "clip-trim-mp4.mp4").exists())
+
     def test_concat_stream_copy(self):
         second = self.tmp / "second.mp4"
         shutil.copy(self.sample, second)
         out = self.tmp / "joined.mp4"
         result = self.run_kestrel("concat", str(self.sample), str(second), "-o", str(out))
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(out)["duration"], 2.0, delta=0.3)
+
+    def test_concat_creates_output_folder(self):
+        second = self.tmp / "nested-second.mp4"
+        shutil.copy(self.sample, second)
+        out = self.tmp / "concat-nested" / "deeper" / "joined.mp4"
+        result = self.run_kestrel("concat", str(self.sample), str(second), "-o", str(out))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(out.exists())
         self.assertAlmostEqual(self.probe(out)["duration"], 2.0, delta=0.3)
 
     def test_batch_manifest_and_resume(self):

@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .convert import ConvertOptions, _execute, build_plan, resolve_auto
+from .convert import ConvertOptions, _available_output, _execute, build_plan, resolve_auto
 from .engine import Engine, KestrelError
 from .presets import get, names as preset_names
 from .probe import summarize
@@ -51,6 +51,14 @@ def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str) -
             return out / f"{input_path.stem}{tag}{suffix}"
         return out
     return input_path.with_name(f"{input_path.stem}{tag}{suffix}")
+
+
+def _validate_multi_output(inputs: list[Path], output: Path | None) -> None:
+    """Several inputs need a real folder, not one file that would be overwritten."""
+    if len(inputs) > 1 and output is not None and not output.is_dir() \
+            and not str(output).endswith(os.sep):
+        raise KestrelError("several inputs need an output folder",
+                          "pass an existing folder to -o, or run one file at a time")
 
 
 def _window(start: str | None, end: str | None, duration: str | None) -> tuple[float, float | None, list[str]]:
@@ -134,14 +142,18 @@ class TrimOptions:
 
 
 def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
+    _validate_multi_output(opts.inputs, opts.output)
     results = []
+    used_outputs: set[str] = set()
     for input_path in opts.inputs:
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the path and try again")
         info = summarize(engine, input_path)
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         suffix = input_path.suffix or ".mp4"
-        output = _output_path(input_path, opts.output, suffix, "-trim")
+        output = _available_output(_output_path(input_path, opts.output, suffix, "-trim"),
+                                   input_path, used_outputs)
+        used_outputs.add(str(output.resolve()))
         total_us = _duration_us(info, start, duration)
 
         if opts.copy:
@@ -350,7 +362,9 @@ AUDIO_CODECS = {
 
 
 def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
+    _validate_multi_output(opts.inputs, opts.output)
     results = []
+    used_outputs: set[str] = set()
     for input_path in opts.inputs:
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the path and try again")
@@ -361,7 +375,9 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
         codec, default_bitrate = AUDIO_CODECS.get(suffix, ("aac", "192k"))
         codec = opts.codec or codec
         bitrate = opts.bitrate or default_bitrate
-        output = _output_path(input_path, opts.output, suffix, "")
+        output = _available_output(_output_path(input_path, opts.output, suffix, ""),
+                                   input_path, used_outputs)
+        used_outputs.add(str(output.resolve()))
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
         if bitrate:
@@ -438,6 +454,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "check the list paths")
     output = (opts.output.expanduser() if opts.output else Path("concat.mp4"))
+    output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
     infos = [summarize(engine, path) for path in inputs]
