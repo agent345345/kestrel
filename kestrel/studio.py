@@ -212,6 +212,10 @@ class Studio:
                     break
                 handle.write(chunk)
                 remaining -= len(chunk)
+        if remaining:
+            target.unlink(missing_ok=True)
+            raise KestrelError("upload ended before the whole file arrived",
+                              "check the connection and try again")
         return target
 
 
@@ -474,6 +478,9 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
     p = Palette()
     print(p.amber("\n  KESTREL"))
     print(p.dim("  media, mastered.\n"))
+    if host not in ("127.0.0.1", "::1", "localhost"):
+        print(p.amber(f"  warning  {host} is not loopback: anyone who can reach "
+                      "this port can browse and convert local files."))
     print(f"  {p.cyan('local')}    {url}")
     print(f"  {p.cyan('output')}   {directory}")
     print(f"  {p.cyan('engine')}   {engine.path}")

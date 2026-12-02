@@ -80,7 +80,9 @@ outside the supported operations, use the `engine` step or a shell script.
 
 It binds to `127.0.0.1` by default, loads no third-party assets, restricts
 uploads by extension and size, and writes only inside the chosen output folder.
-It has no authentication, so do not expose it to a network you do not trust.
+It has no authentication, so do not expose it to a network you do not trust;
+Kestrel warns if `--host` is not a loopback address. Interrupted uploads are
+deleted rather than left as broken files.
 
 ### What is the licence?
 

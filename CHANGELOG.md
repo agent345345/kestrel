@@ -22,7 +22,9 @@ FFmpeg 7.0.2 engine.
   `concat`, `batch`, `watch`, `compare` (VMAF/SSIM/PSNR) and `bench`.
 - Batch outputs that preserve directory layout and disambiguate duplicate
   stems instead of overwriting one another.
-- `kestrel batch --target-size`, applying a per-file two-pass size cap.
+- `kestrel batch --target-size` and `kestrel watch --target-size`, applying a
+  per-file two-pass size cap.
+- Make-like batch resume: changed sources are re-encoded, unchanged ones skipped.
 - Watch outputs with the same collision-safe naming and stable ownership across
   rescans.
 - Declarative JSON recipes with variables, per-step inputs and `$work`.
@@ -49,6 +51,8 @@ FFmpeg 7.0.2 engine.
 - `install.sh` installs the engine provenance docs with the rest of the
   documentation.
 - Square and vertical presets crop to the exact requested aspect ratio.
+- Interrupted studio uploads are removed instead of left as partial files, and
+  non-loopback binds print a warning.
 - ProRes presets use `-qscale:v` rather than an invalid `-crf`.
 - Target-size encoding budgets the trimmed duration and forces a compatible
   H.264 encoder when needed.

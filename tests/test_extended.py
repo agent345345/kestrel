@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from kestrel import completion, config, presets, util  # noqa: E402
-from kestrel.commands import batch_output_paths  # noqa: E402
+from kestrel.commands import batch_job_is_current, batch_output_paths  # noqa: E402
 from kestrel.engine import Engine, EngineNotFound  # noqa: E402
 
 ENGINE = os.environ.get("KESTREL_ENGINE")
@@ -85,6 +85,41 @@ class BatchNamingTests(unittest.TestCase):
         inputs = [self.tmp / "root" / "x" / "clip.mov"]
         outputs = batch_output_paths(inputs, self.out, ".mp4", base=self.tmp / "root")
         self.assertEqual(outputs, [self.out / "x" / "clip.mp4"])
+
+
+class BatchResumeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="kestrel-batch-resume-"))
+        self.source = self.tmp / "clip.mp4"
+        self.source.write_bytes(b"source")
+        self.output = self.tmp / "out" / "clip.mp4"
+        self.output.parent.mkdir()
+        self.output.write_bytes(b"encoded")
+        stat = self.source.stat()
+        self.previous = {"status": "done", "input_mtime_ns": stat.st_mtime_ns,
+                         "input_size": stat.st_size}
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_unchanged_source_is_current(self):
+        self.assertTrue(batch_job_is_current(self.previous, self.source, self.output))
+
+    def test_changed_mtime_is_not_current(self):
+        stat = self.source.stat()
+        os.utime(self.source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+        self.assertFalse(batch_job_is_current(self.previous, self.source, self.output))
+
+    def test_changed_size_is_not_current(self):
+        self.source.write_bytes(b"source changed")
+        self.assertFalse(batch_job_is_current(self.previous, self.source, self.output))
+
+    def test_missing_output_is_not_current(self):
+        self.output.unlink()
+        self.assertFalse(batch_job_is_current(self.previous, self.source, self.output))
+
+    def test_legacy_manifest_without_metadata_is_current(self):
+        self.assertTrue(batch_job_is_current({"status": "done"}, self.source, self.output))
 
 
 class ConfigTests(unittest.TestCase):
@@ -293,6 +328,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
         manifest = json.loads((outdir / "kestrel-batch.json").read_text())
         self.assertEqual(len(manifest["jobs"]), 1)
 
+    def test_batch_resume_reencodes_changed_source(self):
+        inbox = self.tmp / "resume"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "resume-out"
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(json.loads(first.stdout)["results"][0]["status"], "done")
+        stat = clip.stat()
+        os.utime(clip, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+        second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "mobile", "--resume", "--json")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(json.loads(second.stdout)["results"][0]["status"], "done")
+        third = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual(json.loads(third.stdout)["results"][0]["status"], "skipped")
+
     def test_batch_target_size(self):
         outdir = self.tmp / "batch-sized"
         result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),
@@ -325,6 +381,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
+
+    def test_watch_target_size(self):
+        inbox = self.tmp / "watch-sized"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "watch-sized-out"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile", "--target-size", "120K")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = outdir / "clip.mp4"
+        self.assertTrue(output.exists())
+        self.assertLessEqual(output.stat().st_size, 130 * 1024)
 
     def test_watch_disambiguates_same_stem_inputs(self):
         inbox = self.tmp / "watch-same-stem"

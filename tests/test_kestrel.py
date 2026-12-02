@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -200,6 +201,18 @@ class StudioTests(unittest.TestCase):
         from kestrel import studio
         self.assertTrue(hasattr(studio, "Studio"))
         self.assertTrue((ROOT / "kestrel" / "web" / "index.html").exists())
+
+    def test_interrupted_upload_removes_partial_file(self):
+        from kestrel import studio
+        from kestrel.engine import KestrelError
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-upload-"))
+        try:
+            app = studio.Studio(None, directory)
+            with self.assertRaises(KestrelError):
+                app.save_upload("clip.mp4", io.BytesIO(b"only part"), 1024)
+            self.assertEqual(list((directory / "inbox").iterdir()), [])
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 if __name__ == "__main__":

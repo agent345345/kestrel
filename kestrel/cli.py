@@ -261,6 +261,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--outdir", default="kestrel-watch")
     p.add_argument("-p", "--preset", default=conf["preset"])
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
+    p.add_argument("--target-size", metavar="SIZE",
+                   help="cap each converted file at a size, e.g. 25M (two passes per file)")
     p.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds")
     p.add_argument("--once", action="store_true", help="scan once and exit")
     p.add_argument("--recursive", action="store_true")
@@ -444,7 +446,8 @@ def cmd_batch(args) -> int:
 def cmd_watch(args) -> int:
     return watch_media(_engine(args), WatchOptions(
         input_dir=Path(args.input_dir).expanduser(), outdir=Path(args.outdir).expanduser(),
-        preset=args.preset, quality=args.quality, interval=args.interval, once=args.once,
+        preset=args.preset, quality=args.quality, target_size=args.target_size,
+        interval=args.interval, once=args.once,
         recursive=args.recursive, force=args.force, quiet=args.quiet,
     ), _palette(args))
 

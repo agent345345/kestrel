@@ -581,6 +581,28 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str,
     return outputs
 
 
+def batch_job_is_current(previous: dict | None, input_path: Path, output: Path) -> bool:
+    """True when a previous successful job still matches the source on disk.
+
+    Resume is make-like: a done job is only skipped while its output exists and
+    the source has not changed since that run. Older manifests without source
+    metadata are still considered current.
+    """
+    if not previous or previous.get("status") != "done" or not output.exists():
+        return False
+    try:
+        stat = input_path.stat()
+    except OSError:
+        return False
+    recorded_mtime = previous.get("input_mtime_ns")
+    if recorded_mtime is not None and recorded_mtime != stat.st_mtime_ns:
+        return False
+    recorded_size = previous.get("input_size")
+    if recorded_size is not None and recorded_size != stat.st_size:
+        return False
+    return True
+
+
 def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no input files", "pass files or a glob, e.g. `kestrel batch 'clips/*.mov'`")
@@ -616,14 +638,31 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         key = str(input_path.resolve())
         with lock:
             previous = manifest["jobs"].get(key)
-        if opts.resume and output.exists() and previous and previous.get("status") == "done":
+        if opts.resume and batch_job_is_current(previous, input_path, output):
             return {"input": str(input_path), "output": str(output), "status": "skipped",
                     "size": output.stat().st_size}
+        # A done job from an earlier run owns this output; with --resume the
+        # source changed, so replace it rather than failing the overwrite guard.
+        reencode_owned = bool(opts.resume and previous
+                              and previous.get("status") == "done")
+        try:
+            input_stat = input_path.stat()
+        except OSError as exc:
+            result = {"input": str(input_path), "output": str(output), "status": "error",
+                      "error": str(exc)}
+            with lock:
+                manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
+                                         "status": "error", "error": str(exc),
+                                         "updated": time.time()}
+                atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
+            result["status"] = "error"
+            return result
         output.parent.mkdir(parents=True, exist_ok=True)
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
             target_size=opts.target_size,
-            force=opts.force, quiet=True, json=True, progress="none",
+            force=opts.force or reencode_owned,
+            quiet=True, json=True, progress="none",
         )
         try:
             chosen = preset
@@ -641,6 +680,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         with lock:
             manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
                                      "status": status, "error": error,
+                                     "input_mtime_ns": input_stat.st_mtime_ns,
+                                     "input_size": input_stat.st_size,
                                      "updated": time.time(),
                                      "size": result.get("size")}
             atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
@@ -652,14 +693,14 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         for input_path, output in jobs:
             result = work(input_path, output)
             results.append(result)
-            _print_batch_line(result, palette, opts.quiet or opts.json)
+            _print_batch_line(result, palette, opts.quiet or opts.json, opts.outdir)
     else:
         with ThreadPoolExecutor(max_workers=min(opts.workers, 8)) as pool:
             futures = {pool.submit(work, input_path, output): (input_path, output) for input_path, output in jobs}
             for future in as_completed(futures):
                 result = future.result()
                 results.append(result)
-                _print_batch_line(result, palette, opts.quiet or opts.json)
+                _print_batch_line(result, palette, opts.quiet or opts.json, opts.outdir)
     elapsed = time.monotonic() - started
     ok = sum(1 for result in results if result["status"] in ("done", "skipped"))
     failed = len(results) - ok
@@ -675,10 +716,17 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     return 0 if failed == 0 else 1
 
 
-def _print_batch_line(result: dict, palette: Palette, quiet: bool) -> None:
+def _print_batch_line(result: dict, palette: Palette, quiet: bool,
+                      root: Path | None = None) -> None:
     if quiet:
         return
-    name = Path(result["output"]).name
+    output = Path(result["output"])
+    name = str(output)
+    if root is not None:
+        try:
+            name = str(output.resolve().relative_to(root.resolve()))
+        except ValueError:
+            name = output.name
     if result["status"] == "error":
         print(f"  {palette.red('✗')} {name}  {result.get('error', 'failed')}")
     elif result["status"] == "skipped":
@@ -696,6 +744,7 @@ class WatchOptions:
     outdir: Path
     preset: str = "auto"
     quality: str = "balanced"
+    target_size: str | None = None
     interval: float = 2.0
     once: bool = False
     recursive: bool = False
@@ -761,7 +810,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     continue
                 output.parent.mkdir(parents=True, exist_ok=True)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
-                                      quality=opts.quality, force=True, quiet=True,
+                                      quality=opts.quality, target_size=opts.target_size,
+                                      force=True, quiet=True,
                                       json=True, progress="none")
                 try:
                     chosen = preset
@@ -774,7 +824,15 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                       "output": str(output.resolve()),
                                       "size": result.get("size")}
                     if not opts.quiet:
-                        print(f"  {palette.green('✓')} {path.name} -> {output.name}  {result.get('size_human', '')}")
+                        try:
+                            shown_in = path.relative_to(opts.input_dir)
+                        except ValueError:
+                            shown_in = path
+                        try:
+                            shown_out = output.relative_to(opts.outdir)
+                        except ValueError:
+                            shown_out = output
+                        print(f"  {palette.green('✓')} {shown_in} -> {shown_out}  {result.get('size_human', '')}")
                 except KestrelError as exc:
                     processed[key] = {"mtime": stamp, "status": "error",
                                       "output": str(output.resolve()),
