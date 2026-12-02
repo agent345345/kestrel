@@ -44,7 +44,7 @@ copy tools
 
 # Engine provenance belongs under engine/, not at the archive root.
 mkdir -p "$STAGE/engine"
-for item in engine/README.md engine/verify.sh; do
+for item in engine/README.md engine/SOURCE.md engine/verify.sh; do
   if [[ -f "$item" ]]; then
     cp "$item" "$STAGE/engine/"
   fi
@@ -67,7 +67,7 @@ tar --sort=name --owner=0 --group=0 --numeric-owner \
     --mtime='UTC 2026-12-01' -C "$DIST" -czf "$TARBALL" "$NAME"
 
 rm -rf "$STAGE"
-( cd "$DIST" && sha256sum "$(basename "$TARBALL")" > SHA256SUMS )
+( cd "$DIST" && sha256sum kestrel-*.tar.gz > SHA256SUMS )
 
 echo "wrote $TARBALL"
 du -h "$TARBALL" | cut -f1 | sed 's/^/size: /'

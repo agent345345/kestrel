@@ -75,7 +75,10 @@ kestrel doctor
 
 ## Licence compliance
 
-The engine is GPL v3. Corresponding source is FFmpeg 7.0.2 from the URL above;
-the bundled static build's third-party libraries retain their own copyrights
-and licences. See `../NOTICE` and `../LICENSE`. FFmpeg is a trademark of the
-FFmpeg project; Kestrel is independent.
+The engine is GPL v3. The release publishes
+`kestrel-2.0.0-corresponding-source.tar.gz`, which contains the complete
+Kestrel source, unmodified FFmpeg 7.0.2 source and the exact modification
+tool. See `SOURCE.md` for the contents and rebuild notes. The bundled static
+build's third-party libraries retain their own copyrights and licences. See
+`../NOTICE` and `../LICENSE`. FFmpeg is a trademark of the FFmpeg project;
+Kestrel is independent.

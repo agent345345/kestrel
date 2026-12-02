@@ -76,6 +76,19 @@ kestrel doctor
 
 The tarball is self-contained: Python 3.9+ and the bundled engine, nothing else.
 
+### Engine source
+
+The bundled engine is GPL v3. Its Corresponding Source ships beside the
+release:
+
+```sh
+curl -LO https://github.com/agent345345/kestrel/releases/download/v2.0.0/kestrel-2.0.0-corresponding-source.tar.gz
+```
+
+It contains the complete Kestrel source, the unmodified upstream FFmpeg 7.0.2
+release, the engine build configuration and `tools/rebrand_engine.py`. See
+[engine/SOURCE.md](engine/SOURCE.md) and [engine/README.md](engine/README.md).
+
 ### From this checkout
 
 A git checkout contains the front-end, tests and packaging scripts. The
@@ -136,6 +149,9 @@ kestrel compare source.mov encoded.mp4 --metric vmaf
 
 # Convert a whole folder, two at a time
 kestrel batch 'footage/*.mov' -o delivered --preset web --workers 2
+
+# Keep every file under an upload limit
+kestrel batch 'exports/*.mov' -o upload --target-size 20M -j 2
 
 # Convert anything that lands in ~/inbox
 kestrel watch ~/inbox -o ~/inbox-kestrel --preset mobile

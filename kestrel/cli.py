@@ -246,6 +246,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--preset", default=conf["preset"])
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("-j", "--workers", type=int, default=int(conf.get("workers", 2)))
+    p.add_argument("--target-size", metavar="SIZE",
+                   help="cap each output at a size, e.g. 25M (two passes per file)")
     p.add_argument("--resume", action="store_true", help="skip outputs already recorded as done")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -432,7 +434,8 @@ def cmd_concat(args) -> int:
 def cmd_batch(args) -> int:
     return batch(_engine(args), BatchOptions(
         inputs=_expand_inputs(args.inputs), outdir=Path(args.outdir).expanduser(),
-        preset=args.preset, quality=args.quality, workers=args.workers,
+        preset=args.preset, quality=args.quality, target_size=args.target_size,
+        workers=args.workers,
         resume=args.resume, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet,
     ), _palette(args))

@@ -22,11 +22,16 @@ FFmpeg 7.0.2 engine.
   `concat`, `batch`, `watch`, `compare` (VMAF/SSIM/PSNR) and `bench`.
 - Batch outputs that preserve directory layout and disambiguate duplicate
   stems instead of overwriting one another.
+- `kestrel batch --target-size`, applying a per-file two-pass size cap.
+- Watch outputs with the same collision-safe naming and stable ownership across
+  rescans.
 - Declarative JSON recipes with variables, per-step inputs and `$work`.
 - `doctor`, `presets`, `config`, shell completions and a local studio.
 - Brand assets (mark, logo, social preview), man page, docs and examples.
 - Self-contained Linux x86-64 release tarball with the rebranded
   `Kestrel Media Engine` and `Kestrel Probe`.
+- A corresponding-source archive with the complete Kestrel source, unmodified
+  FFmpeg 7.0.2 source, build configuration and rebrand tool.
 
 ### Changed
 

@@ -81,6 +81,11 @@ class BatchNamingTests(unittest.TestCase):
         self.assertEqual(outputs, [self.out / "x" / "clip.mp4",
                                    self.out / "y" / "clip.mp4"])
 
+    def test_explicit_base_keeps_layout_for_partial_tree(self):
+        inputs = [self.tmp / "root" / "x" / "clip.mov"]
+        outputs = batch_output_paths(inputs, self.out, ".mp4", base=self.tmp / "root")
+        self.assertEqual(outputs, [self.out / "x" / "clip.mp4"])
+
 
 class ConfigTests(unittest.TestCase):
     def setUp(self):
@@ -288,6 +293,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         manifest = json.loads((outdir / "kestrel-batch.json").read_text())
         self.assertEqual(len(manifest["jobs"]), 1)
 
+    def test_batch_target_size(self):
+        outdir = self.tmp / "batch-sized"
+        result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),
+                                  "-p", "mobile", "--target-size", "120K", "-j", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        outputs = list(outdir.glob("*.mp4"))
+        self.assertEqual(len(outputs), 1)
+        self.assertLessEqual(outputs[0].stat().st_size, 130 * 1024)
+
     def test_batch_preserves_same_stem_inputs(self):
         inbox = self.tmp / "same-stem"
         for folder in ("a", "b"):
@@ -311,6 +325,30 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
+
+    def test_watch_disambiguates_same_stem_inputs(self):
+        inbox = self.tmp / "watch-same-stem"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mov")
+        shutil.copy(self.sample, inbox / "clip.mkv")
+        outdir = self.tmp / "watch-same-stem-out"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "clip-mov.mp4").exists())
+        self.assertTrue((outdir / "clip-mkv.mp4").exists())
+
+    def test_watch_recursive_keeps_layout(self):
+        inbox = self.tmp / "watch-tree"
+        for folder in ("a", "b"):
+            (inbox / folder).mkdir(parents=True)
+            shutil.copy(self.sample, inbox / folder / "clip.mp4")
+        outdir = self.tmp / "watch-tree-out"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "--recursive", "-p", "mobile")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "a" / "clip.mp4").exists())
+        self.assertTrue((outdir / "b" / "clip.mp4").exists())
 
     def test_compare_and_bench(self):
         encoded = self.tmp / "encoded.mp4"

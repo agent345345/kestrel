@@ -4,7 +4,7 @@ ENGINE := $(CURDIR)/bin/kestrel-core
 PROBE := $(CURDIR)/bin/kestrel-probe
 TEST_ENV := KESTREL_ENGINE=$(ENGINE) KESTREL_PROBE=$(PROBE)
 
-.PHONY: all check test demo completions man dist install clean verify
+.PHONY: all check test demo completions man dist source-dist install clean verify
 
 all: check test
 
@@ -33,6 +33,9 @@ man:
 
 dist: check completions man
 	./scripts/build-release.sh
+
+source-dist:
+	./scripts/build-source-bundle.sh
 
 install:
 	./install.sh

@@ -153,13 +153,14 @@ contains one path per line; `#` starts a comment.
 ## batch
 
 ```sh
-kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--resume] [--dry-run]
+kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M] [--resume] [--dry-run]
 ```
 
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
 and with `--resume` skips jobs already recorded as done. A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
-if anything failed.
+if anything failed. `--target-size` applies the two-pass size budget to every
+file independently, which is useful for per-file upload limits.
 
 Inputs from one folder keep plain basenames (`clip.mp4`). Inputs from several
 folders keep their layout relative to the common parent
@@ -176,6 +177,11 @@ kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--recursive] [--interval 2] 
 Polls a folder, converts new or changed media, and keeps state in
 `.kestrel-watch.json` in the output folder. Existing outputs are skipped unless
 `--force`. `--once` performs a single scan, which is useful in cron.
+
+Recursive watches preserve the input layout (`a/clip.mp4` becomes
+`out/a/clip.mp4`), and sources that would otherwise share an output name are
+disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
+`clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
 
 ## recipe
 

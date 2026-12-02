@@ -32,9 +32,12 @@ either binary and refuses to run if a known banner is missing. The engine's
 `-version` output retains "(FFmpeg 7.0.2 core)" and the FFmpeg copyright line.
 
 Corresponding source for the bundled engine is FFmpeg 7.0.2, available from
-the release URL above. The static build configuration is recorded in
-`engine/README.md`. The build enables GPL components; redistribution of the
-combined binary is therefore under GPL v3.
+the release URL above. The release also publishes
+`kestrel-2.0.0-corresponding-source.tar.gz`, containing the unmodified FFmpeg
+7.0.2 source, the complete Kestrel source, the exact build configuration and
+`tools/rebrand_engine.py`. See `engine/SOURCE.md`. The static build
+configuration is recorded in `engine/README.md`. The build enables GPL
+components; redistribution of the combined binary is therefore under GPL v3.
 
 Statically linked third-party libraries include, among others: libx264,
 libx265, libvpx, libaom, libdav1d, libopus, libvorbis, libmp3lame, libass,

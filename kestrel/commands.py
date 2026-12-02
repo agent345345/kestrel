@@ -518,6 +518,7 @@ class BatchOptions:
     outdir: Path
     preset: str = "auto"
     quality: str = "balanced"
+    target_size: str | None = None
     workers: int = 2
     resume: bool = False
     force: bool = False
@@ -526,7 +527,8 @@ class BatchOptions:
     quiet: bool = False
 
 
-def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str) -> list[Path]:
+def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str,
+                       base: Path | None = None) -> list[Path]:
     """Choose collision-safe outputs, preserving a useful relative layout.
 
     Inputs from one folder keep plain basenames. Inputs from several folders
@@ -534,12 +536,19 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str) -> list[Pa
     ``b/clip.mov`` become ``out/a/clip.mp4`` and ``out/b/clip.mp4`` instead of
     overwriting one another. If two sources still collide, the source suffix is
     added (``clip-mov.mp4`` / ``clip-mkv.mp4``).
+
+    ``base`` overrides the common parent, which lets callers such as the folder
+    watcher keep paths relative to the watched root even when only part of the
+    tree currently contains media.
     """
     resolved = [p.resolve() for p in inputs]
-    try:
-        common = Path(os.path.commonpath([str(p.parent) for p in resolved]))
-    except ValueError:
-        common = None
+    if base is not None:
+        common: Path | None = Path(base).resolve()
+    else:
+        try:
+            common = Path(os.path.commonpath([str(p.parent) for p in resolved]))
+        except ValueError:
+            common = None
     candidates: list[Path] = []
     for path in resolved:
         if common is not None and path.parent != common:
@@ -592,7 +601,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         return 0
 
     manifest_path = opts.outdir / "kestrel-batch.json"
-    manifest: dict = {"version": 1, "started": time.time(), "jobs": {}}
+    manifest: dict = {"version": 1, "started": time.time(),
+                      "target_size": opts.target_size, "jobs": {}}
     if manifest_path.exists():
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -612,6 +622,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         output.parent.mkdir(parents=True, exist_ok=True)
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
+            target_size=opts.target_size,
             force=opts.force, quiet=True, json=True, progress="none",
         )
         try:
@@ -710,26 +721,43 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
         except json.JSONDecodeError:
             state = {"processed": {}}
     processed = state.setdefault("processed", {})
+    owners = {str(Path(meta["output"]).resolve()): key
+              for key, meta in processed.items() if meta.get("output")}
     preset = get(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
+    outdir_resolved = opts.outdir.resolve()
     print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
     try:
         while True:
-            found = _media_files(opts.input_dir, opts.recursive)
+            found = [path for path in _media_files(opts.input_dir, opts.recursive)
+                     if outdir_resolved not in path.resolve().parents]
+            planned = dict(zip(found, batch_output_paths(
+                found, opts.outdir, suffix, base=opts.input_dir)))
             for path in found:
-                try:
-                    relative = path.relative_to(opts.input_dir)
-                except ValueError:
-                    continue
-                if opts.outdir in path.parents:
-                    continue
                 key = str(path.resolve())
                 stamp = path.stat().st_mtime
                 if processed.get(key, {}).get("mtime") == stamp:
                     continue
-                output = opts.outdir / relative.parent / f"{path.stem}{suffix}"
+                stored = processed.get(key, {}).get("output")
+                if stored:
+                    output = Path(stored)
+                else:
+                    output = planned[path]
+                    owner = owners.get(str(output.resolve()))
+                    if owner not in (None, key):
+                        tag = path.suffix.lstrip(".").lower() or "source"
+                        candidate = output.with_name(f"{output.stem}-{tag}{output.suffix}")
+                        counter = 2
+                        while (str(candidate.resolve()) in owners
+                               and owners[str(candidate.resolve())] != key):
+                            candidate = candidate.with_name(
+                                f"{candidate.stem}-{counter}{candidate.suffix}")
+                            counter += 1
+                        output = candidate
+                owners[str(output.resolve())] = key
                 if output.exists() and not opts.force:
-                    processed[key] = {"mtime": stamp, "status": "exists"}
+                    processed[key] = {"mtime": stamp, "status": "exists",
+                                      "output": str(output.resolve())}
                     continue
                 output.parent.mkdir(parents=True, exist_ok=True)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
@@ -742,11 +770,15 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         conv.preset = chosen.name
                     plan = build_plan(engine, path, chosen, conv)
                     result = _execute(engine, plan, conv, palette, silent=True)
-                    processed[key] = {"mtime": stamp, "status": "done", "size": result.get("size")}
+                    processed[key] = {"mtime": stamp, "status": "done",
+                                      "output": str(output.resolve()),
+                                      "size": result.get("size")}
                     if not opts.quiet:
                         print(f"  {palette.green('✓')} {path.name} -> {output.name}  {result.get('size_human', '')}")
                 except KestrelError as exc:
-                    processed[key] = {"mtime": stamp, "status": "error", "error": exc.message}
+                    processed[key] = {"mtime": stamp, "status": "error",
+                                      "output": str(output.resolve()),
+                                      "error": exc.message}
                     print(f"  {palette.red('✗')} {path.name}  {exc.message}")
                 atomic_write_text(state_path, json.dumps(state, indent=2))
             if opts.once:
