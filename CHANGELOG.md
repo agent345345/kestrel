@@ -77,7 +77,8 @@ FFmpeg 7.0.2 engine.
   `--flip`, `--tonemap`, `--two-pass`) are refused with a pointer to the audio
   equivalent instead of being accepted and ignored. GIF and still output
   refuse `--codec`, `--crf`, `--hw` and metadata options the same way.
-  `--faststart` is now applied to M4A and MP4 audio output rather than being
+  Metadata tags now reach audio output, subtitle burning is refused there,
+  and `--faststart` is applied to M4A and MP4 audio output rather than being
   silently dropped.
 - `config set` reports an unknown key without wrapping the message in stray
   quotes.

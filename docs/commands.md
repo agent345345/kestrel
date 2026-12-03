@@ -94,8 +94,9 @@ thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
 preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
 a file with no audio track are refused, and `--no-audio` cannot be combined
 with them. Audio output refuses video-only options (`--codec`, `--crf`,
-`--hw`, `--rotate`, `--flip`, `--tonemap`, `--two-pass`) and points at the
-audio equivalent. GIF and still outputs refuse audio overrides as well as
+`--hw`, `--rotate`, `--flip`, `--tonemap`, `--two-pass`, subtitle burning)
+and points at the audio equivalent where one exists. Metadata options do
+apply to audio output. GIF and still outputs refuse audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
 subtitles still apply to stills. `--faststart` is refused for containers

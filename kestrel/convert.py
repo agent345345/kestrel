@@ -345,6 +345,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 or any(not isinstance(item, str) for item in opts.metadata)):
             raise KestrelError("metadata must be a list of key=value strings",
                               'for example ["title=My film"]')
+        for item in opts.metadata:
+            if "=" not in item:
+                raise KestrelError(f"metadata must be key=value, got {item!r}",
+                                  "use a tag such as title=My film")
     normalised = {}
     if opts.speed is not None:
         try:
@@ -503,6 +507,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if opts.two_pass:
             raise KestrelError("--two-pass does not apply to audio output",
                               "audio rate control uses a single pass")
+        if opts.burn_subtitles:
+            raise KestrelError("subtitle burn does not apply to audio output",
+                              "drop --burn-subtitles and --subtitle-file, or "
+                              "choose a video preset")
         if not audio:
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)
@@ -546,8 +554,12 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if af:
             args += ["-af", af]
             details.append(("audio filter", af))
-        if not opts.strip_metadata:
+        if opts.strip_metadata:
+            args += ["-map_metadata", "-1"]
+        else:
             args += ["-map_metadata", "0"]
+        for item in (opts.metadata or []):
+            args += ["-metadata", item]
         faststart = opts.faststart if opts.faststart is not None else preset.faststart
         if faststart and suffix in (".mp4", ".mov", ".m4a"):
             args += ["-movflags", "+faststart"]

@@ -874,6 +874,35 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                         "-p", "thumbnail", "--rotate", "90", "--dry-run")
         self.assertEqual(still_rotate.returncode, 0, still_rotate.stderr)
 
+    def test_audio_output_applies_metadata_and_refuses_subtitle_burn(self):
+        tagged = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(self.tmp / "tagged.m4a"), "-p", "audio",
+                                  "--metadata", "title=Hello", "--dry-run")
+        self.assertEqual(tagged.returncode, 0, tagged.stderr)
+        self.assertIn("-map_metadata 0", tagged.stdout)
+        self.assertIn("-metadata title=Hello", tagged.stdout)
+        stripped = self.run_kestrel("convert", str(self.sample), "-o",
+                                    str(self.tmp / "stripped.m4a"), "-p", "audio",
+                                    "--strip-metadata", "--metadata", "title=Hello",
+                                    "--dry-run")
+        self.assertEqual(stripped.returncode, 0, stripped.stderr)
+        self.assertIn("-map_metadata -1", stripped.stdout)
+        self.assertIn("-metadata title=Hello", stripped.stdout)
+        malformed = self.run_kestrel("convert", str(self.sample), "-o",
+                                     str(self.tmp / "bad-tag.m4a"), "-p", "audio",
+                                     "--metadata", "not-a-pair", "--dry-run")
+        self.assertEqual(malformed.returncode, 2)
+        self.assertIn("metadata must be key=value", malformed.stderr)
+        subs = self.tmp / "audio-subs.srt"
+        subs.write_text("1\n00:00:00,000 --> 00:00:00,400\nhello\n")
+        burned = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(self.tmp / "burned.m4a"), "-p", "audio",
+                                  "--burn-subtitles", "--subtitle-file", str(subs),
+                                  "--dry-run")
+        self.assertEqual(burned.returncode, 2)
+        self.assertIn("subtitle burn does not apply to audio output", burned.stderr)
+        self.assertNotIn("Traceback", burned.stderr)
+
     def test_audio_bitrate_ranges_are_validated(self):
         for bitrate in ("1", "999G"):
             result = self.run_kestrel("audio", str(self.sample), "-o",
