@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `convert` refuses audio options on files without audio (`--loudnorm`,
+  `--audio-codec`, `--audio-bitrate`), `--no-audio` combined with those
+  options, and audio overrides on GIF/still output instead of ignoring them.
+  `--faststart` is refused for containers other than MP4, MOV and M4A.
 - `trim` and `concat` refuse a non-default `--preset` or `--quality` when
   stream-copying (no `--reencode`), instead of silently ignoring the request
   and producing an untranscoded file.

@@ -74,7 +74,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--speed 0.25…4` | Retime video and audio |
 | `--metadata KEY=VALUE` | Set a tag (repeatable) |
 | `--strip-metadata` | Remove tags and chapters |
-| `--faststart / --no-faststart` | MP4 index placement |
+| `--faststart / --no-faststart` | MP4/MOV/M4A index placement; `--faststart` elsewhere is refused |
 | `--at TIME` | Frame time for the `thumbnail` preset |
 | `-f, --force` | Replace an existing output |
 | `--dry-run`, `--explain`, `--json`, `--quiet`, `--log FILE` | Inspection and output |
@@ -91,7 +91,11 @@ needs one of them, and `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`
 cannot be combined. Contradictory options are refused: `--at` outside the
 thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
-preset. With `auto`, an audio-only input written to a video-capable container
+preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
+a file with no audio track are refused, and `--no-audio` cannot be combined
+with them. GIF and still outputs refuse audio overrides. `--faststart` is
+refused for containers other than MP4, MOV and M4A. With `auto`, an audio-only
+input written to a video-capable container
 (`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
 the container supports (AAC, Opus or MP3) instead of failing for a missing
 video track. For the `thumbnail` preset, `--start`, `--end`, `--duration`,

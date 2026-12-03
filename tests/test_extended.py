@@ -772,6 +772,44 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(needle, result.stderr, args)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_audio_options_on_silent_or_still_outputs_are_refused(self):
+        silent = self.tmp / "silent.mp4"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24", "-t", "0.5",
+            "-c:v", "libx264", "-preset", "ultrafast", str(silent),
+        ], check=True, capture_output=True)
+        for args in (("--loudnorm",), ("--audio-codec", "libopus"),
+                     ("--audio-bitrate", "96k")):
+            result = self.run_kestrel("convert", str(silent), "-o",
+                                      str(self.tmp / "never.mkv"), *args,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("no audio track", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        conflict = self.run_kestrel("convert", str(self.sample), "-o",
+                                    str(self.tmp / "never.mp4"), "--no-audio",
+                                    "--loudnorm", "--dry-run")
+        self.assertEqual(conflict.returncode, 2)
+        self.assertIn("--no-audio cannot be combined", conflict.stderr)
+        gif = self.run_kestrel("convert", str(self.sample), "-o",
+                               str(self.tmp / "never.gif"), "-p", "gif",
+                               "--audio-bitrate", "96k", "--duration", "0.2",
+                               "--dry-run")
+        self.assertEqual(gif.returncode, 2)
+        self.assertIn("do not apply to gif output", gif.stderr)
+        for suffix in ("mkv", "gif", "jpg"):
+            unsupported = self.run_kestrel("convert", str(self.sample), "-o",
+                                           str(self.tmp / f"faststart.{suffix}"),
+                                           "--faststart", "--dry-run")
+            self.assertEqual(unsupported.returncode, 2, suffix)
+            self.assertIn("--faststart only applies", unsupported.stderr, suffix)
+        mp4 = self.run_kestrel("convert", str(self.sample), "-o",
+                               str(self.tmp / "faststart.mp4"),
+                               "--faststart", "--dry-run")
+        self.assertEqual(mp4.returncode, 0, mp4.stderr)
+        self.assertIn("+faststart", mp4.stdout)
+
     def test_gif_and_contact_sheet(self):
         gif = self.tmp / "anim.gif"
         sheet = self.tmp / "sheet.jpg"

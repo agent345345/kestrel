@@ -412,6 +412,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.two_pass and not (opts.target_size or opts.target_bitrate):
         raise KestrelError("--two-pass needs a bitrate or size target",
                           "add --target-bitrate 4M or --target-size 25M, or drop --two-pass")
+    if opts.no_audio and (opts.audio_codec or opts.audio_bitrate or opts.loudnorm):
+        raise KestrelError("--no-audio cannot be combined with audio options",
+                          "drop --no-audio, or remove --audio-codec, --audio-bitrate "
+                          "and --loudnorm")
     info = summarize(engine, input_path)
     if opts.at and preset.kind != "thumbnail":
         raise KestrelError("--at only applies to the thumbnail preset",
@@ -421,6 +425,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                           "pass --subtitle-file FILE to burn an external subtitle")
     output = _output_for(input_path, preset, opts)
     suffix = output.suffix.lower()
+    if opts.faststart is True and suffix not in (".mp4", ".mov", ".m4a"):
+        raise KestrelError(
+            f"--faststart only applies to MP4, MOV and M4A output, not {suffix}",
+            "drop --faststart, or choose an .mp4/.mov/.m4a output")
     start, duration, time_args = _time_window(opts)
     duration_s = info.get("duration") or 0.0
     if start and duration_s and start >= duration_s:
@@ -433,6 +441,19 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         duration_us = int(duration_s * 1_000_000)
     video = info.get("video")
     audio = info.get("audio")
+    if preset.kind in ("gif", "thumbnail"):
+        if opts.audio_codec or opts.audio_bitrate or opts.loudnorm:
+            raise KestrelError(f"audio options do not apply to {preset.kind} output",
+                              "drop --audio-codec, --audio-bitrate and --loudnorm, "
+                              "or choose a video or audio preset")
+    elif not audio:
+        if opts.loudnorm:
+            raise KestrelError(f"{input_path.name} has no audio track to normalise",
+                              "drop --loudnorm, or choose a file with audio")
+        if opts.audio_codec or opts.audio_bitrate:
+            raise KestrelError(f"{input_path.name} has no audio track",
+                              "drop --audio-codec and --audio-bitrate, or choose "
+                              "a file with audio")
     details: list[tuple[str, str]] = [
         ("input", str(input_path)),
         ("output", str(output)),
