@@ -170,6 +170,9 @@ def requested_job(payload: dict) -> tuple[str, str, dict]:
     if options.get("target_size") and options.get("target_bitrate"):
         raise KestrelError("target_size and target_bitrate are mutually exclusive",
                           "keep one budget: size for upload caps, bitrate for streaming")
+    if options.get("end") and options.get("duration"):
+        raise KestrelError("end and duration are mutually exclusive",
+                          "use end for a stop time, or duration for a length")
     no_audio = payload.get("no_audio", False)
     if not isinstance(no_audio, bool):
         raise KestrelError("no_audio must be true or false",

@@ -226,7 +226,8 @@
         <div><label>Target bitrate (e.g. 4M)</label><input type="text" id="target_bitrate" placeholder="off"></div>
         <div><label>Audio bitrate (e.g. 192k)</label><input type="text" id="audio_bitrate" placeholder="preset default"></div>
         <div><label>Start (e.g. 1:30)</label><input type="text" id="start" placeholder="beginning"></div>
-        <div><label>End / duration</label><input type="text" id="end" placeholder="end"></div>
+        <div><label>End (e.g. 2:00)</label><input type="text" id="end" placeholder="end"></div>
+        <div><label>Duration (e.g. 0:30)</label><input type="text" id="duration" placeholder="off"></div>
       </div>
       <label class="check"><input type="checkbox" id="no_audio"> Remove audio</label>
     </details>
@@ -398,6 +399,7 @@ async function convert(){
     audio_bitrate: $("#audio_bitrate").value.trim(),
     start: $("#start").value.trim(),
     end: $("#end").value.trim(),
+    duration: $("#duration").value.trim(),
     no_audio: $("#no_audio").checked,
   };
   $("#convert").disabled = true;

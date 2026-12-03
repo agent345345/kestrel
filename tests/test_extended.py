@@ -730,6 +730,24 @@ class StudioRequestTests(unittest.TestCase):
             requested_job({"target_bitrate": 4})
         self.assertIn("target_bitrate must be a string", caught.exception.message)
 
+    def test_end_and_duration_are_mutually_exclusive(self):
+        from kestrel.studio import requested_job
+        with self.assertRaises(KestrelError) as caught:
+            requested_job({"start": "0:05", "end": "0:20", "duration": "0:10"})
+        self.assertIn("mutually exclusive", caught.exception.message)
+        preset, quality, options = requested_job(
+            {"start": "0:05", "duration": "0:10"})
+        self.assertEqual(options["duration"], "0:10")
+        self.assertIsNone(options["end"])
+
+    def test_studio_ui_fields_match_the_script(self):
+        text = (ROOT / "kestrel" / "web" / "index.html").read_text(encoding="utf-8")
+        ids = set(re.findall(r'id="([A-Za-z0-9_-]+)"', text))
+        referenced = set(re.findall(r'\$\("#([A-Za-z0-9_-]+)"\)', text))
+        self.assertTrue(referenced)
+        self.assertLessEqual(referenced, ids)
+        self.assertIn('duration: $("#duration").value.trim()', text)
+
 
 @unittest.skipIf(find_engine() is None, "no media engine available")
 class ExtendedEndToEndTests(unittest.TestCase):

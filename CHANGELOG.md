@@ -156,6 +156,10 @@ FFmpeg 7.0.2 engine.
 - Size targets and progress now budget for the clip time actually left after
   `--start`, and a `--duration` that runs past the end no longer inflates the
   estimate.
+- Studio's fine tuning has separate End and Duration fields, and the request
+  is refused if both are filled. Previously only an absolute end time could be
+  sent, so entering a duration there silently trimmed to the wrong point when
+  a start was also set.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.
