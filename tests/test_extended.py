@@ -903,6 +903,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("subtitle burn does not apply to audio output", burned.stderr)
         self.assertNotIn("Traceback", burned.stderr)
 
+    def test_targets_refuse_codecs_that_cannot_hit_them(self):
+        for args, suffix, needle in (
+            (("-p", "av1", "--target-size", "500k"), "mp4",
+             "libaom-av1 cannot hit a bitrate or size target"),
+            (("-p", "cinema", "--target-bitrate", "500k"), "mov",
+             "prores_ks cannot hit a bitrate or size target"),
+            (("--codec", "libaom-av1", "--target-size", "500k"), "mp4",
+             "libaom-av1 cannot hit a bitrate or size target"),
+        ):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / f"target.{suffix}"), *args,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn(needle, result.stderr, args)
+            self.assertIn("H.264, HEVC or VP9", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        bitrate = self.run_kestrel("convert", str(self.sample), "-o",
+                                   str(self.tmp / "target-ok.mp4"), "-p", "web",
+                                   "--target-bitrate", "500k", "--dry-run")
+        self.assertEqual(bitrate.returncode, 0, bitrate.stderr)
+        self.assertIn("Aim for ~500 kbit/s with H.264", bitrate.stdout)
+        self.assertIn("rate control", bitrate.stdout)
+        self.assertNotIn("CRF", bitrate.stdout)
+        sized = self.run_kestrel("convert", str(self.sample), "-o",
+                                 str(self.tmp / "target-ok.mkv"), "-p", "archive",
+                                 "--target-size", "500k", "--dry-run")
+        self.assertEqual(sized.returncode, 0, sized.stderr)
+        self.assertIn("2-pass HEVC", sized.stdout)
+        self.assertIn("rate control", sized.stdout)
+        self.assertNotIn("CRF", sized.stdout)
+
     def test_crf_and_a_bitrate_target_are_mutually_exclusive(self):
         for args in (("--crf", "22", "--target-size", "500k"),
                      ("--crf", "22", "--target-bitrate", "500k")):

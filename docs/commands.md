@@ -89,6 +89,8 @@ on lossless audio (FLAC, ALAC or PCM) is refused rather than silently ignored.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
 needs one of them, and an explicit `--crf` cannot be combined with either
 target. A target replaces the preset's quality number with rate control.
+Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
+are refused instead of being quietly replaced with H.264.
 `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`
 cannot be combined. Contradictory options are refused: `--at` outside the

@@ -73,6 +73,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A size or bitrate target with an AV1, ProRes or hardware encoder is refused
+  with a hint instead of quietly switching the encode to H.264. Targets stay
+  on presets based on H.264, HEVC or VP9, which support reliable rate control;
+  their plan summary now reports the bitrate instead of a CRF number that was
+  not used.
 - An explicit `--crf` combined with `--target-size` or `--target-bitrate` is
   refused. The old plan reported the CRF in its summary while encoding with
   the target bitrate.

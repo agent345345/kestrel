@@ -790,11 +790,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             needed = int((audio_kbps + 80) * 1000 / 8 * kept)
             raise KestrelError(f"{human_bytes(target_bytes)} is too small for {duration_s:.1f}s of video",
                               f"try at least {human_bytes(needed)}")
-        two_pass_codecs = ("libx264", "libx265", "libvpx-vp9")
-        if codec not in two_pass_codecs:
-            codec = "libvpx-vp9" if suffix == ".webm" else "libx264"
-            details.append(("codec fallback",
-                            f"{codec} (reliable two-pass target sizing)"))
+        _check_target_codec(codec)
         container_error = preset_mod.validate_container(codec, suffix)
         if container_error:
             raise KestrelError(container_error,
@@ -809,10 +805,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         plan.headline = (f"Hit {human_bytes(target_bytes)} with 2-pass {codec_label} "
                          f"@ ~{target_kbps:.0f} kbit/s")
     if target_kbps is not None:
-        if codec not in ("libx264", "libx265", "libvpx-vp9"):
-            codec = "libvpx-vp9" if suffix == ".webm" else "libx264"
-            details.append(("codec fallback",
-                            f"{codec} (reliable target-bitrate encoding)"))
+        _check_target_codec(codec)
         container_error = preset_mod.validate_container(codec, suffix)
         if container_error:
             raise KestrelError(container_error,
@@ -820,9 +813,27 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if not engine.has_encoder(codec):
             raise KestrelError(f"this engine has no {codec} encoder for target sizing",
                               "run `kestrel doctor` or drop the bitrate target")
+        if target_bytes is None:
+            codec_label = {"libx264": "H.264", "libx265": "HEVC",
+                           "libvpx-vp9": "VP9"}[codec]
+            mode = "2-pass " if opts.two_pass else ""
+            plan.headline = (f"Aim for ~{target_kbps:.0f} kbit/s with {mode}"
+                             f"{codec_label}")
         plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
                             duration_s, target_kbps, target_bytes, audio, plan)
     return plan
+
+
+def _check_target_codec(codec: str) -> None:
+    """Refuse codecs that target sizing cannot drive reliably."""
+    if codec in ("libx264", "libx265", "libvpx-vp9"):
+        return
+    if codec.endswith(("_nvenc", "_qsv", "_videotoolbox")):
+        raise KestrelError("hardware encoders cannot hit a bitrate or size target",
+                          "drop --hw, or drop the target and use --crf")
+    raise KestrelError(f"{codec} cannot hit a bitrate or size target",
+                      "use a preset based on H.264, HEVC or VP9, or drop the "
+                      "target and use --crf")
 
 
 def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
@@ -876,9 +887,14 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
     commands = [first, second] if first else [second]
     weights = [0.45, 0.55] if first else [1.0]
     cleanup = [Path(f"{passlog}-0.log"), Path(f"{passlog}-0.log.mbtree")]
+    details = [(name, value) for name, value in base_plan.details if name != "quality"]
+    details.append(("rate control",
+                    f"{'2-pass' if first else 'single-pass'} {target_kbps:.0f} kbit/s"))
+    if target_bytes is not None:
+        details.append(("target", human_bytes(target_bytes)))
     return Plan(commands, weights, output, base_plan.duration_us, base_plan.headline,
-                base_plan.details + [("target", human_bytes(target_bytes))] if target_bytes else base_plan.details,
-                target_bytes=target_bytes, cleanup=cleanup, preset_name=base_plan.preset_name)
+                details, target_bytes=target_bytes, cleanup=cleanup,
+                preset_name=base_plan.preset_name)
 
 
 def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
