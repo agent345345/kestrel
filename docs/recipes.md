@@ -42,7 +42,9 @@ Top-level fields:
 
 Variables can be written `$name` or `${name}`. Unknown variables are an error,
 not an empty string. Relative paths in the recipe are resolved against the
-recipe file, not the caller's working directory.
+recipe file, not the caller's working directory. Recipes are UTF-8 JSON; a
+UTF-8 BOM from a Windows editor is accepted, but other encodings are refused
+with a clear error.
 
 `$work` is a fresh temporary directory, created for the run and removed at the
 end unless `--keep-work` is passed. Intermediate files should go there.

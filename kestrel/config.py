@@ -81,7 +81,7 @@ def load(strict: bool = True) -> dict[str, Any]:
     data: dict[str, Any] = {}
     if path.exists():
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")
         except OSError as exc:
             raise ValueError(f"cannot read {path}: {exc.strerror or exc}") from None
         try:

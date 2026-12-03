@@ -74,10 +74,13 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     if not path.is_file():
         raise KestrelError(f"not a recipe file: {path}", "pass a JSON file")
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise KestrelError(f"cannot read recipe {path.name}: {exc.strerror or exc}",
                           "check permissions or choose another file") from None
+    except UnicodeDecodeError:
+        raise KestrelError(f"recipe {path.name} is not UTF-8 text",
+                          "save it as UTF-8 JSON; see docs/recipes.md") from None
     try:
         recipe = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -110,15 +113,16 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                as_json: bool = False) -> int:
     recipe, variables = load_recipe(recipe_path, cli_vars)
     base = recipe_path.parent
-    steps = recipe.get("steps")
-    if not isinstance(steps, list):
-        raise KestrelError("`steps` must be a list", "see docs/recipes.md for the format")
-    if not steps:
-        raise KestrelError("the recipe has no steps", "add at least one step to `steps`")
-    default_input = recipe.get("input")
-    previous = Path(default_input) if default_input else None
+    work = Path(variables.get("work", ""))
     results = []
     try:
+        steps = recipe.get("steps")
+        if not isinstance(steps, list):
+            raise KestrelError("`steps` must be a list", "see docs/recipes.md for the format")
+        if not steps:
+            raise KestrelError("the recipe has no steps", "add at least one step to `steps`")
+        default_input = recipe.get("input")
+        previous = Path(default_input) if default_input else None
         for index, raw_step in enumerate(steps, 1):
             step = _expand(raw_step, variables)
             if not isinstance(step, dict):
@@ -276,11 +280,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if size:
                     print(f"  {palette.green('✓')} {Path(result['output']).name}  {human_bytes(size)}")
     finally:
-        if not keep_work:
-            work = Path(variables.get("work", ""))
-            if work.exists() and str(work).startswith(tempfile.gettempdir()):
-                import shutil
-                shutil.rmtree(work, ignore_errors=True)
+        if (not keep_work and work.exists()
+                and str(work).startswith(tempfile.gettempdir())):
+            import shutil
+            shutil.rmtree(work, ignore_errors=True)
     if as_json:
         print(json.dumps({"recipe": str(recipe_path), "name": recipe.get("name"),
                           "steps": results}, indent=2, ensure_ascii=False))

@@ -262,7 +262,8 @@ then normalised to the first clip's frame rate, pixel format, sample rate and
 channel layout. Clips without audio are filled with silence so the join stays
 in sync.
 A `.txt` list contains one path per line; `#` starts a comment, and relative
-paths are resolved against the list file's folder. A missing list, a directory
+paths are resolved against the list file's folder. UTF-8 with or without a BOM
+is accepted. A missing list, a directory
 named like one, or a file that is not UTF-8 text is refused with a clear error
 instead of crashing. Missing output
 folders are created automatically, and the output filename needs a video or
@@ -282,8 +283,9 @@ quoted globs, or a folder, which expands to the media files directly inside it
 the output must still exist, the source's size and modification time must
 match the recorded run, and the preset, quality and size/bitrate target must
 still be the same, so edited files or changed settings are encoded again. `--force`
-overrides `--resume` and redoes every job. If the manifest is damaged or
-contains invalid entries, Kestrel warns and rebuilds it instead of failing.
+overrides `--resume` and redoes every job. If the manifest is damaged
+(including a file that is not UTF-8) or contains invalid entries, Kestrel
+warns and rebuilds it instead of failing.
 A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
@@ -311,7 +313,8 @@ kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M | --target
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
-`.kestrel-watch.json` in the output folder. A damaged state file is rebuilt
+`.kestrel-watch.json` in the output folder. A damaged state file (including a
+file that is not UTF-8) is rebuilt
 with a warning instead of stopping the watch. Edited sources are re-encoded even
 though an output already exists, as are outputs deleted on disk. Changing the
 preset, quality or size/bitrate target re-encodes files this watch produced; `--force`
@@ -419,7 +422,7 @@ command-line flags still win. Keys: `preset`, `quality`, `workers`,
 are checked when set: `workers` must be 1–64, `studio_port` 1–65535, and
 `preset`, `quality` and `progress` must name supported values. A hand-edited
 file with an invalid value produces a warning and Kestrel continues with safe
-defaults. Only settings that change behaviour are stored; unknown keys are
+defaults; a UTF-8 BOM from a Windows editor is accepted. Only settings that change behaviour are stored; unknown keys are
 ignored on load and refused by `config set`. Add `--json` to `show`, `get`,
 `set`, `path` or `init` for a parseable document.
 

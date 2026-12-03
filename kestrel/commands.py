@@ -688,7 +688,7 @@ def _read_concat_list(path: Path) -> list[Path]:
             f"not a concat list file: {path}",
             "pass a text file with one path per line")
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise KestrelError(
             f"cannot read concat list {path.name}: {exc.strerror or exc}",
@@ -1137,7 +1137,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if manifest_path.exists():
         try:
             loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             loaded = None
         if isinstance(loaded, dict):
             manifest = loaded
@@ -1327,7 +1327,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if state_path.exists():
         try:
             loaded = json.loads(state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             loaded = None
         if isinstance(loaded, dict):
             state = loaded

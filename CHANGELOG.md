@@ -82,6 +82,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch` and `watch` now treat a manifest or state file that is not UTF-8 as
+  damaged and rebuild it with a warning, instead of aborting the run.
+- `recipe` reports a non-UTF-8 recipe cleanly, and a recipe saved with a UTF-8
+  BOM now loads normally. Batch, watch, concat lists and config files also
+  accept a BOM.
+- A failed early recipe validation now removes its temporary work directory.
 - `concat` reports a missing, non-file or non-UTF-8 `.txt` list cleanly
   instead of raising a traceback, and list paths resolve relative to the list.
 - Audio-only output now validates `--target-bitrate` against the 8k–1536k

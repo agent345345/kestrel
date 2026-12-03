@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from kestrel import completion, config, presets, util  # noqa: E402
 from kestrel.commands import batch_job_is_current, batch_output_paths  # noqa: E402
-from kestrel.engine import Engine, EngineNotFound  # noqa: E402
+from kestrel.engine import Engine, EngineNotFound, KestrelError  # noqa: E402
 
 ENGINE = os.environ.get("KESTREL_ENGINE")
 PROBE = os.environ.get("KESTREL_PROBE")
@@ -288,6 +288,12 @@ class ConfigTests(unittest.TestCase):
         self.path.write_text('quality = "nope"\n', encoding="utf-8")
         with self.assertRaises(ValueError):
             config.load()
+
+    def test_bom_from_a_windows_editor_is_accepted(self):
+        self.path.write_bytes(b'\xef\xbb\xbfworkers = 3\nquality = "small"\n')
+        values = config.load()
+        self.assertEqual(values["workers"], 3)
+        self.assertEqual(values["quality"], "small")
 
     def test_set_repairs_an_invalid_file(self):
         self.path.write_text('workers = 0\nquality = "nope"\n', encoding="utf-8")
@@ -1192,7 +1198,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         shutil.copy(self.sample, folder / "a.mp4")
         shutil.copy(self.sample, folder / "b.mp4")
         listfile = folder / "clips.txt"
-        listfile.write_text("# two clips\n\na.mp4\nb.mp4\n")
+        listfile.write_bytes(b"\xef\xbb\xbf# two clips\n\na.mp4\nb.mp4\n")
         joined = self.tmp / "joined-list.mp4"
         result = self.run_kestrel("concat", str(listfile), "-o", str(joined),
                                   "--force")
@@ -1774,6 +1780,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", second.stderr)
         rebuilt = json.loads((outdir / "kestrel-batch.json").read_text())
         self.assertEqual(len(rebuilt["jobs"]), 1)
+        (outdir / "kestrel-batch.json").write_bytes(b"\xff\xfe\x00\x00")
+        third = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--force")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertIn("ignoring unreadable batch manifest", third.stdout)
+        self.assertNotIn("Traceback", third.stderr)
+        self.assertEqual(len(json.loads(
+            (outdir / "kestrel-batch.json").read_text())["jobs"]), 1)
 
     def test_batch_resume_reencodes_changed_source(self):
         inbox = self.tmp / "resume"
@@ -2035,6 +2049,13 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", second.stderr)
         rebuilt = json.loads(state_path.read_text())
         self.assertEqual(len(rebuilt["processed"]), 1)
+        state_path.write_bytes(b"\xff\xfe\x00\x00")
+        third = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "--quiet", "--force")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertNotIn("Traceback", third.stderr)
+        recovered = json.loads(state_path.read_text())
+        self.assertEqual(len(recovered["processed"]), 1)
 
     def test_unwritable_output_folder_is_a_clean_error(self):
         if hasattr(os, "geteuid") and os.geteuid() == 0:
@@ -2324,6 +2345,45 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(cut.exists())
         self.assertTrue(jpg.exists())
+
+    def test_recipe_handles_bom_and_rejects_non_utf8(self):
+        bad = self.tmp / "recipe-binary.json"
+        bad.write_bytes(b"\xff\xfe\x00\x00")
+        result = self.run_kestrel("recipe", str(bad))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not UTF-8 text", result.stderr)
+        self.assertIn("hint:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+        good = self.tmp / "recipe-bom.json"
+        document = {"steps": [{"op": "thumb", "input": str(self.sample),
+                               "output": str(self.tmp / "recipe-bom.jpg"),
+                               "at": "0.1"}]}
+        good.write_bytes(b"\xef\xbb\xbf" + json.dumps(document).encode())
+        result = self.run_kestrel("recipe", str(good), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_invalid_recipe_cleans_its_work_directory(self):
+        from kestrel import recipe as recipe_mod
+        work_root = self.tmp / "recipe-work"
+        work_root.mkdir()
+        created = []
+
+        def fake_mkdtemp(*_args, **_kwargs):
+            path = work_root / f"work-{len(created)}"
+            path.mkdir()
+            created.append(path)
+            return str(path)
+
+        broken = self.tmp / "recipe-broken-steps.json"
+        broken.write_text('{"steps": "not a list"}', encoding="utf-8")
+        with mock.patch.object(recipe_mod.tempfile, "mkdtemp", fake_mkdtemp), \
+                mock.patch.object(recipe_mod.tempfile, "gettempdir",
+                                  lambda: str(work_root)):
+            with self.assertRaises(KestrelError):
+                recipe_mod.run_recipe(None, broken, {}, util.Palette(enabled=False))
+        self.assertEqual(len(created), 1)
+        self.assertFalse(created[0].exists())
 
     def test_social_output_is_exact_size(self):
         out = self.tmp / "vertical.mp4"
