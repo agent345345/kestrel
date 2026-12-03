@@ -79,6 +79,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `trim` now refuses still images with a pointer to `convert`/`thumb` instead
+  of reporting that a PNG video cannot be copied into a PNG file.
 - `concat` now explains mixed stream layouts ("some inputs have video and
   some do not") and refuses still images instead of reporting a misleading
   codec/resolution mismatch.

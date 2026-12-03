@@ -784,6 +784,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         duration = self.probe(out)["duration"]
         self.assertAlmostEqual(duration, 0.4, delta=0.25)
 
+    def test_trim_refuses_still_images(self):
+        still = self.tmp / "trim-still.png"
+        made = self.run_kestrel("thumb", str(self.sample), "-o", str(still),
+                                "--at", "0.1", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        for extra in ((), ("--reencode",)):
+            result = self.run_kestrel("trim", str(still), "-o",
+                                      str(self.tmp / "trim-still-out.mp4"),
+                                      "--duration", "0.2", "--force", *extra)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("is a still image, not a timed clip", result.stderr)
+            self.assertIn("kestrel thumb", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_trim_and_concat_refuse_presets_without_reencode(self):
         for args, needle in (
             (("trim", str(self.sample), "-o", str(self.tmp / "preset-cut.mp4"),

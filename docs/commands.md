@@ -171,7 +171,9 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 ```
 
 Stream copy by default: fast and lossless, but cuts seek to the nearest
-keyframe. `--reencode` gives frame-accurate cuts and applies a preset. Passing
+keyframe. `--reencode` gives frame-accurate cuts and applies a preset. Still
+images are refused because they are not timed clips; use `convert` or `thumb`
+for those. Passing
 a non-default `--preset` or `--quality` without `--reencode` is refused instead
 of being ignored. Stream copy also checks the target container and refuses
 impossible combinations (for example H.264 into WebM, or AAC into MP3) with a

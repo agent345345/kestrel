@@ -222,6 +222,10 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the path and try again")
         info = summarize(engine, input_path)
+        if is_still_image(info):
+            raise KestrelError(
+                f"{input_path.name} is a still image, not a timed clip",
+                "use `kestrel convert` or `kestrel thumb` for still images")
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
         suffix = input_path.suffix or ".mp4"
