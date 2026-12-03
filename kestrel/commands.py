@@ -962,7 +962,7 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
     match. Older manifests without source or settings metadata are considered
     current so an upgrade does not silently redo a whole folder.
     """
-    if not previous or previous.get("status") != "done" or not output.exists():
+    if not isinstance(previous, dict) or previous.get("status") != "done" or not output.exists():
         return False
     if settings is not None:
         recorded = previous.get("settings")
@@ -1016,12 +1016,27 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     manifest_path = opts.outdir / "kestrel-batch.json"
     manifest: dict = {"version": 1, "started": time.time(),
                       "target_size": opts.target_size, "jobs": {}}
+    rebuilt = False
     if manifest_path.exists():
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
-    manifest.setdefault("jobs", {})
+            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            loaded = None
+        if isinstance(loaded, dict):
+            manifest = loaded
+        else:
+            rebuilt = True
+    recorded_jobs = manifest.get("jobs")
+    if not isinstance(recorded_jobs, dict):
+        recorded_jobs = {}
+        rebuilt = True
+    clean_jobs = {key: value for key, value in recorded_jobs.items()
+                  if isinstance(key, str) and isinstance(value, dict)}
+    if len(clean_jobs) != len(recorded_jobs):
+        rebuilt = True
+    manifest["jobs"] = clean_jobs
+    if rebuilt and not opts.quiet:
+        print(palette.amber("  warning: ignoring unreadable batch manifest; rebuilding it"))
     lock = threading.Lock()
     results: list[dict] = []
     settings = {"preset": opts.preset, "quality": opts.quality,
@@ -1169,12 +1184,45 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     ensure_dir(opts.outdir)
     state_path = opts.outdir / ".kestrel-watch.json"
     state: dict = {"processed": {}}
+    rebuilt = False
     if state_path.exists():
         try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            state = {"processed": {}}
-    processed = state.setdefault("processed", {})
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            loaded = None
+        if isinstance(loaded, dict):
+            state = loaded
+        else:
+            rebuilt = True
+    processed = state.get("processed")
+    if not isinstance(processed, dict):
+        processed = {}
+        rebuilt = True
+    clean = {}
+    for key, meta in processed.items():
+        if not isinstance(key, str) or not isinstance(meta, dict):
+            rebuilt = True
+            continue
+        output = meta.get("output")
+        if output is not None and not isinstance(output, str):
+            rebuilt = True
+            continue
+        settings_meta = meta.get("settings")
+        if settings_meta is not None and not isinstance(settings_meta, dict):
+            rebuilt = True
+            continue
+        clean[key] = meta
+    if len(clean) != len(processed):
+        rebuilt = True
+    processed = clean
+    state["processed"] = processed
+    try:
+        generation = int(state.get("generation", 0)) + 1
+    except (TypeError, ValueError):
+        generation = 1
+        rebuilt = True
+    if rebuilt and not opts.quiet:
+        print(palette.amber("  warning: ignoring unreadable watch state; rebuilding it"))
     owners = {str(Path(meta["output"]).resolve()): key
               for key, meta in processed.items() if meta.get("output")}
     preset = get_checked(opts.preset)
@@ -1201,9 +1249,9 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 "target_size": opts.target_size}
     # One force generation per process.  --force redoes every file once, then
     # normal mtime tracking takes over again on the next scan.
-    generation = int(state.get("generation", 0)) + 1
     state["generation"] = generation
-    print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
+    if not opts.quiet:
+        print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
     try:
         while True:
             found = [path for path in _media_files(opts.input_dir, opts.recursive)
@@ -1291,7 +1339,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 break
             time.sleep(max(0.25, opts.interval))
     except KeyboardInterrupt:
-        print(palette.dim("\n  stopped."))
+        if not opts.quiet:
+            print(palette.dim("\n  stopped."))
     return 0
 
 

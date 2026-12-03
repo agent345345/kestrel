@@ -567,7 +567,11 @@ def cmd_config(args) -> int:
         print(json.dumps({"path": str(path)}, indent=2) if as_json else path)
         return 0
     if args.action == "init":
-        path = config_mod.save(config_mod.load())
+        try:
+            path = config_mod.save(config_mod.load())
+        except (OSError, ValueError) as exc:
+            raise KestrelError(str(exc),
+                              "check permissions or point KESTREL_CONFIG at a writable file") from None
         if as_json:
             print(json.dumps({"path": str(path), "created": True}, indent=2))
         else:

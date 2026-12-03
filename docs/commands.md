@@ -222,7 +222,9 @@ quoted globs, or a folder, which expands to the media files directly inside it
 the output must still exist, the source's size and modification time must
 match the recorded run, and the preset, quality and size target must still be
 the same, so edited files or changed settings are encoded again. `--force`
-overrides `--resume` and redoes every job. A failure does not
+overrides `--resume` and redoes every job. If the manifest is damaged or
+contains invalid entries, Kestrel warns and rebuilds it instead of failing.
+A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
 file independently, which is useful for per-file upload limits. `-j/--workers`
@@ -244,7 +246,8 @@ kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M] [--recurs
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
-`.kestrel-watch.json` in the output folder. Edited sources are re-encoded even
+`.kestrel-watch.json` in the output folder. A damaged state file is rebuilt
+with a warning instead of stopping the watch. Edited sources are re-encoded even
 though an output already exists, as are outputs deleted on disk. Changing the
 preset, quality or size target re-encodes files this watch produced; `--force`
 redoes them once even when nothing changed. Outputs Kestrel did not create are

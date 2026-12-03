@@ -83,7 +83,10 @@ def load(strict: bool = True) -> dict[str, Any]:
     path = config_path()
     data: dict[str, Any] = {}
     if path.exists():
-        text = path.read_text(encoding="utf-8")
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ValueError(f"cannot read {path}: {exc.strerror or exc}") from None
         try:
             if tomllib is not None:
                 raw = tomllib.loads(text)
@@ -151,7 +154,10 @@ def validate_value(key: str, value: Any) -> Any:
 
 def save(values: dict[str, Any]) -> Path:
     path = config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValueError(f"cannot create {path.parent}: {exc.strerror or exc}") from None
     clean = dict(DEFAULTS)
     for key, value in values.items():
         if key in DEFAULTS:
@@ -165,7 +171,10 @@ def save(values: dict[str, Any]) -> Path:
         else:
             rendered = '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
         lines.append(f"{key} = {rendered}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"cannot write {path}: {exc.strerror or exc}") from None
     return path
 
 

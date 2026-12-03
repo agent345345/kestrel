@@ -420,6 +420,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no files match", missing.stderr)
         self.assertNotIn("Traceback", missing.stderr)
 
+    def test_unreadable_config_location_is_a_clean_error(self):
+        directory = self.tmp / "config-is-a-directory"
+        directory.mkdir()
+        env = {"KESTREL_CONFIG": str(directory)}
+        shown = self.run_kestrel("config", "show", env=env)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("cannot read", shown.stderr)
+        self.assertNotIn("Traceback", shown.stderr)
+        for action in (("config", "set", "preset", "web"),
+                       ("config", "init")):
+            result = self.run_kestrel(*action, env=env)
+            self.assertNotEqual(result.returncode, 0, action)
+            self.assertIn("cannot read", result.stderr, action)
+            self.assertNotIn("Traceback", result.stderr, action)
+
     def test_config_json_round_trip(self):
         config = self.tmp / "kestrel-config.toml"
         env = {"KESTREL_CONFIG": str(config)}
@@ -1034,6 +1049,30 @@ class ExtendedEndToEndTests(unittest.TestCase):
         manifest = json.loads((outdir / "kestrel-batch.json").read_text())
         self.assertEqual(len(manifest["jobs"]), 1)
 
+    def test_batch_recovers_from_corrupt_manifest(self):
+        inbox = self.tmp / "batch-corrupt"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "batch-corrupt-out"
+        outdir.mkdir()
+        (outdir / "kestrel-batch.json").write_text("[]")
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("ignoring unreadable batch manifest", first.stdout)
+        self.assertTrue((outdir / "clip.mp4").exists())
+        manifest = json.loads((outdir / "kestrel-batch.json").read_text())
+        self.assertIsInstance(manifest["jobs"], dict)
+        self.assertEqual(len(manifest["jobs"]), 1)
+        (outdir / "kestrel-batch.json").write_text('{"jobs": {"bad": 5}}')
+        second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "mobile", "--resume", "--force")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotIn("Traceback", second.stderr)
+        rebuilt = json.loads((outdir / "kestrel-batch.json").read_text())
+        self.assertEqual(len(rebuilt["jobs"]), 1)
+
     def test_batch_resume_reencodes_changed_source(self):
         inbox = self.tmp / "resume"
         inbox.mkdir()
@@ -1136,6 +1175,31 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
+
+    def test_watch_recovers_from_corrupt_state(self):
+        inbox = self.tmp / "watch-corrupt"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "watch-corrupt-out"
+        outdir.mkdir()
+        state_path = outdir / ".kestrel-watch.json"
+        state_path.write_text("[]")
+        first = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "--quiet")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stdout, "")
+        self.assertNotIn("Traceback", first.stderr)
+        self.assertTrue((outdir / "clip.mp4").exists())
+        state = json.loads(state_path.read_text())
+        self.assertIsInstance(state["processed"], dict)
+        self.assertEqual(len(state["processed"]), 1)
+        state_path.write_text('{"processed": {"bad": 5}}')
+        second = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "--quiet", "--force")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotIn("Traceback", second.stderr)
+        rebuilt = json.loads(state_path.read_text())
+        self.assertEqual(len(rebuilt["processed"]), 1)
 
     def test_watch_auto_keeps_audio_outputs_audio(self):
         inbox = self.tmp / "watch-auto"

@@ -61,6 +61,14 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A config path that points at a directory or an unreadable file now produces
+  a warning and safe defaults for ordinary commands, and a clean error for
+  `config set`/`config init`, instead of a traceback. An unwritable config
+  location is reported the same way.
+- `batch` and `watch` now recover from a damaged JSON manifest/state file:
+  invalid structure or entries are dropped with a warning and the file is
+  rebuilt, instead of a traceback. `watch --quiet` also suppresses the startup
+  banner and stop message, leaving only errors.
 - Recipe fields are type-checked: wrong JSON types for `vars`, input/output
   paths, `codec`, `resolution`, `crf`, `metadata`, audio bitrate/channels,
   subtitle paths and step options produce a clear error instead of a
