@@ -76,6 +76,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` now validates the output container before a stream copy: H.264 or
+  AAC into WebM and video tracks into audio-only containers are refused with a
+  `--reencode` hint instead of failing in the muxer.
 - The `gif` preset now refuses non-`.gif` outputs and the `thumbnail` preset
   refuses video or GIF extensions. Previously a mismatched name could make
   the muxer pick a different codec and produce an H.264 "GIF" or a tiny MP4

@@ -247,7 +247,10 @@ refused otherwise; mismatched frame rates would distort timing, so use
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate and
 channel count; mixing AAC with MP3 (or a silent clip with an audible one) is
-refused rather than producing a corrupt file. `--reencode` joins mismatched
+refused rather than producing a corrupt file. Stream copy also checks the
+output container: H.264 video or AAC audio into `.webm` is refused with a
+`--reencode` hint instead of failing inside the muxer, and a video track is
+refused for audio-only containers. `--reencode` joins mismatched
 inputs through a concat filter: every clip is
 scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to the first clip's frame rate, pixel format, sample rate and

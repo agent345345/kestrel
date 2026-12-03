@@ -201,8 +201,11 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
         }[suffix]
         if audio and audio not in allowed:
             return f"stream copy cannot put {audio} audio in a {suffix} file"
-    if suffix == ".webm" and video and video not in ("vp9", "av1"):
-        return f"WebM stream copy needs VP9 or AV1 video, not {video}"
+    if suffix == ".webm":
+        if video and video not in ("vp9", "av1"):
+            return f"WebM stream copy needs VP9 or AV1 video, not {video}"
+        if audio and audio not in ("opus", "vorbis"):
+            return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
     return None
 
 
@@ -719,6 +722,12 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     if not opts.reencode:
         first = infos[0].get("video") or {}
         first_audio = infos[0].get("audio") or {}
+        problem = _stream_copy_problem(infos[0], output.suffix)
+        if problem:
+            raise KestrelError(
+                problem,
+                "use --reencode to normalise the streams, or choose an output "
+                "extension that matches the inputs")
         for info in infos[1:]:
             video = info.get("video") or {}
             if video.get("codec") != first.get("codec") or video.get("width") != first.get("width") or video.get("height") != first.get("height"):

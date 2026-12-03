@@ -1170,6 +1170,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_stream_copy_checks_container(self):
+        result = self.run_kestrel("concat", str(self.sample), str(self.sample),
+                                  "-o", str(self.tmp / "container-check.webm"),
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("WebM stream copy needs VP9 or AV1 video", result.stderr)
+        self.assertIn("--reencode", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        good = self.run_kestrel("concat", str(self.sample), str(self.sample),
+                                "-o", str(self.tmp / "container-check.mp4"),
+                                "--dry-run")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertIn("-c copy", good.stdout)
+
     def test_concat_stream_copy_checks_frame_rate(self):
         faster = self.tmp / "faster-30.mp4"
         made = self.run_kestrel("convert", str(self.sample), "-o", str(faster),
