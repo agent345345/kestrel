@@ -61,6 +61,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Reinstalling or upgrading with `install.sh` no longer nests `docs/docs`,
+  `brand/brand`, `examples/examples` or `engine/engine` under the installed
+  documentation folder; old copies are replaced cleanly.
 - Oversized or non-finite time and size values are rejected with a clear
   `kestrel: error` instead of a traceback or an opaque FFmpeg failure.
   `parse_time` now refuses negative, infinite and `nan` durations, and

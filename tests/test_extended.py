@@ -215,6 +215,61 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(values["quality"], "balanced")
 
 
+class InstallScriptTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="kestrel-install-"))
+        self.release = self.tmp / "release"
+        self.prefix = self.tmp / "prefix"
+        for relative, body in (
+            ("bin/kestrel", "#!/usr/bin/env bash\nexit 0\n"),
+            ("kestrel/__init__.py", ""),
+            ("kestrel/cli.py", ""),
+            ("docs/commands.md", "# commands\n"),
+            ("brand/mark.svg", "<svg/>\n"),
+            ("examples/one.json", "{}\n"),
+            ("engine/verify.sh", "#!/usr/bin/env bash\n"),
+            ("man/kestrel.1", ".TH KESTREL 1\n"),
+            ("completions/kestrel.bash", "# bash\n"),
+            ("completions/_kestrel", "# zsh\n"),
+            ("completions/kestrel.fish", "# fish\n"),
+            ("README.md", "# Kestrel\n"),
+            ("VERSION", "2.0.0\n"),
+        ):
+            path = self.release / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
+        shutil.copy(ROOT / "install.sh", self.release / "install.sh")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def install(self, *extra):
+        return subprocess.run(["bash", str(self.release / "install.sh"),
+                               "--prefix", str(self.prefix), *extra],
+                              text=True, capture_output=True)
+
+    def test_reinstall_does_not_nest_document_folders(self):
+        for attempt in (1, 2):
+            result = self.install()
+            self.assertEqual(result.returncode, 0, (attempt, result.stderr))
+        doc = self.prefix / "share" / "doc" / "kestrel"
+        self.assertTrue((doc / "docs" / "commands.md").exists())
+        self.assertTrue((doc / "brand" / "mark.svg").exists())
+        self.assertTrue((doc / "examples" / "one.json").exists())
+        self.assertTrue((doc / "engine" / "verify.sh").exists())
+        for name in ("docs", "brand", "examples", "engine"):
+            self.assertFalse((doc / name / name).exists(), name)
+
+    def test_uninstall_removes_programs_and_data(self):
+        self.assertEqual(self.install().returncode, 0)
+        result = self.install("--uninstall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.prefix / "bin" / "kestrel").exists())
+        self.assertFalse((self.prefix / "lib" / "kestrel").exists())
+        self.assertFalse((self.prefix / "share" / "doc" / "kestrel").exists())
+        self.assertFalse((self.prefix / "share" / "man" / "man1" / "kestrel.1").exists())
+
+
 class CompletionTests(unittest.TestCase):
     def test_all_shells_mention_core_commands(self):
         for shell in ("bash", "zsh", "fish"):

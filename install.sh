@@ -81,6 +81,9 @@ fi
 for doc in README.md CHANGELOG.md LICENSE NOTICE CONTRIBUTORS.md VERSION; do
   [[ -f "$ROOT/$doc" ]] && install -m 0644 "$ROOT/$doc" "$DOC/$doc"
 done
+# Replace earlier copies on upgrade instead of nesting a second copy inside
+# them (docs/docs, brand/brand) and leaving stale files behind.
+rm -rf "$DOC/docs" "$DOC/brand" "$DOC/examples" "$DOC/engine"
 [[ -d "$ROOT/docs" ]] && cp -R "$ROOT/docs" "$DOC/docs"
 [[ -d "$ROOT/brand" ]] && cp -R "$ROOT/brand" "$DOC/brand"
 [[ -d "$ROOT/examples" ]] && cp -R "$ROOT/examples" "$DOC/examples"
