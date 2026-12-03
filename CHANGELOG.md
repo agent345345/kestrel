@@ -169,6 +169,8 @@ FFmpeg 7.0.2 engine.
   absolute paths.
 - The install script reports a missing `--prefix` directory with usage and
   exit `2` instead of failing silently on a bad `shift`.
+- Recipe `engine` steps now refuse a nested object or boolean in `args`
+  instead of stringifying it into an argument the engine cannot understand.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.

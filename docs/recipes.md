@@ -95,8 +95,9 @@ With `copy: false` the cut is frame-accurate and re-encoded.
 
 ### `engine`
 
-An escape hatch: `args` is an argument list with `{input}` and optional
-`{output}` placeholders and `output` is required. If `{output}` is used it
+An escape hatch: `args` is an argument list of strings or numbers with
+`{input}` and optional `{output}` placeholders and `output` is required. If
+`{output}` is used it
 must be the final argument, because the atomic writer swaps that last path for
 a temporary file; omit it and Kestrel appends the output itself. The command
 is run through the same atomic writer, so a failure never leaves a partial

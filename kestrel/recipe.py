@@ -315,8 +315,14 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     raise KestrelError(f"step {index}: engine steps need an `output`")
                 from .commands import _atomic_run
                 duration = step_info.get("duration") or 0
-                expanded = [str(item).replace("{input}", str(input_path)).replace("{output}", str(output))
-                            for item in raw]
+                expanded: list[str] = []
+                for item in raw:
+                    if isinstance(item, bool) or not isinstance(item, (str, int, float)):
+                        raise KestrelError(
+                            f"step {index}: engine args must be strings or numbers",
+                            "quote paths and flags; nested objects cannot become engine arguments")
+                    expanded.append(str(item).replace("{input}", str(input_path))
+                                    .replace("{output}", str(output)))
                 if expanded[-1] == str(output):
                     command = expanded
                 elif str(output) in expanded:

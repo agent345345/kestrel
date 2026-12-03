@@ -1141,6 +1141,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
                           "steps": [{"op": "audio", "channels": "abc"}]}),
             ("subtitle", {"input": str(self.sample),
                           "steps": [{"op": "convert", "subtitle_file": 5}]}),
+            ("engine-arg", {"input": str(self.sample),
+                            "steps": [{"op": "engine", "args": [{"x": 1}],
+                                       "output": str(self.tmp / "bad-engine.mp4")}]}),
         ]
         for name, payload in cases:
             recipe = self.tmp / f"bad-type-{name}.json"
