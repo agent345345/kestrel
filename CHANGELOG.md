@@ -82,6 +82,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A metadata tag with an empty key such as `=value` is refused up front instead
+  of being passed through as a silent no-op; `title=` is still accepted to
+  clear a tag.
+- A recipe that fails while resolving its top-level `input`, `output` or
+  `work` path no longer leaves its temporary work folder behind.
 - `--dry-run` is now side-effect-free for `convert`, `trim`, `concat`, `batch`
   and `watch`: it validates the destination but does not create output folders
   or write watch state. A file where a folder belongs is still refused.

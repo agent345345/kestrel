@@ -163,6 +163,16 @@ def _valid_lufs(value) -> bool:
         return False
 
 
+def _metadata_tag(item: str) -> str:
+    """Return a metadata assignment, refusing a missing or empty tag name."""
+    key, sep, _value = item.partition("=")
+    if not sep or not key.strip():
+        raise KestrelError(
+            f"metadata must be key=value with a non-empty key, got {item!r}",
+            "use a tag such as title=My film; values may be empty")
+    return item
+
+
 def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
     suffix = preset.container
     if opts.output:
@@ -346,9 +356,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             raise KestrelError("metadata must be a list of key=value strings",
                               'for example ["title=My film"]')
         for item in opts.metadata:
-            if "=" not in item:
-                raise KestrelError(f"metadata must be key=value, got {item!r}",
-                                  "use a tag such as title=My film")
+            _metadata_tag(item)
     normalised = {}
     if opts.speed is not None:
         try:
@@ -792,9 +800,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     else:
         args += ["-map_metadata", "0", "-map_chapters", "0"]
     for item in (opts.metadata or []):
-        if "=" not in item:
-            raise KestrelError(f"metadata must be key=value, got {item!r}")
-        args += ["-metadata", item]
+        args += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
     if faststart and suffix in (".mp4", ".mov", ".m4a"):
         args += ["-movflags", "+faststart"]
@@ -919,8 +925,7 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
     else:
         second += ["-map_metadata", "0", "-map_chapters", "0"]
     for item in (opts.metadata or []):
-        if "=" in item:
-            second += ["-metadata", item]
+        second += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
     if faststart and suffix in (".mp4", ".mov", ".m4a"):
         second += ["-movflags", "+faststart"]

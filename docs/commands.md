@@ -111,7 +111,8 @@ accepts lossless ALAC in `.m4a` without appending a bitrate. Video output
 applies the same check to an explicit `--audio-codec`: AAC in WebM is refused
 with Opus/Vorbis alternatives, and lossless overrides such as FLAC in MKV or
 ALAC in MP4 never get a bogus default bitrate. Metadata options do apply to
-audio output. GIF and still outputs refuse audio overrides as well as
+audio output; a tag needs a non-empty key (`title=`) but its value may be
+empty. GIF and still outputs refuse audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
 subtitles still apply to stills. The `gif` preset only writes `.gif`, and the

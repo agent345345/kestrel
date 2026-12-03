@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -97,14 +98,20 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     work = Path(tempfile.mkdtemp(prefix="kestrel-recipe-"))
     variables.setdefault("work", str(work))
     base = path.parent
-    # Make relative paths relative to the recipe, not the caller's cwd.
-    for key in ("input", "output", "work"):
-        if key in recipe and recipe[key] is not None and not isinstance(recipe[key], str):
-            raise KestrelError(f"recipe `{key}` must be a path string")
-        if key in recipe and isinstance(recipe[key], str):
-            recipe[key] = _expand(recipe[key], variables)
-            if key != "work":
-                recipe[key] = str((base / recipe[key]).resolve() if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
+    try:
+        # Make relative paths relative to the recipe, not the caller's cwd.
+        for key in ("input", "output", "work"):
+            if key in recipe and recipe[key] is not None and not isinstance(recipe[key], str):
+                raise KestrelError(f"recipe `{key}` must be a path string")
+            if key in recipe and isinstance(recipe[key], str):
+                recipe[key] = _expand(recipe[key], variables)
+                if key != "work":
+                    recipe[key] = str((base / recipe[key]).resolve() if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
+    except BaseException:
+        # A recipe that fails before run_recipe owns the work folder must not
+        # leave that folder behind.
+        shutil.rmtree(work, ignore_errors=True)
+        raise
     return recipe, variables
 
 

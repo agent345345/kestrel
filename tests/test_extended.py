@@ -967,6 +967,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                      "--metadata", "not-a-pair", "--dry-run")
         self.assertEqual(malformed.returncode, 2)
         self.assertIn("metadata must be key=value", malformed.stderr)
+        empty_key = self.run_kestrel("convert", str(self.sample), "-o",
+                                     str(self.tmp / "empty-key.m4a"), "-p", "audio",
+                                     "--metadata", "=value", "--dry-run")
+        self.assertEqual(empty_key.returncode, 2)
+        self.assertIn("non-empty key", empty_key.stderr)
+        empty_value = self.run_kestrel("convert", str(self.sample), "-o",
+                                       str(self.tmp / "empty-value.m4a"), "-p", "audio",
+                                       "--metadata", "title=", "--dry-run")
+        self.assertEqual(empty_value.returncode, 0, empty_value.stderr)
+        self.assertIn("-metadata title=", empty_value.stdout)
         subs = self.tmp / "audio-subs.srt"
         subs.write_text("1\n00:00:00,000 --> 00:00:00,400\nhello\n")
         burned = self.run_kestrel("convert", str(self.sample), "-o",
@@ -2457,15 +2467,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
             created.append(path)
             return str(path)
 
-        broken = self.tmp / "recipe-broken-steps.json"
-        broken.write_text('{"steps": "not a list"}', encoding="utf-8")
+        broken = self.tmp / "recipe-broken.json"
+        documents = [
+            {"steps": "not a list"},
+            {"input": 5, "steps": [{"op": "convert"}]},
+        ]
         with mock.patch.object(recipe_mod.tempfile, "mkdtemp", fake_mkdtemp), \
                 mock.patch.object(recipe_mod.tempfile, "gettempdir",
                                   lambda: str(work_root)):
-            with self.assertRaises(KestrelError):
-                recipe_mod.run_recipe(None, broken, {}, util.Palette(enabled=False))
-        self.assertEqual(len(created), 1)
-        self.assertFalse(created[0].exists())
+            for document in documents:
+                broken.write_text(json.dumps(document), encoding="utf-8")
+                with self.assertRaises(KestrelError):
+                    recipe_mod.run_recipe(None, broken, {}, util.Palette(enabled=False))
+        self.assertEqual(len(created), 2)
+        for path in created:
+            self.assertFalse(path.exists())
 
     def test_social_output_is_exact_size(self):
         out = self.tmp / "vertical.mp4"
