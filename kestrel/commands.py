@@ -19,7 +19,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import presets as preset_mod
-from .convert import ConvertOptions, _available_output, _execute, build_plan, resolve_auto
+from .convert import (
+    ConvertOptions,
+    _available_output,
+    _execute,
+    _valid_bitrate,
+    _valid_lufs,
+    build_plan,
+    resolve_auto,
+)
 from .engine import Engine, KestrelError
 from .presets import get_checked, names as preset_names
 from .probe import summarize
@@ -381,9 +389,53 @@ AUDIO_CODECS = {
     ".wav": ("pcm_s16le", None),
 }
 
+AUDIO_CONTAINER_CODECS = {
+    ".m4a": {"aac"}, ".aac": {"aac"},
+    ".mp3": {"libmp3lame"},
+    ".opus": {"libopus"}, ".ogg": {"libopus", "libvorbis"},
+    ".flac": {"flac"},
+    ".wav": {"pcm_s16le", "pcm_s24le"},
+}
+
+
+def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
+    """Validate audio output options once and return suffix, codec and bitrate."""
+    suffix = (opts.output.suffix if opts.output and not opts.output.is_dir() else ".m4a").lower()
+    if suffix not in AUDIO_CONTAINER_CODECS:
+        raise KestrelError(
+            f"cannot write {suffix or 'extensionless'} audio files",
+            "choose .m4a, .mp3, .opus, .ogg, .flac or .wav",
+        )
+    codec, default_bitrate = AUDIO_CODECS[suffix]
+    codec = opts.codec or codec
+    allowed = AUDIO_CONTAINER_CODECS[suffix]
+    if codec not in allowed:
+        raise KestrelError(
+            f"{codec} cannot be stored in a {suffix} file",
+            f"choose {', '.join(sorted(allowed))} for {suffix}",
+        )
+    bitrate = opts.bitrate or default_bitrate
+    if opts.bitrate and not _valid_bitrate(opts.bitrate):
+        raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
+                          "use 128k, 192k or 320k")
+    if not _valid_lufs(opts.target_lufs):
+        raise KestrelError("loudness target must be between -70 and -5 LUFS",
+                          "use -16 for podcasts or -14 for streaming")
+    if opts.channels is not None and not 1 <= opts.channels <= 8:
+        raise KestrelError("--channels must be between 1 and 8",
+                          "use 1 for mono, 2 for stereo")
+    if opts.sample_rate is not None and not 8000 <= opts.sample_rate <= 192000:
+        raise KestrelError("--sample-rate must be between 8000 and 192000 Hz",
+                          "use 44100 or 48000 for ordinary audio")
+    return suffix, codec, bitrate
+
 
 def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
     _validate_multi_output(opts.inputs, opts.output)
+    suffix, codec, bitrate = _audio_settings(opts)
+    if not engine.has_encoder(codec):
+        raise KestrelError(f"this engine has no {codec} audio encoder",
+                          "run `kestrel doctor` to list available encoders")
     results = []
     used_outputs: set[str] = set()
     for input_path in opts.inputs:
@@ -392,10 +444,6 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
         info = summarize(engine, input_path)
         if not info.get("audio"):
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
-        suffix = (opts.output.suffix if opts.output and not opts.output.is_dir() else ".m4a")
-        codec, default_bitrate = AUDIO_CODECS.get(suffix, ("aac", "192k"))
-        codec = opts.codec or codec
-        bitrate = opts.bitrate or default_bitrate
         output = _available_output(_output_path(input_path, opts.output, suffix, ""),
                                    input_path, used_outputs)
         used_outputs.add(str(output.resolve()))

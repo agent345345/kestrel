@@ -291,6 +291,8 @@ class EndToEndTests(unittest.TestCase):
             (("--audio-bitrate", "nope"), "audio bitrate"),
             (("--target-bitrate", "nope"), "bitrate"),
             (("--audio-codec", "nope"), "audio encoder"),
+            (("--resolution", "99999x99999"), "outside the supported range"),
+            (("--loudnorm-target", "999"), "loudness target"),
         ]
         for extra, needle in cases:
             result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
@@ -301,6 +303,10 @@ class EndToEndTests(unittest.TestCase):
         vp9 = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / "ok.webm"),
                                "--preset", "vp9", "--crf", "55", "--dry-run")
         self.assertEqual(vp9.returncode, 0, vp9.stderr)
+        loud = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / "loud.mp4"),
+                                "--preset", "web", "--loudnorm-target", "-14", "--dry-run")
+        self.assertEqual(loud.returncode, 0, loud.stderr)
+        self.assertIn("loudnorm=I=-14", loud.stdout)
 
     def test_rejects_silly_thumbnail_and_gif_options(self):
         result = self.run_kestrel("thumb", str(self.sample), "--grid", "nope", "--force")

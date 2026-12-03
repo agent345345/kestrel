@@ -53,9 +53,18 @@ FFmpeg 7.0.2 engine.
 - The bundled engine modifies only equal-length program-identity banners;
   codec, filter, muxer and rate-control code is unchanged. Corresponding
   source and the patch script are documented in `engine/README.md`.
+- AVI outputs use MP3 audio, which AVI players handle more reliably than AAC.
 
 ### Fixed
 
+- `--loudnorm-target` and `--target-lufs` now imply normalisation instead of
+  being silently ignored when the enable flag was omitted; targets outside
+  -70…-5 LUFS are rejected.
+- `kestrel audio` rejects unknown output extensions, codecs that cannot live
+  in the chosen container, unavailable encoders, malformed bitrates, channel
+  counts outside 1–8 and sample rates outside 8000–192000 Hz before encoding.
+- Resolutions outside 16–16384 pixels are refused with a clear hint instead
+  of being passed to the scaler.
 - Explicitly configured engine/probe paths (`--engine`, `--probe`,
   `KESTREL_ENGINE`, `KESTREL_PROBE`) must exist and be executable; Kestrel
   fails with a clear error instead of silently falling back to the bundled

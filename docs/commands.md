@@ -51,7 +51,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `-p, --preset NAME` | Recipe from `kestrel presets` (default `auto`) |
 | `-q, --quality high\|balanced\|small` | Quality axis inside the preset |
 | `--codec`, `--crf` | Override the preset's encoder or quality number |
-| `--resolution 1080p\|720p\|4k\|WxH` | Cap or force output size |
+| `--resolution 1080p\|720p\|4k\|WxH` | Cap or force output size (16–16384 px) |
 | `--fps N` | Output frame rate |
 | `--audio-codec`, `--audio-bitrate` | Override audio encoding |
 | `--no-audio` | Drop audio |
@@ -60,21 +60,22 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--target-bitrate 4M` | Video bitrate target |
 | `--two-pass` | Force two passes for a bitrate target |
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
-| `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation |
+| `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
 | `--burn-subtitles`, `--subtitle-file FILE` | Burn embedded or external subtitles |
 | `--tonemap` | Convert HDR to SDR |
 | `--rotate 90\|180\|270`, `--flip h\|v` | Geometry |
 | `--speed 0.25…4` | Retime video and audio |
 | `--metadata KEY=VALUE` | Set a tag (repeatable) |
-
-Unknown presets or qualities, CRF values outside the encoder's range,
-malformed bitrates and unavailable audio encoders are rejected before the
-engine runs, with a hint rather than an FFmpeg error.
 | `--strip-metadata` | Remove tags and chapters |
 | `--faststart / --no-faststart` | MP4 index placement |
 | `--at TIME` | Frame time for the `thumbnail` preset |
 | `-f, --force` | Replace an existing output |
 | `--dry-run`, `--explain`, `--json`, `--quiet`, `--log FILE` | Inspection and output |
+
+Unknown presets or qualities, CRF values outside the encoder's range,
+malformed bitrates, resolutions outside 16–16384 px and unavailable audio
+encoders are rejected before the engine runs, with a hint rather than an
+FFmpeg error. A loudness target outside -70…-5 LUFS is refused too.
 
 Examples:
 
@@ -155,9 +156,12 @@ kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16l
 
 The output extension picks a sensible codec; overrides are explicit. With
 `--normalize`, loudness is brought to the target LUFS, true peak is held at
--1.5 dBTP and the sample rate defaults to 48 kHz. Several inputs need an
-existing output folder with `-o`; outputs that would share a name are
-disambiguated with the source extension.
+-1.5 dBTP and the sample rate defaults to 48 kHz. A bare `--target-lufs -14`
+also turns normalisation on. Unknown output extensions and codecs that cannot
+be stored in the chosen container (for example FLAC in an MP3) are refused up
+front, as are channel counts outside 1–8 and sample rates outside
+8000–192000 Hz. Several inputs need an existing output folder with `-o`;
+outputs that would share a name are disambiguated with the source extension.
 
 ## concat
 

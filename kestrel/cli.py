@@ -143,7 +143,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--hw", default="none", choices=("auto", "none", "nvenc", "qsv", "videotoolbox"),
                        help="hardware encoder preference (default: none)")
         p.add_argument("--loudnorm", action="store_true", help="normalise loudness (EBU R128)")
-        p.add_argument("--loudnorm-target", type=float, default=-16.0, help="target LUFS (default -16)")
+        p.add_argument("--loudnorm-target", type=float, default=None,
+                       help="target LUFS (default -16; implies --loudnorm)")
         p.add_argument("--burn-subtitles", action="store_true", help="burn subtitles into the picture")
         p.add_argument("--subtitle-file", help="external subtitle file to burn")
         p.add_argument("--tonemap", action="store_true", help="convert HDR to SDR")
@@ -230,7 +231,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--codec", help="audio codec (aac, libmp3lame, libopus, flac...)")
     p.add_argument("--bitrate", help="audio bitrate, e.g. 192k")
     p.add_argument("--normalize", action="store_true", help="EBU R128 loudness normalisation")
-    p.add_argument("--target-lufs", type=float, default=-16.0)
+    p.add_argument("--target-lufs", type=float, default=None,
+                   help="target loudness (default -16; implies --normalize)")
     p.add_argument("--channels", type=int, help="output channel count")
     p.add_argument("--sample-rate", type=int, help="output sample rate")
     p.add_argument("--start")
@@ -387,7 +389,8 @@ def cmd_convert(args) -> int:
         target_size=args.target_size, target_bitrate=args.target_bitrate,
         at=args.at, force=args.force, dry_run=args.dry_run, json=args.json,
         quiet=args.quiet, verbose=getattr(args, "verbose", False), hw=args.hw,
-        loudnorm=args.loudnorm, loudnorm_target=args.loudnorm_target,
+        loudnorm=args.loudnorm or args.loudnorm_target is not None,
+        loudnorm_target=args.loudnorm_target if args.loudnorm_target is not None else -16.0,
         burn_subtitles=args.burn_subtitles, subtitle_file=args.subtitle_file,
         tonemap=args.tonemap, rotate=args.rotate, flip=args.flip, speed=args.speed,
         metadata=args.metadata, strip_metadata=args.strip_metadata,
@@ -436,8 +439,10 @@ def cmd_audio(args) -> int:
     return audio(_engine(args), AudioOptions(
         inputs=_expand_inputs(args.inputs),
         output=Path(args.output).expanduser() if args.output else None,
-        codec=args.codec, bitrate=args.bitrate, normalize=args.normalize,
-        target_lufs=args.target_lufs, channels=args.channels, sample_rate=args.sample_rate,
+        codec=args.codec, bitrate=args.bitrate,
+        normalize=args.normalize or args.target_lufs is not None,
+        target_lufs=args.target_lufs if args.target_lufs is not None else -16.0,
+        channels=args.channels, sample_rate=args.sample_rate,
         start=args.start, end=args.end, duration=args.duration, force=args.force,
         dry_run=args.dry_run, json=args.json, quiet=args.quiet, progress=args.progress,
     ), _palette(args))

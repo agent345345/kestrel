@@ -110,6 +110,11 @@ def _resolution_override(value: str) -> tuple[int, int] | None:
             pass
         else:
             if w > 0 and h > 0:
+                if w < 16 or h < 16 or w > 16384 or h > 16384:
+                    raise KestrelError(
+                        f"resolution {w}×{h} is outside the supported range",
+                        "use dimensions between 16 and 16384 pixels, such as 1920x1080",
+                    )
                 return w, h
     raise KestrelError(f"cannot understand resolution {value!r}",
                       "try 1080p, 720p, 1280x720 or 4k")
@@ -146,6 +151,13 @@ def _parse_bitrate(value: str | None, fallback: float = 128.0) -> float:
 def _valid_bitrate(value: str) -> bool:
     match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kmg]?)", str(value).strip().lower())
     return bool(match) and float(match.group(1)) > 0
+
+
+def _valid_lufs(value) -> bool:
+    try:
+        return -70.0 <= float(value) <= -5.0
+    except (TypeError, ValueError):
+        return False
 
 
 def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
@@ -332,6 +344,11 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.target_bitrate and not _valid_bitrate(opts.target_bitrate):
         raise KestrelError(f"cannot understand bitrate {opts.target_bitrate!r}",
                           "use 800k, 4M or 2.5M")
+    if not _valid_lufs(opts.loudnorm_target):
+        raise KestrelError("loudness target must be between -70 and -5 LUFS",
+                          "use -16 for podcasts or -14 for streaming")
+    if float(opts.loudnorm_target) != -16.0 and not opts.loudnorm:
+        opts = replace(opts, loudnorm=True)
     info = summarize(engine, input_path)
     output = _output_for(input_path, preset, opts)
     suffix = output.suffix.lower()

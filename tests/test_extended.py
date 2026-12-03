@@ -237,9 +237,26 @@ class PlanTests(unittest.TestCase):
                                   preset="web", speed=speed)
             with self.assertRaises(KestrelError):
                 build_plan(self.engine, self.sample, presets.get("web"), opts)
-        for value in ("0x720", "-2x720", "1280x0", "wide"):
+        for value in ("0x720", "-2x720", "1280x0", "wide", "99999x99999", "8x8",
+                      "16385x720"):
             with self.assertRaises(KestrelError):
                 _resolution_override(value)
+
+    def test_loudness_target_implies_normalisation(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "loud.mp4",
+                              preset="web", loudnorm_target=-14.0)
+        plan = build_plan(self.engine, self.sample, presets.get("web"), opts)
+        self.assertIn("loudnorm=I=-14", " ".join(plan.commands[0]))
+
+    def test_loudness_target_range_is_checked(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.engine import KestrelError
+        for value in (-100, -4, 0, 12):
+            opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "loud.mp4",
+                                  preset="web", loudnorm=True, loudnorm_target=value)
+            with self.assertRaises(KestrelError, msg=value):
+                build_plan(self.engine, self.sample, presets.get("web"), opts)
 
     def test_string_speed_from_recipe_is_coerced(self):
         from kestrel.convert import ConvertOptions, build_plan
@@ -402,6 +419,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         info = self.probe(out)
         self.assertTrue(info["audio"])
+        # A bare loudness target is enough to request normalisation.
+        implied = self.tmp / "audio-implied.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(implied),
+                                  "--target-lufs", "-14", "--duration", "0.3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(implied.exists())
+
+    def test_audio_rejects_impossible_options(self):
+        base = self.tmp / "audio-invalid"
+        cases = [
+            ("-o", str(base) + ".xyz", "cannot write .xyz"),
+            ("-o", str(base) + ".mp3", "--codec", "flac", "cannot be stored"),
+            ("-o", str(base) + ".m4a", "--channels", "0", "--force", "between 1 and 8"),
+            ("-o", str(base) + ".m4a", "--sample-rate", "1", "--force", "between 8000"),
+            ("-o", str(base) + ".m4a", "--bitrate", "nope", "--force", "audio bitrate"),
+            ("-o", str(base) + ".m4a", "--target-lufs", "999", "--force", "loudness target"),
+        ]
+        for case in cases:
+            *args, needle = case
+            result = self.run_kestrel("audio", str(self.sample), *args)
+            self.assertNotEqual(result.returncode, 0, case)
+            self.assertIn(needle, result.stderr, case)
+            self.assertNotIn("Traceback", result.stderr, case)
 
     def test_audio_disambiguates_default_outputs(self):
         inbox = self.tmp / "audio-collisions"

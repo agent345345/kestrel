@@ -211,6 +211,8 @@ def audio_for_container(preset: Preset, suffix: str) -> tuple[str | None, str | 
         return "libopus", "128k"
     if suffix in (".mkv",):
         return preset.audio_codec or "aac", preset.audio_bitrate or "160k"
+    if suffix in (".avi",):
+        return "libmp3lame", preset.audio_bitrate or "192k"
     if suffix in (".mp3",):
         return "libmp3lame", "192k"
     if suffix in (".wav",):
