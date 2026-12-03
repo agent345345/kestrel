@@ -43,6 +43,8 @@ No command will replace one of its own input files with an output, even when
 - `--quiet` suppresses everything except errors.
 - `--progress auto|bar|plain|json|none` overrides progress. `auto` uses a bar
   on a TTY and 10% milestones in a pipe. `json` emits one JSON object per line.
+  With `--speed`, progress follows the shortened output rather than the source
+  length.
 - `--log FILE` (convert) writes a JSON record of the run.
 - Ctrl-C and SIGTERM stop cleanly: the engine is killed, temporary outputs are
   removed, and the exit status is `130`. Parallel batch and Studio cancel
@@ -97,7 +99,10 @@ with either target: both set the audio bitrate, so Kestrel refuses instead
 of ignoring one. A target replaces the preset's quality number with rate
 control.
 Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
-are refused instead of being quietly replaced with H.264.
+are refused instead of being quietly replaced with H.264. With `--speed`,
+size and rate targets are computed over the shortened output, so a 2× clip
+needs twice the bitrate for the same file size; an audio budget that would
+need more than 1536 kbit/s is refused.
 `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`
 cannot be combined. An output filename needs a media extension; use

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -559,6 +560,19 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-b:a", command)
         self.assertIn("Hit", plan.headline)
 
+    def test_speed_shrinks_the_duration_budget(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.engine import KestrelError
+        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "fast.ogg",
+                              preset="audio", target_size="100K", speed=2)
+        plan = build_plan(self.engine, self.sample, presets.get("audio"), opts)
+        command = plan.commands[0]
+        self.assertEqual(command[command.index("-b:a") + 1], "1523k")
+        too_big = ConvertOptions(inputs=[self.sample], output=self.tmp / "big.ogg",
+                                 preset="audio", target_size="110K", speed=2)
+        with self.assertRaises(KestrelError):
+            build_plan(self.engine, self.sample, presets.get("audio"), too_big)
+
     def test_audio_target_size_refuses_lossless(self):
         from kestrel.convert import ConvertOptions, build_plan
         from kestrel.engine import KestrelError
@@ -782,6 +796,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "-p", "web", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(dry.exists())
+
+    def test_speed_progress_uses_the_shorter_output(self):
+        result = self.run_kestrel("convert", str(self.sample),
+                                  "-o", str(self.tmp / "speed-progress.mp4"),
+                                  "-p", "web", "--speed", "2",
+                                  "--progress", "plain")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        percentages = [float(value) for value in
+                       re.findall(r"(\d+(?:\.\d+)?)%", result.stderr)]
+        self.assertTrue(percentages, result.stderr)
+        self.assertGreater(percentages[-1], 60.0, percentages)
 
     def test_explain_json_works_anywhere(self):
         command = ("-i", "in.mov", "-c:v", "libx264", "out.mp4")

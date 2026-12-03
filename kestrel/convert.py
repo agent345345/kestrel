@@ -140,6 +140,16 @@ def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
     return start, duration, args
 
 
+def _kept_seconds(duration_s: float, start: float, duration: float | None,
+                  speed: float | None) -> float:
+    """Seconds actually produced by a trim plus speed change."""
+    if duration is not None:
+        kept = min(duration, duration_s or duration)
+    else:
+        kept = max(0.0, duration_s - start)
+    return kept / (speed or 1.0)
+
+
 def _parse_bitrate(value: str | None, fallback: float = 128.0) -> float:
     if not value:
         return fallback
@@ -575,7 +585,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     f"{codec} is lossless and cannot hit a size target",
                     "choose a lossy container such as .m4a, .mp3, .opus or .ogg, "
                     "or drop --target-size")
-            kept = duration if duration is not None else max(0.0, duration_s - start)
+            kept = _kept_seconds(duration_s, start, duration, opts.speed)
             if kept <= 0:
                 raise KestrelError("cannot target a file size without a known duration",
                                   "trim with --duration or use a bitrate instead")
@@ -584,6 +594,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 raise KestrelError(
                     f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of audio",
                     "try a larger --target-size")
+            if target_kbps > 1536:
+                raise KestrelError(
+                    f"{human_bytes(target_bytes)} is too large for {kept:.1f}s of audio",
+                    "use a smaller --target-size, or slow the clip down")
             bitrate = f"{max(16, int(target_kbps))}k"
             details.append(("target", f"{human_bytes(target_bytes)} at ~{target_kbps:.0f} kbit/s"))
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
@@ -840,14 +854,13 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             raise KestrelError("cannot target a file size without a known duration",
                               "trim with --duration or use --crf")
         # Use the duration actually being encoded, not the whole source.
-        kept = duration if duration is not None else max(0.0, duration_s - start)
-        kept = max(0.1, kept / (opts.speed or 1.0))
+        kept = max(0.1, _kept_seconds(duration_s, start, duration, opts.speed))
         audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
         total_kbps = (target_bytes * 8 / 1000.0) / kept * 0.985
         target_kbps = total_kbps - audio_kbps - 8.0
         if target_kbps < 80:
             needed = int((audio_kbps + 80) * 1000 / 8 * kept)
-            raise KestrelError(f"{human_bytes(target_bytes)} is too small for {duration_s:.1f}s of video",
+            raise KestrelError(f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of video",
                               f"try at least {human_bytes(needed)}")
         _check_target_codec(codec)
         container_error = preset_mod.validate_container(codec, suffix)
@@ -987,7 +1000,10 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
             commands.append(command)
     started = time.monotonic()
     report_mode = "none" if silent or opts.json or opts.quiet else opts.progress
-    reporter = Reporter(report_mode, plan.duration_us, palette=palette)
+    # A speed change shortens the file; progress compares against the
+    # duration actually being written, not the source window.
+    progress_us = int(plan.duration_us / (opts.speed or 1.0)) if plan.duration_us else 0
+    reporter = Reporter(report_mode, progress_us, palette=palette)
     reporter.start(engine.build_command(commands[-1]), str(output))
     try:
         for index, (command, weight) in enumerate(zip(commands, plan.weights)):
@@ -1002,7 +1018,7 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
                     on_progress(scaled, update, index + 1, len(commands))
                 reporter.update(update, stage=stage, percent=scaled)
 
-            engine.run(command, total_us=plan.duration_us, on_progress=callback,
+            engine.run(command, total_us=progress_us, on_progress=callback,
                        stage=stage, progress=(report_mode != "none"))
         elapsed = time.monotonic() - started
         if not tmp.exists() or tmp.stat().st_size == 0:

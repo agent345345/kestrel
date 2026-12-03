@@ -82,6 +82,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `--speed` now adjusts size and bitrate targets to the shortened output, and
+  a `--duration` longer than the source no longer inflates the budget window.
+  An audio target that would need more than 1536 kbit/s is refused. Progress
+  now tracks the shortened output instead of stopping at 1/speed of the bar.
 - Studio now resolves the `auto` preset for each uploaded file instead of
   applying the generic H.264 recipe to everything, so audio uploads stay
   audio and photos stay photos.
