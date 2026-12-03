@@ -292,6 +292,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--settle", type=float, default=2.0,
                    help="wait this long after a file changes (continuous watch only)")
     p.add_argument("--once", action="store_true", help="scan once and exit")
+    p.add_argument("--dry-run", action="store_true",
+                   help="preview a one-shot scan without encoding (needs --once)")
     p.add_argument("--recursive", action="store_true")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--json", action="store_true",
@@ -481,8 +483,8 @@ def cmd_watch(args) -> int:
         input_dir=Path(args.input_dir).expanduser(), outdir=Path(args.outdir).expanduser(),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
         interval=args.interval, settle=args.settle, once=args.once,
-        recursive=args.recursive, force=args.force, json=args.json,
-        quiet=args.quiet,
+        recursive=args.recursive, force=args.force, dry_run=args.dry_run,
+        json=args.json, quiet=args.quiet,
     ), _palette(args))
 
 

@@ -1224,6 +1224,7 @@ class WatchOptions:
     once: bool = False
     recursive: bool = False
     force: bool = False
+    dry_run: bool = False
     json: bool = False
     quiet: bool = False
 
@@ -1241,6 +1242,9 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if not math.isfinite(opts.settle) or opts.settle < 0:
         raise KestrelError("--settle must be a finite number of seconds",
                           "use 0 to encode immediately, or 2 for a short quiet period")
+    if opts.dry_run and not opts.once:
+        raise KestrelError("--dry-run needs --once",
+                          "add --once to preview a single scan and exit")
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
     _validate_target_size(opts.target_size)
@@ -1323,6 +1327,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     failures = 0
     converted = 0
     skipped = 0
+    previewed = 0
     try:
         while True:
             found = [path for path in _media_files(opts.input_dir, opts.recursive)
@@ -1381,6 +1386,16 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                           "output": str(output.resolve())},
                                          ensure_ascii=False))
                     continue
+                if opts.dry_run:
+                    previewed += 1
+                    if opts.json:
+                        print(json.dumps({"event": "planned",
+                                          "input": str(path.resolve()),
+                                          "output": str(output.resolve())},
+                                         ensure_ascii=False))
+                    elif not opts.quiet:
+                        print(f"  {path} -> {output}")
+                    continue
                 ensure_dir(output.parent)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
                                       quality=opts.quality, target_size=opts.target_size,
@@ -1433,8 +1448,9 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
             if opts.once:
                 if opts.json:
                     print(json.dumps({"event": "summary", "scanned": len(found),
-                                      "converted": converted, "failed": failures,
-                                      "skipped": skipped}, ensure_ascii=False))
+                                      "converted": converted, "planned": previewed,
+                                      "failed": failures, "skipped": skipped},
+                                     ensure_ascii=False))
                 break
             time.sleep(max(0.25, opts.interval))
     except KeyboardInterrupt:

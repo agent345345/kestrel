@@ -1785,6 +1785,40 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
 
+    def test_watch_dry_run_previews_without_encoding(self):
+        inbox = self.tmp / "watch-dry"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "watch-dry-out"
+        preview = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                   "--once", "--dry-run", "-p", "mobile",
+                                   "--json")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        events = [json.loads(line) for line in preview.stdout.splitlines()]
+        self.assertEqual([event["event"] for event in events],
+                         ["planned", "summary"])
+        self.assertEqual(events[0]["output"],
+                         str((outdir / "clip.mp4").resolve()))
+        self.assertEqual(events[1]["planned"], 1)
+        self.assertFalse((outdir / "clip.mp4").exists())
+        self.assertFalse((outdir / ".kestrel-watch.json").exists())
+
+        missing_once = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                        "--dry-run", "--json")
+        self.assertEqual(missing_once.returncode, 2, missing_once.stderr)
+        self.assertIn("--dry-run needs --once", missing_once.stderr)
+
+        real = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                "--once", "-p", "mobile", "--quiet")
+        self.assertEqual(real.returncode, 0, real.stderr)
+        after = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "--dry-run", "-p", "mobile",
+                                 "--json")
+        self.assertEqual(after.returncode, 0, after.stderr)
+        summary = json.loads(after.stdout.splitlines()[-1])
+        self.assertEqual(summary["planned"], 0)
+        self.assertEqual(summary["skipped"], 1)
+
     def test_watch_json_emits_ndjson(self):
         inbox = self.tmp / "watch-json"
         inbox.mkdir()

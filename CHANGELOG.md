@@ -11,6 +11,9 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `watch --once --dry-run` previews which files would be converted without
+  encoding or changing watch state, and the JSON stream now includes
+  `planned` events and a `planned` summary count.
 - `watch --json` emits stable newline-delimited events (`converted`, `failed`,
   `skipped`) plus a final `summary` for one-shot scans, so cron and CI can
   consume watch results without parsing human output.
