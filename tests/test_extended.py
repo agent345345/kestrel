@@ -567,6 +567,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("no video track", result.stderr, args)
             self.assertIn(needle, result.stderr, args)
             self.assertNotIn("Traceback", result.stderr, args)
+        still = self.tmp / "still.png"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(still), "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_kestrel("gif", str(still), "-o", str(self.tmp / "still.gif"),
+                                  "--duration", "0.3", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has no duration", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_batch_refuses_to_overwrite_sources(self):
         folder = self.tmp / "batch-in"

@@ -57,6 +57,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `gif` refuses a still image with a clear message instead of an opaque
+  trailer error; stills belong to `convert` or `thumb`.
 - `concat` stream copy now refuses inputs that disagree on audio presence,
   codec, sample rate or channels. Mixing AAC and MP3 previously "succeeded"
   but produced a corrupt, wildly long file; use `--reencode` to normalise.

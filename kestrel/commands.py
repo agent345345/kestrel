@@ -305,6 +305,9 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "GIFs need a video stream; try `kestrel audio` for sound")
+    if not info.get("duration"):
+        raise KestrelError(f"{opts.input.name} has no duration",
+                          "GIFs need a video clip; use `kestrel convert` for still images")
     start, duration, time_args = _window(opts.start, opts.end, opts.duration)
     _check_start(start, info, opts.input.name)
     output = _output_path(opts.input, opts.output, ".gif", "")
