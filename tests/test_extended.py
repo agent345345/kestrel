@@ -93,6 +93,18 @@ class ExtendedUtilTests(unittest.TestCase):
     def test_ffconcat_quote(self):
         self.assertEqual(util.ffconcat_quote("a'b.mp4"), "a'\\''b.mp4")
 
+    def test_trim_budget_accounts_for_start_and_clip_end(self):
+        from kestrel.commands import _duration_us
+        from kestrel.convert import _kept_seconds
+        self.assertEqual(_kept_seconds(10, 8, 5, None), 2)
+        self.assertEqual(_kept_seconds(10, 8, None, None), 2)
+        self.assertEqual(_kept_seconds(10, 8, 5, 2), 1)
+        self.assertEqual(_kept_seconds(10, 0, 50, None), 10)
+        self.assertEqual(_kept_seconds(0, 0, 5, None), 5)
+        self.assertEqual(_duration_us({"duration": 10}, 8, 5), 2_000_000)
+        self.assertEqual(_duration_us({"duration": 10}, 8, None), 2_000_000)
+        self.assertEqual(_duration_us({"duration": 0}, 0, 5), 5_000_000)
+
 
 class BatchNamingTests(unittest.TestCase):
     def setUp(self):

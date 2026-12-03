@@ -42,6 +42,9 @@ No command will replace one of its own input files with an output, even when
   `--json`, the document is the only thing on stdout so tools can parse it.
 - For every command with a time window, `--end` and `--duration` are two ways
   to set the stop point and cannot be combined; passing both is refused.
+- A `--duration` longer than the clip needs is harmless: Kestrel encodes only
+  what remains after `--start`, and size budgets and progress use that same
+  remaining length.
 - `--json` prints a result document on stdout; progress goes to stderr.
 - `--quiet` suppresses everything except errors.
 - `--progress auto|bar|plain|json|none` overrides progress. `auto` uses a bar

@@ -146,10 +146,13 @@ def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
 def _kept_seconds(duration_s: float, start: float, duration: float | None,
                   speed: float | None) -> float:
     """Seconds actually produced by a trim plus speed change."""
+    # A trim cannot produce more than the source has left after the seek
+    # point, even when --duration asks for longer than that.
+    remaining = max(0.0, (duration_s or 0.0) - start)
     if duration is not None:
-        kept = min(duration, duration_s or duration)
+        kept = min(duration, remaining) if duration_s else duration
     else:
-        kept = max(0.0, duration_s - start)
+        kept = remaining
     return kept / (speed or 1.0)
 
 
@@ -477,9 +480,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             f"start {start:g}s is beyond the end of {input_path.name} ({duration_s:g}s)",
             "choose a start inside the clip or reset it to 0")
     if duration is not None:
-        duration_us = int(min(duration, duration_s or duration) * 1_000_000)
+        remaining = max(0.0, duration_s - start) if duration_s else duration
+        duration_us = int(min(duration, remaining) * 1_000_000)
     else:
-        duration_us = int(duration_s * 1_000_000)
+        duration_us = int(max(0.0, duration_s - start) * 1_000_000)
     video = info.get("video")
     audio = info.get("audio")
     if preset.kind in ("gif", "thumbnail"):

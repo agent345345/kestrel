@@ -181,10 +181,11 @@ def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
 
 def _duration_us(info: dict, start: float, duration: float | None) -> int:
     total = info.get("duration") or 0.0
+    remaining = max(0.0, total - start)
     if duration is not None:
-        total = min(duration, total or duration)
+        total = min(duration, remaining) if total else duration
     else:
-        total = max(0.0, total - start)
+        total = remaining
     return int(total * 1_000_000)
 
 

@@ -153,6 +153,9 @@ FFmpeg 7.0.2 engine.
   A whitespace-only or empty `studio_host` is refused instead of silently
   binding the studio to every interface, and pasted paths are stored without
   accidental leading or trailing spaces.
+- Size targets and progress now budget for the clip time actually left after
+  `--start`, and a `--duration` that runs past the end no longer inflates the
+  estimate.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.
