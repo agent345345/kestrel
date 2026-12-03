@@ -711,8 +711,9 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         raise KestrelError("input and output are the same file", "pick another output name")
     ensure_dir(output.parent)
     if opts.dry_run:
-        for command in plan.commands:
-            print(shell_join(engine.build_command(command)))
+        if not opts.json and not opts.quiet:
+            for command in plan.commands:
+                print(shell_join(engine.build_command(command)))
         return {"dry_run": True, "output": str(output),
                 "commands": [engine.build_command(command) for command in plan.commands],
                 "details": plan.details}

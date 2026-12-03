@@ -33,7 +33,8 @@ No command will replace one of its own input files with an output, even when
 
 - Outputs are written to a sibling temporary file and renamed only on success.
 - An existing output is refused unless `--force` is passed.
-- `--dry-run` prints the exact engine argv and does not encode.
+- `--dry-run` describes the planned work and does not encode. With `--json`,
+  the document is the only thing on stdout so tools can parse it.
 - `--json` prints a result document on stdout; progress goes to stderr.
 - `--quiet` suppresses everything except errors.
 - `--progress auto|bar|plain|json|none` overrides progress. `auto` uses a bar
@@ -351,7 +352,8 @@ kestrel explain -- -i in.mp4 -c:v libx264 -crf 22 -movflags +faststart out.mp4
 ```
 
 Translates an FFmpeg command into sections: input/output, codecs, quality,
-filters, muxing and flags that matter. `--json` is available for tools.
+filters, muxing and flags that matter. `--json` prints a stable document for
+tools and may appear before or after the command; `--` is optional.
 
 ## engine
 

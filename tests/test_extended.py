@@ -384,6 +384,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(info["encoders"]["h264"])
         self.assertTrue(info["filters"]["scale"])
 
+    def test_dry_run_json_is_machine_readable(self):
+        sample = str(self.sample)
+        cases = [
+            ("convert", sample, "-o", str(self.tmp / "dry.mp4")),
+            ("trim", sample, "-o", str(self.tmp / "dry-trim.mp4"), "--duration", "0.2"),
+            ("gif", sample, "-o", str(self.tmp / "dry.gif"), "--duration", "0.2"),
+            ("thumb", sample, "-o", str(self.tmp / "dry.jpg")),
+            ("audio", sample, "-o", str(self.tmp / "dry.m4a")),
+            ("concat", sample, sample, "-o", str(self.tmp / "dry-join.mp4")),
+            ("batch", sample, "-o", str(self.tmp / "dry-batch")),
+        ]
+        for args in cases:
+            result = self.run_kestrel(*args, "--dry-run", "--json")
+            self.assertEqual(result.returncode, 0, (args, result.stderr))
+            try:
+                json.loads(result.stdout)
+            except json.JSONDecodeError as exc:
+                self.fail(f"{args[0]} --dry-run --json printed non-JSON: {exc}: {result.stdout[:120]}")
+
+    def test_explain_json_works_anywhere(self):
+        command = ("-i", "in.mov", "-c:v", "libx264", "out.mp4")
+        first = self.run_kestrel("explain", "--json", "--", *command)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("summary", json.loads(first.stdout))
+        last = self.run_kestrel("explain", "--", *command, "--json")
+        self.assertEqual(last.returncode, 0, last.stderr)
+        self.assertIn("summary", json.loads(last.stdout))
+
     def test_presets_and_completion(self):
         catalogue = self.run_kestrel("presets", "--json")
         self.assertEqual(catalogue.returncode, 0, catalogue.stderr)

@@ -57,6 +57,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `--dry-run --json` now prints pure JSON for `convert`, `trim`, `gif`,
+  `thumb`, `audio`, `concat` and `batch`; the human-readable command preview
+  no longer contaminates machine output.
+- `kestrel explain` accepts `--json` before or after the command, and
+  `kestrel explain -i ...` works without a `--` separator.
 - `gif` refuses a still image with a clear message instead of an opaque
   trailer error; stills belong to `convert` or `thumb`.
 - `concat` stream copy now refuses inputs that disagree on audio presence,

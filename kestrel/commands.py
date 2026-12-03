@@ -233,7 +233,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
             args = [*time_args, "-i", str(input_path), "-map", "0", "-c", "copy",
                     "-avoid_negative_ts", "make_zero", str(output)]
             if opts.dry_run:
-                print(shell_join(engine.build_command(args)))
+                if not opts.json and not opts.quiet:
+                    print(shell_join(engine.build_command(args)))
                 results.append({"dry_run": True, "output": str(output), "commands": [engine.build_command(args)]})
                 continue
             _atomic_run(engine, args, output, total_us, palette, opts.force,
@@ -324,7 +325,8 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
             "-loop", str(opts.loop), str(output)]
     total_us = _duration_us(info, start, duration)
     if opts.dry_run:
-        print(shell_join(engine.build_command(args)))
+        if not opts.json and not opts.quiet:
+            print(shell_join(engine.build_command(args)))
         if opts.json:
             print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
         return 0
@@ -443,7 +445,8 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
                 "-q:v", "2", str(output)]
         label = f"frame at {at:.2f}s"
     if opts.dry_run:
-        print(shell_join(engine.build_command(args)))
+        if not opts.json and not opts.quiet:
+            print(shell_join(engine.build_command(args)))
         if opts.json:
             print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
         return 0
@@ -564,7 +567,8 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
         args += ["-map_metadata", "0", str(output)]
         total_us = _duration_us(info, start, duration)
         if opts.dry_run:
-            print(shell_join(engine.build_command(args)))
+            if not opts.json and not opts.quiet:
+                print(shell_join(engine.build_command(args)))
             results.append({"dry_run": True, "output": str(output), "command": engine.build_command(args)})
             continue
         _atomic_run(engine, args, output, total_us, palette, opts.force,
@@ -663,7 +667,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             args = ["-f", "concat", "-safe", "0", "-i", str(listfile), "-map", "0",
                     "-c", "copy", "-avoid_negative_ts", "make_zero", str(output)]
             if opts.dry_run:
-                print(shell_join(engine.build_command(args)))
+                if not opts.json and not opts.quiet:
+                    print(shell_join(engine.build_command(args)))
             else:
                 _atomic_run(engine, args, output, total_us, palette, True,
                             "none" if opts.quiet or opts.json else opts.progress)
@@ -777,7 +782,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             args += ["-movflags", "+faststart"]
         args.append(str(output))
         if opts.dry_run:
-            print(shell_join(engine.build_command(args)))
+            if not opts.json and not opts.quiet:
+                print(shell_join(engine.build_command(args)))
         else:
             _atomic_run(engine, args, output, total_us, palette, True,
                         "none" if opts.quiet or opts.json else opts.progress)
@@ -911,8 +917,9 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         jobs.append((input_path, output))
 
     if opts.dry_run:
-        for input_path, output in jobs:
-            print(f"{input_path} -> {output}")
+        if not opts.json and not opts.quiet:
+            for input_path, output in jobs:
+                print(f"{input_path} -> {output}")
         if opts.json:
             print(json.dumps({"dry_run": True, "jobs": [{"input": str(i), "output": str(o)} for i, o in jobs]}, indent=2))
         return 0

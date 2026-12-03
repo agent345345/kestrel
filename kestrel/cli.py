@@ -364,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_version)
 
     # ------------------------------------------------------------------ explain
-    p = add("explain", help="explain an FFmpeg command in plain English", add_help=False)
+    p = add("explain", help="explain an FFmpeg command in plain English")
     p.add_argument("--json", action="store_true")
     p.add_argument("args", nargs=argparse.REMAINDER)
     p.set_defaults(func=cmd_explain)
@@ -679,6 +679,15 @@ def main(argv: list[str] | None = None) -> int:
              "config", "studio", "completion", "engine", "version", "explain"}
     if argv and not argv[0].startswith("-") and argv[0] not in known and Path(argv[0]).expanduser().exists():
         argv = ["convert", *argv]
+    if argv and argv[0] == "explain":
+        # `explain` takes a whole FFmpeg command, including option-like tokens.
+        # Pull --json out wherever it appears and protect the command with `--`
+        # so `kestrel explain -i in.mp4 ...` works like the documented form.
+        as_json = "--json" in argv[1:]
+        rest = [token for token in argv[1:] if token != "--json"]
+        if rest and rest[0] not in ("--", "-h", "--help") and rest[0].startswith("-"):
+            rest.insert(0, "--")
+        argv = ["explain"] + (["--json"] if as_json else []) + rest
     parser = build_parser()
     args = parser.parse_args(argv)
     palette = _palette(args)

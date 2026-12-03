@@ -128,8 +128,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 plan = build_plan(engine, input_path, preset, opts)
                 if dry_run:
                     from .util import shell_join
-                    for command in plan.commands:
-                        print(shell_join(engine.build_command(command)))
+                    if not as_json and not quiet:
+                        for command in plan.commands:
+                            print(shell_join(engine.build_command(command)))
                     result = {"step": index, "op": op, "dry_run": True,
                               "output": str(plan.output), "commands": [engine.build_command(c) for c in plan.commands]}
                 else:
@@ -195,7 +196,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 expanded = [str(item).replace("{input}", str(input_path)).replace("{output}", str(output))
                             for item in raw]
                 if dry_run:
-                    print(" ".join(expanded))
+                    if not as_json and not quiet:
+                        print(" ".join(expanded))
                 else:
                     _atomic_run(engine, [*expanded, str(output)], output, int(duration * 1e6),
                                 palette, True, "none")
