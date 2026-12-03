@@ -56,6 +56,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Conversion rejects CRF values outside the encoder's range, malformed
+  bitrates and unavailable audio encoders before the engine runs.
 - Thumbnail grids validate `--grid` (and reject impossible widths) with an
   actionable message; `--grid 6` now produces the expected 3×2 sheet instead
   of a 2×2 one. GIF widths are validated too.

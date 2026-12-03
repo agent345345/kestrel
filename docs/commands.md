@@ -66,6 +66,10 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--rotate 90\|180\|270`, `--flip h\|v` | Geometry |
 | `--speed 0.25…4` | Retime video and audio |
 | `--metadata KEY=VALUE` | Set a tag (repeatable) |
+
+Unknown presets or qualities, CRF values outside the encoder's range,
+malformed bitrates and unavailable audio encoders are rejected before the
+engine runs, with a hint rather than an FFmpeg error.
 | `--strip-metadata` | Remove tags and chapters |
 | `--faststart / --no-faststart` | MP4 index placement |
 | `--at TIME` | Frame time for the `thumbnail` preset |

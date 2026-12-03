@@ -143,6 +143,11 @@ def _parse_bitrate(value: str | None, fallback: float = 128.0) -> float:
     return amount * {"": 1.0, "k": 1.0, "m": 1000.0, "g": 1000_000.0}[unit]
 
 
+def _valid_bitrate(value: str) -> bool:
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([kmg]?)", str(value).strip().lower())
+    return bool(match) and float(match.group(1)) > 0
+
+
 def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
     suffix = preset.container
     if opts.output:
@@ -313,6 +318,20 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         opts = replace(opts, **normalised)
     if preset.kind == "auto":
         preset = resolve_auto(engine, input_path, opts)
+    if opts.crf is not None:
+        limit = 63 if preset.video_codec in ("libaom-av1", "libsvtav1", "libvpx-vp9") else 51
+        if not 0 <= opts.crf <= limit:
+            raise KestrelError(f"CRF must be between 0 and {limit} for this encoder",
+                              "18–28 is the useful range; lower is better and bigger")
+    if opts.audio_codec and not engine.has_encoder(opts.audio_codec):
+        raise KestrelError(f"this engine has no {opts.audio_codec} audio encoder",
+                          "run `kestrel doctor` to list available encoders")
+    if opts.audio_bitrate and not _valid_bitrate(opts.audio_bitrate):
+        raise KestrelError(f"cannot understand audio bitrate {opts.audio_bitrate!r}",
+                          "use 128k, 192k or 320k")
+    if opts.target_bitrate and not _valid_bitrate(opts.target_bitrate):
+        raise KestrelError(f"cannot understand bitrate {opts.target_bitrate!r}",
+                          "use 800k, 4M or 2.5M")
     info = summarize(engine, input_path)
     output = _output_for(input_path, preset, opts)
     suffix = output.suffix.lower()

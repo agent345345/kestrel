@@ -254,6 +254,25 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("-c:v", result.stdout)
 
 
+    def test_rejects_invalid_encode_values(self):
+        out = self.tmp / "never-invalid.mp4"
+        cases = [
+            (("--crf", "100"), "CRF must be between"),
+            (("--crf", "-1"), "CRF must be between"),
+            (("--audio-bitrate", "nope"), "audio bitrate"),
+            (("--target-bitrate", "nope"), "bitrate"),
+            (("--audio-codec", "nope"), "audio encoder"),
+        ]
+        for extra, needle in cases:
+            result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                      "--preset", "web", *extra, "--dry-run")
+            self.assertNotEqual(result.returncode, 0, extra)
+            self.assertIn(needle, result.stderr, extra)
+            self.assertNotIn("Traceback", result.stderr, extra)
+        vp9 = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / "ok.webm"),
+                               "--preset", "vp9", "--crf", "55", "--dry-run")
+        self.assertEqual(vp9.returncode, 0, vp9.stderr)
+
     def test_rejects_silly_thumbnail_and_gif_options(self):
         result = self.run_kestrel("thumb", str(self.sample), "--grid", "nope", "--force")
         self.assertNotEqual(result.returncode, 0)
