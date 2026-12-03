@@ -61,6 +61,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch --workers` is checked against 1–64 instead of silently treating `0`
+  as serial; the worker count is now honoured without an undocumented cap.
+- `watch --settle nan` reports that a finite number is required instead of
+  saying a non-negative infinity is "negative".
 - `thumb --every` with an interval too long for the clip reports "yields no
   frames" with a hint instead of an opaque engine no-output error.
 - `convert -p audio --no-audio` is now refused instead of quietly producing

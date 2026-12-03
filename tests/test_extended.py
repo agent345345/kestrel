@@ -776,6 +776,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--settle", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("watch", str(self.tmp), "--once", "--settle", "nan")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("finite", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        for workers in ("0", "65"):
+            result = self.run_kestrel("batch", str(self.sample), "-o",
+                                      str(self.tmp / f"workers-{workers}"),
+                                      "--workers", workers)
+            self.assertNotEqual(result.returncode, 0, workers)
+            self.assertIn("--workers", result.stderr, workers)
+            self.assertNotIn("Traceback", result.stderr, workers)
         result = self.run_kestrel("bench", str(self.sample), "--seconds", "0",
                                   "--presets", "web")
         self.assertNotEqual(result.returncode, 0)

@@ -224,7 +224,8 @@ the same, so edited files or changed settings are encoded again. `--force`
 overrides `--resume` and redoes every job. A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
-file independently, which is useful for per-file upload limits.
+file independently, which is useful for per-file upload limits. `-j/--workers`
+accepts 1–64 parallel encodes.
 
 Inputs from one folder keep plain basenames (`clip.mp4`). Inputs from several
 folders keep their layout relative to the common parent

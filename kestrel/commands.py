@@ -911,6 +911,9 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no media files found",
                           "pass files, a folder, or a quoted glob such as `clips/*.mov`")
+    if not 1 <= opts.workers <= 64:
+        raise KestrelError("--workers must be between 1 and 64",
+                          "use 1 to encode one at a time, or 4 for a typical machine")
     ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
     suffix = preset.container if preset.name != "auto" else ".mp4"
@@ -1008,7 +1011,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             results.append(result)
             _print_batch_line(result, palette, opts.quiet or opts.json, opts.outdir)
     else:
-        with ThreadPoolExecutor(max_workers=min(opts.workers, 8)) as pool:
+        with ThreadPoolExecutor(max_workers=opts.workers) as pool:
             futures = {pool.submit(work, input_path, output): (input_path, output) for input_path, output in jobs}
             for future in as_completed(futures):
                 result = future.result()
@@ -1077,7 +1080,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
         raise KestrelError("--interval must be greater than zero and at most 3600 seconds",
                           "use 1 or 2 seconds")
     if not math.isfinite(opts.settle) or opts.settle < 0:
-        raise KestrelError("--settle cannot be negative",
+        raise KestrelError("--settle must be a finite number of seconds",
                           "use 0 to encode immediately, or 2 for a short quiet period")
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
