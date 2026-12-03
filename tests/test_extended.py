@@ -922,6 +922,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(last.returncode, 0, last.stderr)
         self.assertIn("summary", json.loads(last.stdout))
 
+    def test_explain_keeps_kestrel_flags_out_of_the_command(self):
+        command = ("-i", "in.mov", "-c:v", "libx264", "out.mp4")
+        result = self.run_kestrel("explain", "--no-color", "--", *command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("H.264", result.stdout)
+        self.assertNotIn("--no-color", result.stdout)
+        self.assertNotIn("Passed through to the engine", result.stdout)
+        verbose = self.run_kestrel("explain", "--", *command, "--verbose")
+        self.assertEqual(verbose.returncode, 0, verbose.stderr)
+        self.assertNotIn("--verbose", verbose.stdout)
+
     def test_presets_and_completion(self):
         catalogue = self.run_kestrel("presets", "--json")
         self.assertEqual(catalogue.returncode, 0, catalogue.stderr)
@@ -2835,6 +2846,46 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                        "--target-bitrate", "1M", "--dry-run")
             self.assertEqual(ignored.returncode, 2, extension)
             self.assertIn("does not apply", ignored.stderr, extension)
+
+    def test_recipe_engine_step_appends_output_once(self):
+        from kestrel import recipe as recipe_mod
+        from kestrel.util import Palette
+        output = self.tmp / "engine-step.mp4"
+        captured = {}
+
+        def fake_atomic(engine, args, out, total_us, palette, force, mode="none"):
+            captured["args"] = list(args)
+            captured["output"] = out
+            return object()
+
+        for args in (["-i", "{input}", "-c:v", "libx264", "-an", "{output}"],
+                     ["-i", "{input}", "-c:v", "libx264", "-an"]):
+            captured.clear()
+            recipe = self.tmp / "engine-step.json"
+            recipe.write_text(json.dumps({
+                "input": str(self.sample),
+                "steps": [{"op": "engine", "args": args, "output": str(output)}],
+            }))
+            with mock.patch.object(recipe_mod.commands, "_atomic_run", fake_atomic):
+                code = recipe_mod.run_recipe(self.engine, recipe, {}, Palette(enabled=False),
+                                             quiet=True)
+            self.assertEqual(code, 0)
+            self.assertEqual(captured["output"], output)
+            self.assertEqual(captured["args"].count(str(output)), 1)
+            self.assertEqual(captured["args"][-1], str(output))
+
+    def test_recipe_engine_rejects_a_misplaced_output_placeholder(self):
+        from kestrel import recipe as recipe_mod
+        from kestrel.util import Palette
+        recipe = self.tmp / "engine-placement.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "engine", "args": ["-i", "{input}", "{output}", "-an"],
+                       "output": str(self.tmp / "placement.mp4")}],
+        }))
+        with self.assertRaises(KestrelError) as caught:
+            recipe_mod.run_recipe(self.engine, recipe, {}, Palette(enabled=False), quiet=True)
+        self.assertIn("must be the final argument", caught.exception.message)
 
     def test_recipe_steps(self):
         cut = self.tmp / "recipe-cut.mp4"

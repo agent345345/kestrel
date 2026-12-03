@@ -298,6 +298,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 raw = step.get("args")
                 if not isinstance(raw, list):
                     raise KestrelError(f"step {index}: engine steps need an `args` list")
+                if not raw:
+                    raise KestrelError(f"step {index}: engine steps need at least one argument")
                 if not output:
                     raise KestrelError(f"step {index}: engine steps need an `output`")
                 from .commands import _atomic_run
@@ -306,13 +308,26 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 duration = info.get("duration") or 0
                 expanded = [str(item).replace("{input}", str(input_path)).replace("{output}", str(output))
                             for item in raw]
-                if dry_run:
-                    if not as_json and not quiet:
-                        print(" ".join(expanded))
+                if expanded[-1] == str(output):
+                    command = expanded
+                elif str(output) in expanded:
+                    raise KestrelError(
+                        f"step {index}: `{{output}}` must be the final argument",
+                        "the atomic writer replaces the final path with its temporary file; "
+                        "omit the placeholder to have the output appended automatically")
                 else:
-                    _atomic_run(engine, [*expanded, str(output)], output, int(duration * 1e6),
+                    command = [*expanded, str(output)]
+                if dry_run:
+                    from .util import shell_join
+                    if not as_json and not quiet:
+                        print(shell_join(engine.build_command(command)))
+                    result = {"step": index, "op": op, "dry_run": True,
+                              "output": str(output),
+                              "command": engine.build_command(command)}
+                else:
+                    _atomic_run(engine, command, output, int(duration * 1e6),
                                 palette, True, "none")
-                result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
+                    result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
                 previous = output
             else:
                 raise KestrelError(f"step {index}: unknown op {op!r}",

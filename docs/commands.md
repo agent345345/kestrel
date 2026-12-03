@@ -509,7 +509,9 @@ kestrel explain -- -i in.mp4 -c:v libx264 -crf 22 -movflags +faststart out.mp4
 
 Translates an FFmpeg command into sections: input/output, codecs, quality,
 filters, muxing and flags that matter. `--json` prints a stable document for
-tools and may appear before or after the command; `--` is optional.
+tools and may appear before or after the command; `--` is optional. Kestrel's
+own `--no-color` and `--verbose` flags are also recognised on either side of
+the command instead of being shown as engine options.
 
 ## engine
 

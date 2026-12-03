@@ -767,13 +767,18 @@ def main(argv: list[str] | None = None) -> int:
         argv = ["convert", *argv]
     if argv and argv[0] == "explain":
         # `explain` takes a whole FFmpeg command, including option-like tokens.
-        # Pull --json out wherever it appears and protect the command with `--`
-        # so `kestrel explain -i in.mp4 ...` works like the documented form.
-        as_json = "--json" in argv[1:]
-        rest = [token for token in argv[1:] if token != "--json"]
+        # Pull Kestrel's own flags out wherever they appear and protect the
+        # command with `--` so `kestrel explain -i in.mp4 ...` works like the
+        # documented form.
+        rest = list(argv[1:])
+        flags = []
+        for name in ("--json", "--no-color", "--verbose"):
+            if name in rest:
+                flags.append(name)
+                rest = [token for token in rest if token != name]
         if rest and rest[0] not in ("--", "-h", "--help") and rest[0].startswith("-"):
             rest.insert(0, "--")
-        argv = ["explain"] + (["--json"] if as_json else []) + rest
+        argv = ["explain"] + flags + rest
     if argv and argv[0] == "engine":
         # Engine arguments belong to the engine, not to Kestrel's parser.
         # `kestrel engine --help` still asks Kestrel for help; everything else

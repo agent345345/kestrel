@@ -133,6 +133,11 @@ FFmpeg 7.0.2 engine.
 - `kestrel engine` passes option-like arguments without requiring `--`, while
   `engine --help` shows Kestrel's own help. The `version` command is now
   documented and listed alongside the others.
+- `explain` no longer treats Kestrel's own `--no-color` or `--verbose` flags
+  as part of the FFmpeg command when they follow the subcommand.
+- Recipe `engine` steps no longer pass the output path twice when the
+  documented `{output}` placeholder is used. A misplaced placeholder is
+  refused, and `--dry-run` shows the complete command including the output.
 - The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to
