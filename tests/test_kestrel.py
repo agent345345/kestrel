@@ -272,6 +272,23 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_studio_request_guard_blocks_cross_origin_and_rebinding(self):
+        from kestrel.studio import header_hostname, request_guard
+        self.assertEqual(header_hostname("[::1]:8765"), "::1")
+        self.assertEqual(header_hostname("localhost:8765"), "localhost")
+        self.assertIsNone(request_guard({"Host": "127.0.0.1:8765"}, True))
+        self.assertIsNone(request_guard({"Host": "localhost:8765",
+                                         "Sec-Fetch-Site": "same-origin"}, True))
+        self.assertIsNone(request_guard({"Host": "127.0.0.1:8765",
+                                         "Origin": "http://127.0.0.1:8765"}, True))
+        self.assertIsNotNone(request_guard({"Host": "evil.example:8765"}, True))
+        self.assertIsNotNone(request_guard({"Host": "127.0.0.1:8765",
+                                            "Sec-Fetch-Site": "cross-site"}, True))
+        self.assertIsNotNone(request_guard({"Host": "127.0.0.1:8765",
+                                            "Origin": "http://evil.example"}, True))
+        # A deliberate LAN bind accepts its own address.
+        self.assertIsNone(request_guard({"Host": "192.168.1.5:8765"}, False))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -56,6 +56,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio refuses cross-origin requests and DNS-rebinding Host headers, and
+  sends CSP, frame and referrer protections; the local server is no longer a
+  CSRF target for pages visited in the same browser.
 - `compare` now compares the shared window when durations differ and reports
   the shorter range, instead of returning a misleading score for mismatched
   timelines.

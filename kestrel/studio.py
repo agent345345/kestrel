@@ -31,6 +31,39 @@ from .util import Palette, human_bytes, human_duration
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_UPLOAD = 8 * 1024**3  # 8 GiB safety cap
+
+LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
+
+
+def header_hostname(value: str | None) -> str:
+    """Extract the host from a Host header, handling IPv6 brackets and ports."""
+    host = (value or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    if host.count(":") == 1:
+        return host.rsplit(":", 1)[0]
+    return host
+
+
+def request_guard(headers, loopback_only: bool) -> str | None:
+    """Refuse cross-origin writes and, on loopback binds, DNS-rebinding hosts.
+
+    A local studio has no login.  Browsers will happily let any visited page
+    POST to 127.0.0.1, so same-origin and Host checks are the lock on the door.
+    """
+    host = (headers.get("Host") or "").strip().lower()
+    if loopback_only and header_hostname(host) not in LOOPBACK_NAMES:
+        return "unexpected Host header; open Studio through the printed local URL"
+    if (headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+        return "cross-origin requests are not allowed"
+    origin = headers.get("Origin")
+    if origin:
+        parsed = urllib.parse.urlparse(origin)
+        if parsed.scheme not in ("http", "https") or parsed.netloc.lower() != host:
+            return "cross-origin requests are not allowed"
+    return None
+
+
 ALLOWED_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts",
     ".mpg", ".mpeg", ".ogv", ".3gp", ".mts", ".mxf", ".gif", ".jpg", ".jpeg", ".png",
@@ -228,10 +261,18 @@ class Handler(BaseHTTPRequestHandler):
     server_version = f"KestrelStudio/{__version__}"
     protocol_version = "HTTP/1.1"
     studio: Studio
+    loopback_only = True
 
     def log_message(self, fmt: str, *args) -> None:
         if os.environ.get("KESTREL_DEBUG"):
             super().log_message(fmt, *args)
+
+    def _guard(self) -> bool:
+        problem = request_guard(self.headers, self.loopback_only)
+        if problem:
+            self._error(problem, "open the Studio URL printed in the terminal", 403)
+            return False
+        return True
 
     # ------------------------------------------------------------- utilities
     def _send(self, status: int, body: bytes, content_type: str = "application/json",
@@ -241,6 +282,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; frame-ancestors 'none'",
+        )
         for key, value in (headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
@@ -268,6 +317,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------------- routing
     def do_GET(self) -> None:  # noqa: N802
+        if not self._guard():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
@@ -314,6 +365,8 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._guard():
+            return
         parsed = urllib.parse.urlparse(self.path)
         try:
             if parsed.path == "/api/upload":
@@ -334,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(f"server error: {exc}", status=500)
 
     def do_DELETE(self) -> None:  # noqa: N802
+        if not self._guard():
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/api/jobs/"):
             job_id = parsed.path.rsplit("/", 1)[-1]
@@ -472,7 +527,9 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
     except OSError as exc:
         raise KestrelError(f"cannot create the output folder: {exc}", "pick a writable --dir") from exc
     studio = Studio(engine, directory)
-    handler = type("BoundHandler", (Handler,), {"studio": studio})
+    loopback_only = host in ("127.0.0.1", "::1", "localhost")
+    handler = type("BoundHandler", (Handler,),
+                   {"studio": studio, "loopback_only": loopback_only})
     try:
         httpd = ThreadingHTTPServer((host, port), handler)
     except OSError as exc:

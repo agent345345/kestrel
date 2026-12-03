@@ -286,7 +286,9 @@ kestrel studio [--port 8765] [--host 127.0.0.1] [--dir DIR] [--no-open]
 ```
 
 Starts the local drag-and-drop studio. Binds to localhost by default; uploads
-and outputs stay in `--dir`. If you point `--host` at a non-loopback address,
+and outputs stay in `--dir`. The server checks Host and Origin headers so a
+web page you happen to visit cannot drive your local studio, and sends
+clickjacking/CSP headers. If you point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. Interrupted
 uploads are removed instead of being left as partial media files.
 
