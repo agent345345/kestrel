@@ -195,6 +195,8 @@ Generates a palette from the clip, then dithers with it. `--loop 0` loops
 forever; `--loop 3` plays four times (`-1`…`65535`). Lower `--colors` for
 smaller files. The output must be a `.gif`, and the input must have a video
 track (use `audio` for sound-only files). A start past the end is refused.
+Without `-o`, an existing `.gif` input produces `name-kestrel.gif` rather than
+replacing the source.
 A still image becomes a static GIF held for `--duration` seconds (default 1);
 `--start` and `--end` do not apply to stills.
 
@@ -226,7 +228,10 @@ kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16l
                         [--channels N] [--sample-rate N] [--start/--end/--duration]
 ```
 
-The output extension picks a sensible codec; overrides are explicit. With
+The output extension picks a sensible codec; overrides are explicit. Without
+`-o`, an input that already has the chosen extension (for example a `.m4a`
+source and a `.m4a` output) produces `song-kestrel.m4a` instead of replacing
+the source. With
 `--normalize`, loudness is brought to the target LUFS, true peak is held at
 -1.5 dBTP and the sample rate defaults to 48 kHz. A bare `--target-lufs -14`
 also turns normalisation on. Unknown output extensions and codecs that cannot

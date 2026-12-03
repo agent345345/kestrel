@@ -64,7 +64,11 @@ def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str) -
         if out.is_dir() or str(output).endswith(os.sep):
             return out / f"{input_path.stem}{tag}{suffix}"
         return out
-    return input_path.with_name(f"{input_path.stem}{tag}{suffix}")
+    if tag:
+        return input_path.with_name(f"{input_path.stem}{tag}{suffix}")
+    # Never choose the input itself as the default.  This matters for
+    # `kestrel gif anim.gif` and `kestrel audio song.m4a`.
+    return default_output(input_path, suffix)
 
 
 def _validate_multi_output(inputs: list[Path], output: Path | None) -> None:

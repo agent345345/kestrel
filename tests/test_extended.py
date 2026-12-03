@@ -1412,6 +1412,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("input and output are the same file", result.stderr)
 
+    def test_default_audio_and_gif_outputs_do_not_replace_inputs(self):
+        sound = self.tmp / "song.m4a"
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                          "--duration", "0.3", "--force").returncode, 0)
+        before = sound.read_bytes()
+        result = self.run_kestrel("audio", str(sound), "--duration", "0.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.tmp / "song-kestrel.m4a").exists())
+        self.assertEqual(sound.read_bytes(), before)
+
+        animation = self.tmp / "loop.gif"
+        self.assertEqual(self.run_kestrel("gif", str(self.sample), "-o", str(animation),
+                                          "--duration", "0.2", "--force").returncode, 0)
+        before = animation.read_bytes()
+        result = self.run_kestrel("gif", str(animation), "--duration", "0.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.tmp / "loop-kestrel.gif").exists())
+        self.assertEqual(animation.read_bytes(), before)
+
     def test_thumb_and_gif_need_a_video_track(self):
         sound = self.tmp / "sound.m4a"
         result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),

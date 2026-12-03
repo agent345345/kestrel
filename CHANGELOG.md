@@ -82,6 +82,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `audio song.m4a` and `gif animation.gif` no longer choose the input itself
+  as the default output; they write `song-kestrel.m4a` or
+  `animation-kestrel.gif`, matching `convert`.
 - A broken config file now produces one warning per run instead of the same
   warning twice while parsing defaults and then showing the values.
 - `batch` now refuses an output folder that is also a source folder even when
