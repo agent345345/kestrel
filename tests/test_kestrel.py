@@ -400,6 +400,19 @@ class StudioTests(unittest.TestCase):
         self.assertEqual((preset, quality), ("web", "balanced"))
         self.assertFalse(options["no_audio"])
 
+    def test_studio_content_length_validation(self):
+        from kestrel import studio
+        from kestrel.engine import KestrelError
+        handler = object.__new__(studio.Handler)
+        for raw in ("abc", "-1", "1e3", " "):
+            handler.headers = {"Content-Length": raw}
+            with self.assertRaises(KestrelError, msg=raw):
+                handler._content_length()
+        handler.headers = {"Content-Length": "123"}
+        self.assertEqual(handler._content_length(), 123)
+        handler.headers = {}
+        self.assertEqual(handler._content_length(), 0)
+
     def test_studio_port_zero_announces_the_bound_port(self):
         directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-port-"))
         env = dict(os.environ)

@@ -368,8 +368,22 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, message: str, hint: str = "", status: int = 400) -> None:
         self._json({"error": message, "hint": hint}, status)
 
+    def _content_length(self) -> int:
+        raw = self.headers.get("Content-Length")
+        if raw in (None, ""):
+            return 0
+        try:
+            length = int(raw)
+        except (TypeError, ValueError):
+            raise KestrelError("invalid Content-Length header",
+                              "send the number of bytes in the request body") from None
+        if length < 0:
+            raise KestrelError("invalid Content-Length header",
+                              "Content-Length cannot be negative")
+        return length
+
     def _body(self) -> bytes:
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._content_length()
         if length > MAX_UPLOAD:
             raise KestrelError("upload is too large", "8 GiB is the per-file limit")
         return self.rfile.read(length) if length else b""
@@ -416,9 +430,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(job.public())
                 else:
                     self._error("no such job", status=404)
-            elif path.endswith("/thumb"):
+            elif re.fullmatch(r"/api/jobs/[0-9a-f]+/thumb", path):
                 self._serve_thumb(path)
-            elif path.endswith("/media"):
+            elif re.fullmatch(r"/api/jobs/[0-9a-f]+/media", path):
                 self._serve_media(path)
             elif path == "/api/browse":
                 self._serve_browse(query)
@@ -558,7 +572,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _upload(self) -> None:
         filename = self.headers.get("X-Filename") or "upload"
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._content_length()
         if length <= 0:
             raise KestrelError("empty upload")
         if length > MAX_UPLOAD:
