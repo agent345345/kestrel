@@ -82,6 +82,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Audio-only output now validates `--target-bitrate` against the 8k–1536k
+  audio range instead of passing values such as `4M` to a lossy encoder that
+  silently clamps them.
 - `trim` now refuses still images with a pointer to `convert`/`thumb` instead
   of reporting that a PNG video cannot be copied into a PNG file.
 - `concat` now explains mixed stream layouts ("some inputs have video and

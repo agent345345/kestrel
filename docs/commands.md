@@ -230,9 +230,10 @@ The output extension picks a sensible codec; overrides are explicit. With
 also turns normalisation on. Unknown output extensions and codecs that cannot
 be stored in the chosen container (for example FLAC in an MP3) are refused up
 front, as are channel counts outside 1–8 and sample rates outside
-8000–192000 Hz. Explicit bitrates must stay within 8k–1536k and are refused
-on lossless FLAC, ALAC or PCM output; lossless codecs never inherit a lossy
-default bitrate. `.m4a` accepts AAC or ALAC. Several inputs need an existing output folder
+8000–192000 Hz. Explicit bitrates, including `--target-bitrate`, must stay
+within 8k–1536k and are refused on lossless FLAC, ALAC or PCM output; lossless
+codecs never inherit a lossy default bitrate. `.m4a` accepts AAC or ALAC.
+Several inputs need an existing output folder
 with `-o`; outputs that would share a name are disambiguated with the source
 extension.
 

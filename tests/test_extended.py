@@ -1061,6 +1061,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("lossless and has no bitrate target", lossy.stderr)
             self.assertNotIn("Traceback", lossy.stderr)
 
+    def test_audio_target_bitrate_stays_in_audio_range(self):
+        sound = self.tmp / "audio-target.m4a"
+        made = self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                "--duration", "0.3", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        for rate in ("4M", "2000k"):
+            result = self.run_kestrel("convert", str(sound), "-o",
+                                      str(self.tmp / f"audio-target-{rate}.mp3"),
+                                      "-p", "audio", "--target-bitrate", rate,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, rate)
+            self.assertIn("audio target bitrate", result.stderr, rate)
+            self.assertIn("8k and 1536k", result.stderr, rate)
+            self.assertNotIn("Traceback", result.stderr, rate)
+        good = self.run_kestrel("convert", str(sound), "-o",
+                                str(self.tmp / "audio-target-good.mp3"),
+                                "-p", "audio", "--target-bitrate", "128k",
+                                "--dry-run")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertIn("-b:a 128k", good.stdout)
+
     def test_audio_bitrate_ranges_are_validated(self):
         for bitrate in ("1", "999G"):
             result = self.run_kestrel("audio", str(self.sample), "-o",

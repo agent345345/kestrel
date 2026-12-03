@@ -535,6 +535,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 raise KestrelError(
                     "--target-bitrate and --audio-bitrate both set the audio bitrate",
                     "keep one, or drop --audio-bitrate")
+            if not 8 <= _parse_bitrate(opts.target_bitrate) <= 1536:
+                raise KestrelError(
+                    f"audio target bitrate {opts.target_bitrate} is outside the usable range",
+                    "choose between 8k and 1536k, such as 128k or 320k")
             bitrate = opts.target_bitrate
         if opts.target_size and opts.audio_bitrate:
             raise KestrelError(
