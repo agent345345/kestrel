@@ -367,6 +367,9 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         raise KestrelError("--two-pass needs a bitrate or size target",
                           "add --target-bitrate 4M or --target-size 25M, or drop --two-pass")
     info = summarize(engine, input_path)
+    if opts.at and preset.kind != "thumbnail":
+        raise KestrelError("--at only applies to the thumbnail preset",
+                          "use --preset thumbnail to grab a frame, or --start to trim video")
     if opts.burn_subtitles and not opts.subtitle_file and not info.get("subtitles"):
         raise KestrelError(f"{input_path.name} has no subtitle stream",
                           "pass --subtitle-file FILE to burn an external subtitle")
@@ -392,6 +395,15 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
 
     # ------------------------------------------------------------- audio only
     if preset.kind == "audio":
+        if opts.no_audio:
+            raise KestrelError("--no-audio cannot be combined with an audio preset",
+                              "use `kestrel audio` to extract sound, or choose a video preset")
+        if opts.fps is not None:
+            raise KestrelError("--fps does not apply to audio output",
+                              "choose a video preset to change the frame rate")
+        if opts.resolution:
+            raise KestrelError("--resolution does not apply to audio output",
+                              "choose a video preset to resize the picture")
         if not audio:
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)

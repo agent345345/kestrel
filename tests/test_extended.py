@@ -252,6 +252,21 @@ class PlanTests(unittest.TestCase):
         self.assertIn("-qscale:v", command)
         self.assertNotIn("-crf", command)
 
+    def test_contradictory_preset_options_are_refused(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.engine import KestrelError
+        cases = [
+            ("audio", {"no_audio": True}, "never.m4a"),
+            ("audio", {"fps": 24}, "never.m4a"),
+            ("audio", {"resolution": "720p"}, "never.m4a"),
+            ("web", {"at": "0.5"}, "never.mp4"),
+        ]
+        for preset, kwargs, name in cases:
+            opts = ConvertOptions(inputs=[self.sample], output=self.tmp / name,
+                                  preset=preset, **kwargs)
+            with self.assertRaises(KestrelError, msg=(preset, kwargs)):
+                build_plan(self.engine, self.sample, presets.get(preset), opts)
+
     def test_invalid_speed_and_resolution_are_rejected(self):
         from kestrel.convert import ConvertOptions, _resolution_override, build_plan
         from kestrel.engine import KestrelError
