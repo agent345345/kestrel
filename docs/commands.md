@@ -28,6 +28,7 @@ No command will replace one of its own input files with an output, even when
 - [completion](#completion)
 - [explain](#explain)
 - [engine](#engine)
+- [version](#version)
 
 ## Global behaviour
 
@@ -434,8 +435,10 @@ kestrel doctor [--json]
 
 Reports the engine and probe paths and versions, branding status, encoder and
 filter availability, hardware encoder detection, and anything optional that is
-missing. This is the first command to run when something looks wrong. It exits
-`1` when the engine reports no version or no encoders.
+missing. Both binaries must report a version for the installation to count as
+usable. This is the first command to run when something looks wrong. It exits
+`1` when the engine reports no version or no encoders, or the probe reports no
+version.
 
 ## presets
 
@@ -512,7 +515,24 @@ tools and may appear before or after the command; `--` is optional.
 
 ```sh
 kestrel engine -- -hide_banner -encoders
+kestrel engine -hide_banner -encoders
 ```
 
-Runs the bundled engine directly, passing every argument through. This is the
-escape hatch for codec features the front-end does not model yet.
+Runs the bundled engine directly, passing every argument through. The `--`
+separator is optional, but keep it when an argument would otherwise be read as
+Kestrel's own help request (`-h`/`--help`). This is the escape hatch for codec
+features the front-end does not model yet. `kestrel engine --help` describes
+this command; `kestrel engine -- --help` shows the engine's own help.
+
+## version
+
+```sh
+kestrel version [--json]
+```
+
+Prints the product name, version, tagline, and — when an engine can be found —
+its banner and path. `--json` emits `name`, `version`, `tagline` and an
+`engine` object with `version`, `path`, `branded` and `usable`. The engine
+object is `null` when no engine is installed. An unusable engine is reported
+honestly (`usable: false`) with a pointer to `kestrel doctor`; this command
+still exits `0` so scripts can inspect the document.

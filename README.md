@@ -350,6 +350,7 @@ Environment variables still win for one-off runs. `KESTREL_ENGINE`,
 | `completion` | bash / zsh / fish completion |
 | `explain` | Translate an FFmpeg command into English |
 | `engine` | Run the bundled engine directly |
+| `version` | Show Kestrel and engine version details |
 
 Full reference: [docs/commands.md](docs/commands.md) and `man kestrel`.
 

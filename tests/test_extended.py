@@ -708,6 +708,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         info = json.loads(doctor.stdout)
         self.assertTrue(info["encoders"]["h264"])
         self.assertTrue(info["filters"]["scale"])
+        self.assertTrue(info["probe_usable"], info["probe_version"])
 
     def test_version_reports_an_unusable_engine(self):
         fake = self.tmp / "unusable-engine"
@@ -722,6 +723,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
         text = self.run_kestrel("version", env={"KESTREL_ENGINE": str(fake)})
         self.assertEqual(text.returncode, 0, text.stderr)
         self.assertIn("unusable", text.stdout)
+        self.assertNotIn("Traceback", text.stderr)
+
+    def test_doctor_rejects_an_unusable_probe(self):
+        fake = self.tmp / "unusable-probe"
+        fake.write_text("#!/bin/sh\necho 'not a probe'\nexit 1\n")
+        fake.chmod(0o755)
+        result = self.run_kestrel("doctor", "--json", env={"KESTREL_PROBE": str(fake)})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual(info["probe_version"], "unknown probe")
+        self.assertFalse(info["probe_usable"])
+        self.assertFalse(info["usable"])
+        self.assertTrue(info["encoders"]["h264"])
+        text = self.run_kestrel("doctor", env={"KESTREL_PROBE": str(fake)})
+        self.assertEqual(text.returncode, 1, text.stderr)
+        self.assertIn("probe did not report a version", text.stdout)
         self.assertNotIn("Traceback", text.stderr)
 
     def test_probe_expands_globs(self):
@@ -1752,6 +1769,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("engine", "--", "-version")
         self.assertEqual(result.returncode, 0)
         self.assertIn("Kestrel Media Engine", result.stdout)
+
+    def test_engine_passthrough_needs_no_separator(self):
+        result = self.run_kestrel("engine", "-version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Kestrel Media Engine", result.stdout)
+        help_result = self.run_kestrel("engine", "--help")
+        self.assertEqual(help_result.returncode, 0)
+        self.assertIn("usage: kestrel engine", help_result.stdout)
+        self.assertIn("passing every argument through", help_result.stdout)
 
     def test_commands_refuse_to_overwrite_inputs(self):
         folder = self.tmp / "guard-in"

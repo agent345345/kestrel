@@ -170,6 +170,7 @@ class Engine:
         self.probe_path = self._find_probe(probe)
         self.verbose = verbose
         self._version: str | None = None
+        self._probe_version: str | None = None
         self._encoders: set[str] | None = None
         self._filters: set[str] | None = None
         self._formats: set[str] | None = None
@@ -249,6 +250,28 @@ class Engine:
             except (OSError, subprocess.SubprocessError):
                 self._version = "unknown engine"
         return self._version
+
+    def probe_version(self) -> str:
+        """Report the probe's banner, or mark it unusable.
+
+        Some commands can work with only an engine, but the toolkit as a whole
+        depends on the probe to inspect media before planning work.  A probe
+        that cannot even print a version would fail every input it is given.
+        """
+        if self._probe_version is None:
+            try:
+                proc = subprocess.run([str(self.probe_path), "-version"],
+                                      capture_output=True, text=True, timeout=20)
+                first = ((proc.stdout or proc.stderr).splitlines()
+                         if proc.returncode == 0 else [])
+                self._probe_version = (first[0].strip()
+                                       if first and first[0].strip() else "unknown probe")
+            except (OSError, subprocess.SubprocessError):
+                self._probe_version = "unknown probe"
+        return self._probe_version
+
+    def probe_usable(self) -> bool:
+        return self.probe_version() != "unknown probe"
 
     def is_branded(self) -> bool:
         return "kestrel" in self.version().lower()
@@ -447,11 +470,15 @@ class Engine:
         encoders = self.encoder_names()
         filters = self.filter_names()
         version = self.version()
+        probe_version = self.probe_version()
+        probe_usable = probe_version != "unknown probe"
         return {
             "engine": str(self.path),
             "probe": str(self.probe_path),
             "version": version,
-            "usable": bool(encoders) and version != "unknown engine",
+            "probe_version": probe_version,
+            "probe_usable": probe_usable,
+            "usable": bool(encoders) and version != "unknown engine" and probe_usable,
             "branded": self.is_branded(),
             "python": platform.python_version(),
             "platform": platform.platform(),
@@ -469,6 +496,11 @@ class Engine:
         lines.append(f"{p.amber('engine')}   {info['engine']}")
         lines.append(f"{p.amber('probe')}    {info['probe']}")
         lines.append(f"{p.amber('version')}  {info['version']}")
+        if "probe_version" in info:
+            if info.get("probe_usable"):
+                lines.append(f"  {p.green('✓')} {info['probe_version']}")
+            else:
+                lines.append(f"  {p.yellow('·')} probe did not report a version")
         if info.get("branded"):
             lines.append(f"  {p.green('✓')} Kestrel branding active")
         else:

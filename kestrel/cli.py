@@ -380,7 +380,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_completion)
 
     # ------------------------------------------------------------------- engine
-    p = add("engine", help="run the media engine directly", add_help=False)
+    p = add("engine", help="run the media engine directly",
+            description="Run the bundled media engine directly, passing every argument through.",
+            epilog="Example: kestrel engine -hide_banner -encoders. Use `--` before "
+                   "arguments that should reach the engine instead of Kestrel.")
     p.add_argument("args", nargs=argparse.REMAINDER)
     p.set_defaults(func=cmd_engine)
 
@@ -548,8 +551,16 @@ def cmd_doctor(args) -> int:
     missing = [name for group in ("encoders", "filters") for name, ok in info[group].items() if not ok]
     print()
     if not info.get("usable", True):
-        print(_palette(args).red("  ✗ this engine is not usable: it reported no version or no encoders."))
-        print(_palette(args).dim("    reinstall Kestrel, or point KESTREL_ENGINE at a working binary."))
+        reasons = []
+        if info.get("version") == "unknown engine":
+            reasons.append("the engine did not report a version")
+        if not any(info["encoders"].values()):
+            reasons.append("the engine reported no supported encoders")
+        if not info.get("probe_usable", True):
+            reasons.append("the probe did not report a version")
+        detail = "; ".join(reasons) or "a required component is missing"
+        print(_palette(args).red(f"  ✗ this installation is not usable: {detail}."))
+        print(_palette(args).dim("    reinstall Kestrel, or point KESTREL_ENGINE and KESTREL_PROBE at working binaries."))
         return 1
     if missing:
         print(_palette(args).amber(f"  {len(missing)} optional feature(s) missing; presets that need them fail cleanly."))
@@ -763,6 +774,13 @@ def main(argv: list[str] | None = None) -> int:
         if rest and rest[0] not in ("--", "-h", "--help") and rest[0].startswith("-"):
             rest.insert(0, "--")
         argv = ["explain"] + (["--json"] if as_json else []) + rest
+    if argv and argv[0] == "engine":
+        # Engine arguments belong to the engine, not to Kestrel's parser.
+        # `kestrel engine --help` still asks Kestrel for help; everything else
+        # (including a leading -version) is passed straight through.
+        rest = argv[1:]
+        if rest and rest[0] not in ("--", "-h", "--help"):
+            argv = ["engine", "--", *rest]
     parser = build_parser()
     args = parser.parse_args(argv)
     palette = _palette(args)

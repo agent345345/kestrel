@@ -127,6 +127,12 @@ FFmpeg 7.0.2 engine.
   printing its stray output as a version; `--json` includes the `usable` flag.
 - Config changes are written to a temporary file and atomically renamed, so a
   failed or interrupted `config set` leaves the previous file intact.
+- `doctor` treats a probe that cannot report a version as an unusable
+  installation instead of reporting an all-clear and letting every later
+  probe command fail.
+- `kestrel engine` passes option-like arguments without requiring `--`, while
+  `engine --help` shows Kestrel's own help. The `version` command is now
+  documented and listed alongside the others.
 - The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to
