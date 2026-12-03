@@ -14,6 +14,16 @@ from .engine import Engine, KestrelError
 from .util import Palette, human_bytes
 
 
+VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def validate_variable_name(name: str, where: str = "variable") -> None:
+    if not VARIABLE_NAME.fullmatch(name):
+        raise KestrelError(
+            f"{where} {name!r} is not a valid variable name",
+            "start with a letter or underscore and use only letters, digits and underscores")
+
+
 def _expand(value, variables: dict[str, str]):
     if isinstance(value, str):
         def replace(match):
@@ -93,6 +103,8 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     if not isinstance(raw_vars, dict):
         raise KestrelError("recipe vars must be an object",
                           'use {"name": "value"} pairs')
+    for key in raw_vars:
+        validate_variable_name(str(key), "recipe variable")
     variables = {str(key): str(value) for key, value in raw_vars.items()}
     variables.update(cli_vars)
     work = Path(tempfile.mkdtemp(prefix="kestrel-recipe-"))

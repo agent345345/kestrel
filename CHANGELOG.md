@@ -82,6 +82,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Recipe variable names are validated in the recipe and on `--var`, so a typo
+  such as `--var bad-name=x` is refused instead of silently unused.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to
   clear a tag.

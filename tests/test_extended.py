@@ -2438,6 +2438,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(cut.exists())
         self.assertTrue(jpg.exists())
 
+    def test_recipe_variables_override_and_validate_names(self):
+        recipe = self.tmp / "recipe-vars.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "vars": {"slug": "default"},
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": "$work/$slug.mp4"}],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--var", "slug=ep07",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ep07.mp4", result.stdout)
+        self.assertNotIn("default.mp4", result.stdout)
+
+        result = self.run_kestrel("recipe", str(recipe), "--var", "bad-name=x",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not a valid variable name", result.stderr)
+        self.assertIn("--var name", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+        bad = self.tmp / "recipe-bad-var.json"
+        bad.write_text(json.dumps({
+            "input": str(self.sample),
+            "vars": {"not-a-name": "x"},
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": "$work/out.mp4"}],
+        }))
+        result = self.run_kestrel("recipe", str(bad), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("recipe variable 'not-a-name'", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_recipe_handles_bom_and_rejects_non_utf8(self):
         bad = self.tmp / "recipe-binary.json"
         bad.write_bytes(b"\xff\xfe\x00\x00")

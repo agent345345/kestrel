@@ -39,7 +39,7 @@ from .engine import Engine, KestrelError
 from .explain import run as run_explain
 from .probe import probe_paths
 from .progress import MODES
-from .recipe import run_recipe
+from .recipe import run_recipe, validate_variable_name
 from .util import Palette, human_bytes, json_print
 
 
@@ -505,6 +505,7 @@ def cmd_recipe(args) -> int:
         if "=" not in item:
             raise KestrelError(f"--var expects KEY=VALUE, got {item!r}")
         key, _, value = item.partition("=")
+        validate_variable_name(key, "--var name")
         variables[key] = value
     return run_recipe(_engine(args), Path(args.recipe).expanduser(), variables, _palette(args),
                       dry_run=args.dry_run, keep_work=args.keep_work, quiet=args.quiet,
