@@ -146,14 +146,15 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 ```
 
 Stream copy by default: fast and lossless, but cuts seek to the nearest
-keyframe. `--reencode` gives frame-accurate cuts and applies a preset. Stream
-copy also checks the target container and refuses impossible combinations (for
-example H.264 into WebM, or AAC into MP3) with a hint to re-encode or use
-`gif`/`audio`/`thumb`. With several inputs, `-o` must be an existing folder;
-duplicate names are disambiguated with the source extension instead of
-overwriting. An explicit output filename needs a media extension such as
-`.mp4`, `.mkv` or `.webm`. A `--start` at or past the end of the clip is
-refused rather than producing an empty cut.
+keyframe. `--reencode` gives frame-accurate cuts and applies a preset. Passing
+a non-default `--preset` or `--quality` without `--reencode` is refused instead
+of being ignored. Stream copy also checks the target container and refuses
+impossible combinations (for example H.264 into WebM, or AAC into MP3) with a
+hint to re-encode or use `gif`/`audio`/`thumb`. With several inputs, `-o` must
+be an existing folder; duplicate names are disambiguated with the source
+extension instead of overwriting. An explicit output filename needs a media
+extension such as `.mp4`, `.mkv` or `.webm`. A `--start` at or past the end of
+the clip is refused rather than producing an empty cut.
 
 ## gif
 
@@ -214,8 +215,9 @@ kestrel concat list.txt -o joined.mp4
 
 Stream copy requires matching codecs, resolutions and frame rates and is
 refused otherwise; mismatched frame rates would distort timing, so use
-`--reencode` to normalise them. It also requires every input to agree on audio
-presence, codec, sample rate and
+`--reencode` to normalise them. Passing a non-default `--preset` or `--quality`
+without `--reencode` is refused instead of being ignored. It also requires
+every input to agree on audio presence, codec, sample rate and
 channel count; mixing AAC with MP3 (or a silent clip with an audible one) is
 refused rather than producing a corrupt file. `--reencode` joins mismatched
 inputs through a concat filter: every clip is

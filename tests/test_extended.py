@@ -754,6 +754,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         duration = self.probe(out)["duration"]
         self.assertAlmostEqual(duration, 0.4, delta=0.25)
 
+    def test_trim_and_concat_refuse_presets_without_reencode(self):
+        for args, needle in (
+            (("trim", str(self.sample), "-o", str(self.tmp / "preset-cut.mp4"),
+              "--duration", "0.2", "-p", "web"), "--preset and --quality only apply"),
+            (("trim", str(self.sample), "-o", str(self.tmp / "quality-cut.mp4"),
+              "--duration", "0.2", "-q", "high"), "--preset and --quality only apply"),
+            (("concat", str(self.sample), str(self.sample),
+              "-o", str(self.tmp / "preset-join.mp4"), "-p", "archive"),
+             "--preset and --quality only apply"),
+            (("concat", str(self.sample), str(self.sample),
+              "-o", str(self.tmp / "quality-join.mp4"), "-q", "small"),
+             "--preset and --quality only apply"),
+        ):
+            result = self.run_kestrel(*args, "--force")
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn(needle, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_gif_and_contact_sheet(self):
         gif = self.tmp / "anim.gif"
         sheet = self.tmp / "sheet.jpg"

@@ -205,6 +205,11 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
 
 
 def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
+    if opts.copy and (opts.preset not in (None, "auto")
+                      or opts.quality not in (None, "balanced")):
+        raise KestrelError("--preset and --quality only apply with --reencode",
+                          "add --reencode to transcode, or drop the preset "
+                          "for a stream copy")
     _validate_multi_output(opts.inputs, opts.output)
     results = []
     used_outputs: set[str] = set()
@@ -683,6 +688,11 @@ def _read_concat_list(path: Path) -> list[Path]:
 
 
 def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
+    if not opts.reencode and (opts.preset not in (None, "web")
+                              or opts.quality not in (None, "balanced")):
+        raise KestrelError("--preset and --quality only apply with --reencode",
+                          "add --reencode to transcode, or drop the preset "
+                          "for a stream copy")
     if len(opts.inputs) == 1 and opts.inputs[0].suffix.lower() in (".txt", ".list", ".concat"):
         inputs = _read_concat_list(opts.inputs[0])
     else:

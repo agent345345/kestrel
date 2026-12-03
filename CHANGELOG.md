@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `trim` and `concat` refuse a non-default `--preset` or `--quality` when
+  stream-copying (no `--reencode`), instead of silently ignoring the request
+  and producing an untranscoded file.
 - `thumb` refuses conflicting frame-picking options instead of silently
   ignoring one: `--at` cannot be combined with `--grid`, `--every` or
   `--smart`, and `--smart` cannot be combined with `--grid` or `--every`.
