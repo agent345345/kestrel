@@ -73,6 +73,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Shell completions now cover every CLI option in bash, zsh and fish. The zsh
+  script previously offered no options at all, and all three scripts missed
+  flags such as `--rotate`, `--speed`, `--two-pass`, `--workers` and the
+  boolean `--no-faststart`. Preset, quality and config-key candidates come
+  from the live tables, so they cannot drift from the CLI.
 - The `gif` preset now applies `--rotate`, `--flip`, `--tonemap`, `--speed`
   and subtitle burning before palette generation instead of silently dropping
   them.

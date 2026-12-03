@@ -1,20 +1,59 @@
 #compdef kestrel
 # zsh completion for kestrel
 _kestrel() {
-  local -a commands presets
-  commands=(convert compress probe trim gif thumb audio concat batch watch recipe compare bench explain doctor presets config studio completion version)
-  presets=(auto web web-4k social square mobile preview archive archive-h264 av1 vp9 cinema hdr audio podcast gif thumbnail)
+  local -a commands options presets qualities actions keys shells
+  commands=(convert compress probe trim gif thumb audio concat batch watch recipe compare bench explain doctor presets config studio completion engine version)
+  options=(--at --audio-bitrate --audio-codec --bitrate --burn-subtitles --channels --codec --colors --crf --dir --dry-run --duration --end --engine --every --explain --faststart --no-faststart --flip --fps --force --grid --host --hw --interval --json --keep-work --log --loop --loudnorm --loudnorm-target --metadata --metric --no-audio --no-color --no-open --normalize --once --outdir --output --port --preset --presets --probe --progress --quality --quiet --recursive --reencode --resolution --resume --rotate --sample-rate --seconds --settle --smart --speed --start --strip-metadata --subtitle-file --summary --target-bitrate --target-lufs --target-size --tonemap --two-pass --var --verbose --version --width --workers)
+  presets=(archive archive-h264 audio auto av1 cinema gif hdr mobile podcast preview social square thumbnail vp9 web web-4k)
+  qualities=(high balanced small)
+  actions=(show path init get set)
+  keys=(host keep_metadata output output_dir overwrite port preset progress quality studio_dir studio_host studio_port theme workers)
+  shells=(bash zsh fish)
   if (( CURRENT == 2 )); then
     _describe 'command' commands
     return
   fi
   case $words[2] in
-    convert|compress|trim|gif|thumb|audio|batch|watch|recipe|compare|bench)
-      if [[ $words[CURRENT-1] == --preset ]]; then
-        _describe 'preset' presets
+    completion)
+      if [[ $words[CURRENT] == -* ]]; then
+        compadd -- $options
       else
-        _files
+        compadd -- $shells
       fi
+      ;;
+    presets)
+      if [[ $words[CURRENT] == -* ]]; then
+        compadd -- $options
+      else
+        _describe 'preset' presets
+      fi
+      ;;
+    config)
+      if [[ $words[CURRENT] == -* ]]; then
+        compadd -- $options
+      elif (( CURRENT == 3 )); then
+        _describe 'action' actions
+      elif [[ $words[3] == get || $words[3] == set ]] && (( CURRENT == 4 )); then
+        _describe 'key' keys
+      fi
+      ;;
+    doctor|version|studio)
+      [[ $words[CURRENT] == -* ]] && compadd -- $options
+      ;;
+    *)
+      case $words[CURRENT-1] in
+        --preset|-p) _describe 'preset' presets ;;
+        --quality|-q) _describe 'quality' qualities ;;
+        --dir|--outdir) _files -/ ;;
+        --output|-o|--engine|--probe|--subtitle-file|--log) _files ;;
+        *)
+          if [[ $words[CURRENT] == -* ]]; then
+            compadd -- $options
+          else
+            _files
+          fi
+          ;;
+      esac
       ;;
   esac
 }

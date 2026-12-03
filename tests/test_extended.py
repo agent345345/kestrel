@@ -353,6 +353,62 @@ class CompletionTests(unittest.TestCase):
             self.assertIn("recipe", text)
             self.assertIn("studio", text)
 
+    def test_every_cli_option_is_completed(self):
+        import argparse
+        from kestrel.cli import build_parser
+
+        parser = build_parser()
+        found: set[str] = set()
+
+        def walk(current):
+            for action in current._actions:
+                for option in action.option_strings:
+                    if option.startswith("--") and option != "--help":
+                        found.add(option)
+                if isinstance(action, argparse._SubParsersAction):
+                    for child in action.choices.values():
+                        walk(child)
+
+        walk(parser)
+        self.assertEqual(found - set(completion.OPTIONS), set(),
+                         "CLI options missing from completion")
+        self.assertEqual(set(completion.OPTIONS) - found, set(),
+                         "completion offers options the CLI does not accept")
+        for shell in ("bash", "zsh", "fish"):
+            text = completion.get(shell)
+            for option in found:
+                needle = f"-l {option[2:]}" if shell == "fish" else option
+                self.assertIn(needle, text, f"{shell} completion lacks {option}")
+
+    def test_completion_honours_the_live_preset_catalogue(self):
+        self.assertEqual(completion.PRESETS, presets.names())
+        for shell in ("bash", "zsh", "fish"):
+            text = completion.get(shell)
+            for preset in presets.names():
+                self.assertIn(preset, text, f"{shell} completion lacks {preset}")
+
+    def test_generated_scripts_parse(self):
+        for shell in ("bash", "zsh", "fish"):
+            if shutil.which(shell) is None:
+                continue
+            handle = tempfile.NamedTemporaryFile("w", suffix=f".{shell}", delete=False)
+            try:
+                handle.write(completion.get(shell))
+                handle.close()
+                result = subprocess.run([shell, "-n", handle.name],
+                                        capture_output=True, text=True)
+            finally:
+                os.unlink(handle.name)
+            self.assertEqual(result.returncode, 0,
+                             f"{shell}: {result.stderr}")
+
+    def test_checked_in_completions_match_the_generator(self):
+        for shell, name in (("bash", "kestrel.bash"), ("zsh", "_kestrel"),
+                            ("fish", "kestrel.fish")):
+            path = ROOT / "completions" / name
+            self.assertEqual(path.read_text(), completion.get(shell),
+                             f"{name} is stale; run `make completions`")
+
     def test_unknown_shell(self):
         with self.assertRaises(KeyError):
             completion.get("powershell")

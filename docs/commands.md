@@ -387,6 +387,11 @@ kestrel completion zsh  > ~/.zfunc/_kestrel
 kestrel completion fish > ~/.config/fish/completions/kestrel.fish
 ```
 
+The scripts are generated from the same command, option, preset and config
+tables the CLI uses, so every flag is offered in all three shells. `--preset`
+and `--quality` complete their allowed values, `config get`/`config set`
+complete setting names, and `watch` completes folders.
+
 ## explain
 
 ```sh
