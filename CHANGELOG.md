@@ -123,6 +123,8 @@ FFmpeg 7.0.2 engine.
   silently encoding at the balanced default.
 - `thumb` now accepts the same `--progress` modes as the other media
   commands, so a long contact sheet can report progress.
+- `version` reports an engine that exits unsuccessfully as unusable instead of
+  printing its stray output as a version; `--json` includes the `usable` flag.
 - The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to

@@ -243,8 +243,9 @@ class Engine:
         if self._version is None:
             try:
                 proc = subprocess.run([str(self.path), "-version"], capture_output=True, text=True, timeout=20)
-                first = (proc.stdout or proc.stderr).splitlines()
-                self._version = first[0] if first else "unknown engine"
+                first = ((proc.stdout or proc.stderr).splitlines()
+                         if proc.returncode == 0 else [])
+                self._version = first[0].strip() if first and first[0].strip() else "unknown engine"
             except (OSError, subprocess.SubprocessError):
                 self._version = "unknown engine"
         return self._version

@@ -681,8 +681,10 @@ def cmd_version(args) -> int:
     palette = _palette(args)
     try:
         engine = _engine(args)
-        engine_info = {"version": engine.version(), "path": str(engine.path),
-                       "branded": engine.is_branded()}
+        version = engine.version()
+        engine_info = {"version": version, "path": str(engine.path),
+                       "branded": engine.is_branded(),
+                       "usable": version != "unknown engine"}
     except KestrelError:
         engine_info = None
     if args.json:
@@ -695,6 +697,9 @@ def cmd_version(args) -> int:
         print()
         print(f"engine  {engine_info['version']}")
         print(f"path    {engine_info['path']}")
+        if not engine_info["usable"]:
+            print(palette.yellow("status  unusable (the engine did not report a version)"))
+            print(palette.dim("        run `kestrel doctor` for details"))
     else:
         print()
         print(palette.yellow("engine  not found — set KESTREL_ENGINE or install the bundled build"))

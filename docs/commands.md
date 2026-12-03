@@ -235,6 +235,8 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
   video track; sound-only files belong to `audio`. A still-image input is
   resized directly; `--at` and the contact-sheet options (`--grid`, `--every`,
   `--smart`) are refused because the image has only one frame.
+- `--progress auto|bar|plain|json|none` also works here, which is useful for
+  a large contact sheet; a single frame is too short to show a bar.
 
 ## audio
 

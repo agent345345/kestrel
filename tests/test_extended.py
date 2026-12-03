@@ -699,6 +699,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(info["encoders"]["h264"])
         self.assertTrue(info["filters"]["scale"])
 
+    def test_version_reports_an_unusable_engine(self):
+        fake = self.tmp / "unusable-engine"
+        fake.write_text("#!/bin/sh\necho 'not really an engine'\nexit 1\n")
+        fake.chmod(0o755)
+        result = self.run_kestrel("version", "--json",
+                                  env={"KESTREL_ENGINE": str(fake)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["engine"]["version"], "unknown engine")
+        self.assertFalse(payload["engine"]["usable"])
+        text = self.run_kestrel("version", env={"KESTREL_ENGINE": str(fake)})
+        self.assertEqual(text.returncode, 0, text.stderr)
+        self.assertIn("unusable", text.stdout)
+        self.assertNotIn("Traceback", text.stderr)
+
     def test_probe_expands_globs(self):
         for name in ("glob-one.mp4", "glob-two.mp4"):
             shutil.copy(self.sample, self.tmp / name)
