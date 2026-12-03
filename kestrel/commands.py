@@ -679,7 +679,25 @@ class ConcatOptions:
 
 
 def _read_concat_list(path: Path) -> list[Path]:
-    lines = path.read_text(encoding="utf-8").splitlines()
+    if not path.exists():
+        raise KestrelError(
+            f"concat list not found: {path}",
+            "check the path, or pass the media files directly")
+    if not path.is_file():
+        raise KestrelError(
+            f"not a concat list file: {path}",
+            "pass a text file with one path per line")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise KestrelError(
+            f"cannot read concat list {path.name}: {exc.strerror or exc}",
+            "check permissions or choose another file") from None
+    except UnicodeDecodeError:
+        raise KestrelError(
+            f"concat list {path.name} is not UTF-8 text",
+            "save it as UTF-8, with one path per line") from None
+    lines = text.splitlines()
     items: list[Path] = []
     for line in lines:
         text = line.strip()

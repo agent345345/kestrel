@@ -82,6 +82,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` reports a missing, non-file or non-UTF-8 `.txt` list cleanly
+  instead of raising a traceback, and list paths resolve relative to the list.
 - Audio-only output now validates `--target-bitrate` against the 8k–1536k
   audio range instead of passing values such as `4M` to a lossy encoder that
   silently clamps them.

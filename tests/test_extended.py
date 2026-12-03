@@ -1186,6 +1186,38 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(sheet.stat().st_size, 500)
 
+    def test_concat_lists_resolve_relative_paths_and_fail_cleanly(self):
+        folder = self.tmp / "concat-lists"
+        folder.mkdir()
+        shutil.copy(self.sample, folder / "a.mp4")
+        shutil.copy(self.sample, folder / "b.mp4")
+        listfile = folder / "clips.txt"
+        listfile.write_text("# two clips\n\na.mp4\nb.mp4\n")
+        joined = self.tmp / "joined-list.mp4"
+        result = self.run_kestrel("concat", str(listfile), "-o", str(joined),
+                                  "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(joined)["duration"], 2.0, delta=0.3)
+
+        missing = self.run_kestrel("concat", str(folder / "missing.txt"),
+                                   "-o", str(self.tmp / "missing-list.mp4"))
+        self.assertEqual(missing.returncode, 2, missing.stderr)
+        self.assertIn("concat list not found", missing.stderr)
+        directory = folder / "folder.txt"
+        directory.mkdir()
+        not_file = self.run_kestrel("concat", str(directory), "-o",
+                                    str(self.tmp / "directory-list.mp4"))
+        self.assertEqual(not_file.returncode, 2, not_file.stderr)
+        self.assertIn("not a concat list file", not_file.stderr)
+        binary = folder / "binary.txt"
+        binary.write_bytes(b"\xff\xfe\x00\x00")
+        invalid = self.run_kestrel("concat", str(binary), "-o",
+                                   str(self.tmp / "binary-list.mp4"))
+        self.assertEqual(invalid.returncode, 2, invalid.stderr)
+        self.assertIn("is not UTF-8 text", invalid.stderr)
+        for result in (missing, not_file, invalid):
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_concat_stream_copy_checks_audio(self):
         aac = self.tmp / "aac.m4a"
         mp3 = self.tmp / "mp3.mp3"

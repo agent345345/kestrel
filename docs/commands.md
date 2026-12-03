@@ -261,7 +261,10 @@ scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to the first clip's frame rate, pixel format, sample rate and
 channel layout. Clips without audio are filled with silence so the join stays
 in sync.
-A `.txt` list contains one path per line; `#` starts a comment. Missing output
+A `.txt` list contains one path per line; `#` starts a comment, and relative
+paths are resolved against the list file's folder. A missing list, a directory
+named like one, or a file that is not UTF-8 text is refused with a clear error
+instead of crashing. Missing output
 folders are created automatically, and the output filename needs a video or
 audio container such as `.mp4`, `.mkv`, `.webm`, `.mov` or `.m4a`. The list and
 every input are checked before encoding starts.
