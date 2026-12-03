@@ -61,6 +61,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio shortens very long upload filenames to fit filesystem limits and
+  removes a partial upload when the disk write fails, reporting a clean error
+  instead of a server error.
 - Ctrl-C in `kestrel studio` now stops the active encode immediately and
   cancels queued jobs instead of waiting for the encode to finish.
 - Ctrl-C during an encode now removes the partial `.kestrel-*` temporary file

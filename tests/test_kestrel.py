@@ -356,6 +356,35 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_long_upload_names_are_shortened(self):
+        from kestrel import studio
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-long-"))
+        try:
+            app = studio.Studio(None, directory)
+            target = app.save_upload("a" * 300 + ".mp4", io.BytesIO(b"data"), 4)
+            self.assertEqual(target.suffix, ".mp4")
+            self.assertLessEqual(len(target.name), 130)
+            self.assertEqual(target.read_bytes(), b"data")
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def test_upload_write_error_removes_partial_file(self):
+        from kestrel import studio
+        from kestrel.engine import KestrelError
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-disk-"))
+        try:
+            class FailingStream:
+                def read(self, size):
+                    raise OSError(28, "No space left on device")
+
+            app = studio.Studio(None, directory)
+            with self.assertRaises(KestrelError) as caught:
+                app.save_upload("clip.mp4", FailingStream(), 10)
+            self.assertIn("could not save the upload", caught.exception.message)
+            self.assertEqual(list((directory / "inbox").iterdir()), [])
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
     def test_studio_url_brackets_ipv6_and_ports_are_checked(self):
         from kestrel.studio import serve, studio_url
         from kestrel.engine import KestrelError

@@ -309,19 +309,27 @@ class Studio:
         if suffix not in ALLOWED_EXTENSIONS:
             raise KestrelError(f"{suffix or 'that file type'} is not a media format",
                               f"supported: {', '.join(sorted(ALLOWED_EXTENSIONS))}")
-        target = self.inbox / name
+        # Keep the actual file name comfortably inside common 255-byte limits.
+        stem = stem[:120].strip(" .") or f"upload-{int(time.time())}"
+        target = self.inbox / f"{stem}{suffix}"
         index = 2
         while target.exists():
             target = self.inbox / f"{stem} ({index}){suffix}"
             index += 1
         remaining = length
-        with open(target, "wb") as handle:
-            while remaining > 0:
-                chunk = stream.read(min(1024 * 1024, remaining))
-                if not chunk:
-                    break
-                handle.write(chunk)
-                remaining -= len(chunk)
+        try:
+            with open(target, "wb") as handle:
+                while remaining > 0:
+                    chunk = stream.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    remaining -= len(chunk)
+        except OSError as exc:
+            target.unlink(missing_ok=True)
+            raise KestrelError(
+                f"could not save the upload: {exc.strerror or exc}",
+                "check free disk space and permissions for the studio folder") from None
         if remaining:
             target.unlink(missing_ok=True)
             raise KestrelError("upload ended before the whole file arrived",
