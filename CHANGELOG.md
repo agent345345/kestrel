@@ -162,6 +162,11 @@ FFmpeg 7.0.2 engine.
   a start was also set.
 - A permission error while probing now says the input file must be readable,
   instead of wrongly suggesting that the output directory is not writable.
+- A corrupt or empty input now suggests checking the download or source,
+  instead of the circular advice to run `kestrel probe` while probing.
+- `batch` keeps a symlinked source's own name and folder layout; a target
+  outside the input tree no longer turns sibling outputs into deeply nested
+  absolute paths.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.

@@ -335,7 +335,10 @@ pick up where it stopped.
 Inputs from one folder keep plain basenames (`clip.mp4`). Inputs from several
 folders keep their layout relative to the common parent
 (`a/clip.mp4`, `b/clip.mp4`), and sources whose names would still collide get
-their source extension appended (`clip-mov.mp4`, `clip-mkv.mp4`). Output
+their source extension appended (`clip-mov.mp4`, `clip-mkv.mp4`). A symlinked
+source keeps the link's own name; if its target sits outside the input tree,
+the output stays beside its siblings instead of reproducing the absolute
+target path. Output
 subdirectories are created automatically. The output folder must differ from
 the folder holding the sources, so a batch can never overwrite its inputs.
 With the default `auto` preset, audio-only sources keep an audio name such as

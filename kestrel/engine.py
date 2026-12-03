@@ -96,7 +96,7 @@ HINTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"No such file or directory", re.I),
      "check the input path — quote paths that contain spaces"),
     (re.compile(r"Invalid data found when processing input", re.I),
-     "the file looks corrupt or is not really a media file; try `kestrel probe`"),
+     "the file is empty, corrupt or not really a media file; check the download or source"),
     (re.compile(r"moov atom not found", re.I),
      "the MP4 was not finalised (interrupted download/recording); re-download or repair it"),
     (re.compile(r"height not divisible by 2|width not divisible by 2", re.I),

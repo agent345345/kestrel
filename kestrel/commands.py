@@ -1109,20 +1109,34 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str | list[str]
         common: Path | None = Path(base).resolve()
     else:
         try:
-            common = Path(os.path.commonpath([str(p.parent) for p in resolved]))
+            # Compare the paths as the user gave them, not their symlink
+            # targets: one link to another drive must not turn every sibling
+            # output into a copy of the absolute path.
+            common = Path(os.path.commonpath(
+                [os.path.abspath(str(p.parent)) for p in inputs]))
         except ValueError:
             common = None
     candidates: list[Path] = []
     for original, path, file_suffix in zip(inputs, resolved, suffixes):
+        original_abs = Path(os.path.abspath(original))
+        relative: Path | None = None
         if common is not None and path.parent != common:
             try:
                 relative = path.relative_to(common)
             except ValueError:
                 # A symlink inside a watched folder can point outside it.
-                # Keep the job in the output folder instead of crashing.
-                relative = Path(original.name)
-        else:
+                # Keep its own name instead of crashing on the unresolvable
+                # relative path.
+                try:
+                    relative = original_abs.relative_to(common)
+                except ValueError:
+                    relative = None
+        if relative is None:
             relative = Path(original.name)
+        else:
+            # Preserve the source folder layout but keep the name the user
+            # sees, even when the final component is a symlink.
+            relative = relative.with_name(original.name)
         candidates.append((outdir / relative).with_suffix(file_suffix))
     seen: set[str] = set()
     counts: dict[str, int] = {}

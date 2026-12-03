@@ -148,6 +148,20 @@ class BatchNamingTests(unittest.TestCase):
         outputs = batch_output_paths(inputs, self.out, ".mp4", base=self.tmp / "root")
         self.assertEqual(outputs, [self.out / "x" / "clip.mp4"])
 
+    def test_symlink_target_outside_the_tree_keeps_sibling_names(self):
+        inbox = self.tmp / "in"
+        inbox.mkdir()
+        target = self.tmp / "outside.mp4"
+        target.write_bytes(b"")
+        (inbox / "link.mp4").symlink_to(target)
+        inputs = [inbox / "other.mov", inbox / "link.mp4"]
+        outputs = batch_output_paths(inputs, self.out, ".mp4")
+        self.assertEqual(outputs, [self.out / "other.mp4", self.out / "link.mp4"])
+        nested = [inbox / "nested" / "clip.mov", inbox / "nested" / "link.mp4"]
+        outputs = batch_output_paths(nested, self.out, ".mp4", base=inbox)
+        self.assertEqual(outputs, [self.out / "nested" / "clip.mp4",
+                                   self.out / "nested" / "link.mp4"])
+
 
 class BatchResumeTests(unittest.TestCase):
     def setUp(self):
@@ -857,6 +871,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("readable", result.stderr)
         self.assertNotIn("output directory", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_probe_invalid_file_hint_is_not_circular(self):
+        empty = self.tmp / "empty-probe.mp4"
+        empty.write_bytes(b"")
+        result = self.run_kestrel("probe", str(empty))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Invalid data", result.stderr)
+        self.assertIn("not really a media file", result.stderr)
+        self.assertNotIn("try `kestrel probe`", result.stderr)
 
     def test_unreadable_config_location_is_a_clean_error(self):
         directory = self.tmp / "config-is-a-directory"
