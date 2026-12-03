@@ -198,14 +198,16 @@ def audio_for_container(preset: Preset, suffix: str) -> tuple[str | None, str | 
     if preset.kind == "audio":
         if suffix in (".mp3",):
             return "libmp3lame", preset.audio_bitrate or "192k"
-        if suffix in (".m4a", ".aac"):
+        if suffix in (".m4a", ".aac", ".mp4", ".mov"):
             return "aac", preset.audio_bitrate or "192k"
         if suffix in (".wav",):
             return "pcm_s16le", None
         if suffix in (".flac",):
             return "flac", None
-        if suffix in (".opus", ".ogg"):
+        if suffix in (".opus", ".ogg", ".webm", ".mkv"):
             return "libopus", preset.audio_bitrate or "128k"
+        if suffix in (".avi",):
+            return "libmp3lame", preset.audio_bitrate or "192k"
         return preset.audio_codec, preset.audio_bitrate
     if suffix in (".webm",):
         return "libopus", "128k"

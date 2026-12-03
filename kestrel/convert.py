@@ -289,10 +289,17 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
         ".jpg": "thumbnail", ".jpeg": "thumbnail", ".png": "thumbnail",
         ".webp": "thumbnail",
     }
-    if suffix in by_suffix:
-        return preset_mod.get(by_suffix[suffix])
     info = summarize(engine, input_path)
-    if not info.get("video"):
+    has_video = bool(info.get("video"))
+    if suffix in by_suffix:
+        preset = preset_mod.get(by_suffix[suffix])
+        # A container can carry audio alone.  `song.wav -o song.webm` should
+        # make an Opus WebM, not fail because the chosen video recipe expects
+        # a picture.
+        if preset.kind == "av" and not has_video:
+            return preset_mod.get("audio")
+        return preset
+    if not has_video:
         return preset_mod.get("audio")
     video = info["video"]
     if video.get("hdr") and not opts.tonemap:

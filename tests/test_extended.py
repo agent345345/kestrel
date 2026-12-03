@@ -959,6 +959,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("libvpx-vp9", result.stdout)
 
+    def test_auto_keeps_audio_only_input_audio_in_video_containers(self):
+        sound = self.tmp / "auto-sound.m4a"
+        made = self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                "--duration", "0.3", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        expected = {"mp4": "aac", "m4a": "aac", "mkv": "opus",
+                    "webm": "opus", "mov": "aac", "avi": "mp3"}
+        for extension, codec in expected.items():
+            output = self.tmp / f"auto-audio.{extension}"
+            result = self.run_kestrel("convert", str(sound), "-o", str(output),
+                                      "--force")
+            self.assertEqual(result.returncode, 0, f"{extension}: {result.stderr}")
+            info = self.probe(output)
+            self.assertTrue(info.get("audio"), extension)
+            self.assertFalse(info.get("video"), extension)
+            self.assertEqual(info["audio"].get("codec"), codec, extension)
+
     def test_extensionless_outputs_get_a_hint(self):
         cases = [
             (("trim", str(self.sample), "-o", str(self.tmp / "cut"),

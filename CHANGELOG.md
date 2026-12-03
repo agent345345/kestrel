@@ -49,6 +49,10 @@ FFmpeg 7.0.2 engine.
 
 ### Changed
 
+- The `auto` preset keeps an audio-only input audio when the requested
+  container can hold video (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`) and picks
+  a compatible codec — AAC, Opus or MP3 — instead of failing with "has no
+  video track". All-audio `.mkv`, `.webm`, `.mov` and `.avi` outputs now work.
 - `concat` stream-copy now refuses inputs with different frame rates instead of
   writing a file with stretched timestamps. `--reencode` still joins them by
   normalising every clip to the first clip's frame rate.

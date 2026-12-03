@@ -88,7 +88,10 @@ needs one of them, and `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`
 cannot be combined. Contradictory options are refused: `--at` outside the
 thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
-preset.
+preset. With `auto`, an audio-only input written to a video-capable container
+(`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
+the container supports (AAC, Opus or MP3) instead of failing for a missing
+video track.
 
 Examples:
 
