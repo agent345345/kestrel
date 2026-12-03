@@ -280,6 +280,17 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("transpose=1", result.stdout)
         self.assertIn("hflip", result.stdout)
 
+    def test_gif_honours_geometry_and_speed(self):
+        result = self.run_kestrel("convert", str(self.sample),
+                                  "-o", str(self.tmp / "geometry.gif"),
+                                  "--preset", "gif", "--rotate", "90",
+                                  "--flip", "h", "--speed", "2",
+                                  "--duration", "0.4", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("transpose=1", result.stdout)
+        self.assertIn("hflip", result.stdout)
+        self.assertIn("setpts=PTS/2", result.stdout)
+
     def test_dry_run_does_not_write(self):
         out = self.tmp / "never.mp4"
         result = self.run_kestrel("convert", str(self.sample), "-o", str(out), "--dry-run")

@@ -545,6 +545,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         width = 720
         if opts.resolution:
             width = _resolution_override(opts.resolution)[0]
+        visual = _video_filter(None, None, preset, opts, video)
+        prefix = f"{visual}," if visual else ""
+        if opts.speed and opts.speed != 1.0:
+            details.append(("speed", f"{opts.speed:g}×"))
         if is_still_image(info):
             if opts.start or opts.end:
                 raise KestrelError("--start/--end do not apply to a still image",
@@ -552,7 +556,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             hold = duration if duration is not None else 1.0
             frames = max(1, int(round(hold * fps)))
             vf = (
-                f"tpad=stop_mode=clone:stop_duration={hold:g},fps={fps:g},"
+                f"{prefix}tpad=stop_mode=clone:stop_duration={hold:g},fps={fps:g},"
                 f"scale={width}:-1:flags=lanczos,"
                 "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
             )
@@ -563,7 +567,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             return Plan([args], [1.0], output, int(hold * 1_000_000), headline,
                         details, preset_name=preset.name)
         vf = (
-            f"fps={fps:g},scale={width}:-1:flags=lanczos,"
+            f"{prefix}fps={fps:g},scale={width}:-1:flags=lanczos,"
             "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
         )
         args = [*time_args, "-i", str(input_path), "-map", "0:v:0", "-an", "-vf", vf,

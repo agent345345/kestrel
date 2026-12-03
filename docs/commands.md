@@ -97,6 +97,8 @@ the container supports (AAC, Opus or MP3) instead of failing for a missing
 video track. For the `thumbnail` preset, `--start`, `--end`, `--duration`,
 `--fps` and `--speed` are refused; use `--at TIME` to pick the frame.
 `--rotate`, `--flip`, `--tonemap` and subtitle burning apply to the still.
+For the `gif` preset, `--rotate`, `--flip`, `--tonemap`, `--speed` and
+subtitle burning are applied before palette generation.
 
 Examples:
 

@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- The `gif` preset now applies `--rotate`, `--flip`, `--tonemap`, `--speed`
+  and subtitle burning before palette generation instead of silently dropping
+  them.
 - The `thumbnail` preset no longer silently ignores `--start`, `--end`,
   `--duration`, `--fps` or `--speed`: it refuses them with a hint to use
   `--at TIME`. `--rotate`, `--flip`, `--tonemap` and subtitle burning now
