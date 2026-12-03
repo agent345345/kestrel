@@ -7,6 +7,7 @@ env vars still win for one-off runs.
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -170,9 +171,23 @@ def save(values: dict[str, Any]) -> Path:
         else:
             rendered = '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
         lines.append(f"{key} = {rendered}")
+    # Replace the file as a whole, so an interrupted or failing write leaves
+    # the previous configuration intact instead of a truncated one.
     try:
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     except OSError as exc:
+        raise ValueError(f"cannot write {path}: {exc.strerror or exc}") from None
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write("\n".join(lines) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except OSError as exc:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
         raise ValueError(f"cannot write {path}: {exc.strerror or exc}") from None
     return path
 

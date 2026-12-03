@@ -125,6 +125,8 @@ FFmpeg 7.0.2 engine.
   commands, so a long contact sheet can report progress.
 - `version` reports an engine that exits unsuccessfully as unusable instead of
   printing its stray output as a version; `--json` includes the `usable` flag.
+- Config changes are written to a temporary file and atomically renamed, so a
+  failed or interrupted `config set` leaves the previous file intact.
 - The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to

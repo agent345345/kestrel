@@ -461,8 +461,9 @@ such as `webm` or `mp3` are accepted and stored under their canonical name. A
 hand-edited
 file with an invalid value produces a warning and Kestrel continues with safe
 defaults; a UTF-8 BOM from a Windows editor is accepted. Only settings that change behaviour are stored; unknown keys are
-ignored on load and refused by `config set`. Add `--json` to `show`, `get`,
-`set`, `path` or `init` for a parseable document.
+ignored on load and refused by `config set`. Changes are written atomically,
+so a failed save leaves the previous file intact. Add `--json` to `show`,
+`get`, `set`, `path` or `init` for a parseable document.
 
 ## studio
 

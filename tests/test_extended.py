@@ -253,6 +253,16 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(saved, self.path)
         self.assertIn('preset = "mobile"', self.path.read_text())
 
+    def test_failed_save_keeps_the_previous_config(self):
+        config.set_value("workers", "3")
+        before = self.path.read_text()
+        with mock.patch("kestrel.config.os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(ValueError) as caught:
+                config.set_value("workers", "5")
+        self.assertIn("disk full", str(caught.exception))
+        self.assertEqual(self.path.read_text(), before)
+        self.assertEqual(list(self.tmp.glob(".config.toml.*")), [])
+
     def test_set_alias_and_types(self):
         config.set_value("output", "/tmp/out")
         config.set_value("workers", "7")
