@@ -842,6 +842,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no files match", missing.stderr)
         self.assertNotIn("Traceback", missing.stderr)
 
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0,
+                     "root can read a chmod 000 file")
+    def test_probe_permission_error_points_at_the_input(self):
+        locked = self.tmp / "locked-probe.mp4"
+        shutil.copy(self.sample, locked)
+        locked.chmod(0)
+        try:
+            result = self.run_kestrel("probe", str(locked))
+        finally:
+            locked.chmod(0o644)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Permission denied", result.stderr)
+        self.assertIn("readable", result.stderr)
+        self.assertNotIn("output directory", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_unreadable_config_location_is_a_clean_error(self):
         directory = self.tmp / "config-is-a-directory"
         directory.mkdir()

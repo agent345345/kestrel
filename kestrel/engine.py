@@ -363,8 +363,14 @@ class Engine:
                               "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
         if proc.returncode != 0 or not proc.stdout.strip():
             detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "unknown error"
+            hint = explain_error(proc.stderr)
+            if re.search(r"Permission denied", proc.stderr, re.I):
+                # Probing only reads: unlike an encode failure, the problem
+                # cannot be the output folder.
+                hint = ("check that the file is readable; fix its permissions "
+                        "or copy it somewhere readable")
             raise KestrelError(f"cannot read {path.name}: {detail}",
-                              explain_error(proc.stderr) or "check the file is complete and supported")
+                              hint or "check the file is complete and supported")
         try:
             return json.loads(proc.stdout)
         except json.JSONDecodeError as exc:

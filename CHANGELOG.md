@@ -160,6 +160,8 @@ FFmpeg 7.0.2 engine.
   is refused if both are filled. Previously only an absolute end time could be
   sent, so entering a duration there silently trimmed to the wrong point when
   a start was also set.
+- A permission error while probing now says the input file must be readable,
+  instead of wrongly suggesting that the output directory is not writable.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.
