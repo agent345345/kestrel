@@ -517,6 +517,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("tile=3x3", result.stdout)
         self.assertIn("-contact.jpg", result.stdout)
+        sheet = self.tmp / "every-sheet.jpg"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(sheet),
+                                  "--every", "0.2", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(sheet.stat().st_size, 500)
+        result = self.run_kestrel("thumb", str(self.sample), "--every", "1000", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("yields no frames", result.stderr)
         result = self.run_kestrel("thumb", str(self.sample), "--every", "0", "--force")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("greater than zero", result.stderr)

@@ -423,6 +423,13 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
             if interval <= 0:
                 raise KestrelError("--every must be greater than zero",
                                   "use a value such as 2 or 0:02")
+            if duration <= 0:
+                raise KestrelError("--every needs a clip with a known duration",
+                                  "use --at for a single frame, or --smart for scene picks")
+            if int(duration / interval + 0.5) < 1:
+                raise KestrelError(
+                    f"--every {opts.every} yields no frames in a {duration:g}s clip",
+                    "use a smaller interval, or --at for a single frame")
         else:
             interval = duration / cells if duration else 1.0
         interval = max(0.04, interval)

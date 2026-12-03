@@ -165,6 +165,7 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
   fills the nearest rectangle (`6` becomes 3×2); up to 100 tiles.
 - `--every T`: place a frame every T seconds on a contact sheet; implies
   `--grid 3x3` when no grid is given. Cannot be combined with `--smart`.
+  An interval that would yield no frames is refused with a hint.
 - `--smart`: picks scene changes (up to six frames).
 - `--width` must be between 16 and 3840 pixels. An explicit `-o` needs an
   image extension such as `.jpg`, `.png` or `.webp`. The input must have a

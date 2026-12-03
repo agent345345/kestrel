@@ -61,6 +61,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `thumb --every` with an interval too long for the clip reports "yields no
+  frames" with a hint instead of an opaque engine no-output error.
 - `convert -p audio --no-audio` is now refused instead of quietly producing
   an audio file; `--fps` and `--resolution` with the audio preset are refused
   too. `--at` is refused outside the thumbnail preset instead of being ignored.
