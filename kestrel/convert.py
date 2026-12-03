@@ -21,6 +21,7 @@ from .util import (
     default_output,
     ensure_even,
     human_bytes,
+    is_still_image,
     parse_size,
     parse_time,
     shell_join,
@@ -98,6 +99,8 @@ def _resolve_dims(width: int, height: int, cap_w: int | None, cap_h: int | None)
 
 
 def _resolution_override(value: str) -> tuple[int, int] | None:
+    if not isinstance(value, str):
+        raise KestrelError("resolution must be text such as 1080p or 1280x720")
     text = value.lower().strip().replace("×", "x")
     names = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080),
              "1440p": (2560, 1440), "4k": (3840, 2160), "2160p": (3840, 2160)}
@@ -306,6 +309,9 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
 
 def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions) -> Plan:
     if opts.subtitle_file:
+        if not isinstance(opts.subtitle_file, str):
+            raise KestrelError("subtitle_file must be a path string",
+                              "pass an .srt, .ass or .vtt file")
         subtitle_path = Path(opts.subtitle_file).expanduser()
         if not subtitle_path.exists():
             raise KestrelError(f"subtitle file not found: {subtitle_path}",
@@ -317,6 +323,21 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.quality not in preset_mod.QUALITY_CHOICES:
         raise KestrelError(f"unknown quality {opts.quality!r}",
                           "choose high, balanced or small")
+    if opts.hw not in ("auto", "none", "nvenc", "qsv", "videotoolbox"):
+        raise KestrelError(f"unknown hardware preference {opts.hw!r}",
+                          "choose auto, none, nvenc, qsv or videotoolbox")
+    if opts.codec is not None and (not isinstance(opts.codec, str) or not opts.codec.strip()):
+        raise KestrelError(f"cannot understand codec {opts.codec!r}",
+                          "use an encoder name such as libx264 or libvpx-vp9")
+    if opts.audio_codec is not None and (not isinstance(opts.audio_codec, str)
+                                         or not opts.audio_codec.strip()):
+        raise KestrelError(f"cannot understand audio codec {opts.audio_codec!r}",
+                          "use an encoder name such as aac or libopus")
+    if opts.metadata:
+        if (not isinstance(opts.metadata, (list, tuple))
+                or any(not isinstance(item, str) for item in opts.metadata)):
+            raise KestrelError("metadata must be a list of key=value strings",
+                              'for example ["title=My film"]')
     normalised = {}
     if opts.speed is not None:
         try:
@@ -343,12 +364,24 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         preset = resolve_auto(engine, input_path, opts)
     if opts.crf is not None:
         limit = 63 if preset.video_codec in ("libaom-av1", "libsvtav1", "libvpx-vp9") else 51
-        if not 0 <= opts.crf <= limit:
+        if isinstance(opts.crf, bool) or not isinstance(opts.crf, (int, float, str)):
+            raise KestrelError(f"cannot understand CRF {opts.crf!r}",
+                              "use a whole number such as 22")
+        try:
+            crf = int(opts.crf)
+        except (TypeError, ValueError):
+            raise KestrelError(f"cannot understand CRF {opts.crf!r}",
+                              "use a whole number such as 22") from None
+        if not 0 <= crf <= limit:
             raise KestrelError(f"CRF must be between 0 and {limit} for this encoder",
                               "18–28 is the useful range; lower is better and bigger")
+        opts = replace(opts, crf=crf)
     if opts.audio_codec and not engine.has_encoder(opts.audio_codec):
         raise KestrelError(f"this engine has no {opts.audio_codec} audio encoder",
                           "run `kestrel doctor` to list available encoders")
+    if opts.audio_bitrate is not None and not isinstance(opts.audio_bitrate, str):
+        raise KestrelError(f"cannot understand audio bitrate {opts.audio_bitrate!r}",
+                          "use 128k, 192k or 320k")
     if opts.audio_bitrate and not _valid_bitrate(opts.audio_bitrate):
         raise KestrelError(f"cannot understand audio bitrate {opts.audio_bitrate!r}",
                           "use 128k, 192k or 320k")
@@ -474,6 +507,23 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         width = 720
         if opts.resolution:
             width = _resolution_override(opts.resolution)[0]
+        if is_still_image(info):
+            if opts.start or opts.end:
+                raise KestrelError("--start/--end do not apply to a still image",
+                                  "use --duration to set how long the GIF holds")
+            hold = duration if duration is not None else 1.0
+            frames = max(1, int(round(hold * fps)))
+            vf = (
+                f"tpad=stop_mode=clone:stop_duration={hold:g},fps={fps:g},"
+                f"scale={width}:-1:flags=lanczos,"
+                "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
+            )
+            args = ["-i", str(input_path), "-map", "0:v:0", "-an", "-vf", vf,
+                    "-frames:v", str(frames), "-loop", "0", str(output)]
+            details.append(("animation", f"still image held {hold:g}s at {fps:g} fps"))
+            headline = f"Hold a still image for {hold:g}s as a GIF"
+            return Plan([args], [1.0], output, int(hold * 1_000_000), headline,
+                        details, preset_name=preset.name)
         vf = (
             f"fps={fps:g},scale={width}:-1:flags=lanczos,"
             "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
@@ -586,7 +636,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         args += ["-map_metadata", "-1"]
     else:
         args += ["-map_metadata", "0", "-map_chapters", "0"]
-    for item in opts.metadata:
+    for item in (opts.metadata or []):
         if "=" not in item:
             raise KestrelError(f"metadata must be key=value, got {item!r}")
         args += ["-metadata", item]
@@ -698,7 +748,7 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
         second += ["-map_metadata", "-1"]
     else:
         second += ["-map_metadata", "0", "-map_chapters", "0"]
-    for item in opts.metadata:
+    for item in (opts.metadata or []):
         if "=" in item:
             second += ["-metadata", item]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart

@@ -263,6 +263,20 @@ def default_output(input_path: Path, suffix: str) -> Path:
     return input_path.with_suffix(suffix)
 
 
+STILL_FORMATS = {"image2", "png_pipe", "webp_pipe", "bmp_pipe", "tiff_pipe", "jpeg_pipe"}
+
+
+def is_still_image(info: dict) -> bool:
+    """True when ffprobe describes a single-image source rather than a clip."""
+    fmt = str(info.get("format") or "").split(",")[0].strip().lower()
+    if fmt not in STILL_FORMATS:
+        return False
+    if info.get("audio"):
+        return False
+    video = info.get("video") or {}
+    return video.get("frames") in (None, 1)
+
+
 def ensure_even(value: int) -> int:
     return value if value % 2 == 0 else value - 1
 

@@ -150,9 +150,9 @@ kestrel gif INPUT [-o OUTPUT] [--start T] [--duration T] [--fps 12] [--width 720
 Generates a palette from the clip, then dithers with it. `--loop 0` loops
 forever; `--loop 3` plays four times (`-1`…`65535`). Lower `--colors` for
 smaller files. The output must be a `.gif`, and the input must have a video
-track (use `audio` for sound-only files). A start past the end is refused; a
-still image is refused because there is no duration to sample (use `convert`
-for stills).
+track (use `audio` for sound-only files). A start past the end is refused.
+A still image becomes a static GIF held for `--duration` seconds (default 1);
+`--start` and `--end` do not apply to stills.
 
 ## thumb
 

@@ -41,6 +41,7 @@ from .util import (
     ffconcat_quote,
     human_bytes,
     human_duration,
+    is_still_image,
     parse_size,
     parse_time,
     shell_join,
@@ -306,24 +307,42 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "GIFs need a video stream; try `kestrel audio` for sound")
-    if not info.get("duration"):
+    still = is_still_image(info)
+    if not still and not info.get("duration"):
         raise KestrelError(f"{opts.input.name} has no duration",
                           "GIFs need a video clip; use `kestrel convert` for still images")
-    start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+    if still and (opts.start or opts.end):
+        raise KestrelError("--start/--end do not apply to a still image",
+                          "use --duration to set how long the GIF holds")
+    start, duration, time_args = _window(None if still else opts.start,
+                                         None if still else opts.end, opts.duration)
     _check_start(start, info, opts.input.name)
     output = _output_path(opts.input, opts.output, ".gif", "")
     if output.suffix.lower() != ".gif":
         raise KestrelError("GIF output needs a .gif extension",
                           "use -o animation.gif")
     _refuse_input_overwrite([opts.input], output)
-    vf = (
-        f"fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
-        f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
-        "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
-    )
-    args = [*time_args, "-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
-            "-loop", str(opts.loop), str(output)]
-    total_us = _duration_us(info, start, duration)
+    if still:
+        hold = duration if duration is not None else 1.0
+        frames = max(1, int(round(hold * opts.fps)))
+        vf = (
+            f"tpad=stop_mode=clone:stop_duration={hold:g},fps={opts.fps:g},"
+            f"scale={opts.width}:-1:flags=lanczos,"
+            f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
+            "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+        )
+        args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
+                "-frames:v", str(frames), "-loop", str(opts.loop), str(output)]
+        total_us = int(hold * 1_000_000)
+    else:
+        vf = (
+            f"fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
+            f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
+            "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
+        )
+        args = [*time_args, "-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
+                "-loop", str(opts.loop), str(output)]
+        total_us = _duration_us(info, start, duration)
     if opts.dry_run:
         if not opts.json and not opts.quiet:
             print(shell_join(engine.build_command(args)))
@@ -359,10 +378,10 @@ class ThumbOptions:
     quiet: bool = False
 
 
-def _parse_grid(value: str | None, duration: float) -> tuple[int, int]:
+def _parse_grid(value: str | int | None, duration: float) -> tuple[int, int]:
     if not value:
         return 3, 3
-    text = value.lower().strip()
+    text = str(value).lower().strip()
     if "x" in text:
         cols, _, rows = text.partition("x")
         try:
@@ -516,6 +535,9 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
         )
     codec, default_bitrate = AUDIO_CODECS[suffix]
     codec = opts.codec or codec
+    if not isinstance(codec, str) or not codec.strip():
+        raise KestrelError(f"cannot understand audio codec {codec!r}",
+                          "use an encoder name such as aac or libopus")
     allowed = AUDIO_CONTAINER_CODECS[suffix]
     if codec not in allowed:
         raise KestrelError(
@@ -523,18 +545,41 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
             f"choose {', '.join(sorted(allowed))} for {suffix}",
         )
     bitrate = opts.bitrate or default_bitrate
+    if opts.bitrate is not None and not isinstance(opts.bitrate, str):
+        raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
+                          "use 128k, 192k or 320k")
     if opts.bitrate and not _valid_bitrate(opts.bitrate):
         raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
                           "use 128k, 192k or 320k")
     if not _valid_lufs(opts.target_lufs):
         raise KestrelError("loudness target must be between -70 and -5 LUFS",
                           "use -16 for podcasts or -14 for streaming")
-    if opts.channels is not None and not 1 <= opts.channels <= 8:
-        raise KestrelError("--channels must be between 1 and 8",
-                          "use 1 for mono, 2 for stereo")
-    if opts.sample_rate is not None and not 8000 <= opts.sample_rate <= 192000:
-        raise KestrelError("--sample-rate must be between 8000 and 192000 Hz",
-                          "use 44100 or 48000 for ordinary audio")
+    if opts.channels is not None:
+        if isinstance(opts.channels, bool) or not isinstance(opts.channels, (int, str)):
+            raise KestrelError("--channels must be a whole number",
+                              "use 1 for mono, 2 for stereo")
+        try:
+            channels = int(opts.channels)
+        except (TypeError, ValueError):
+            raise KestrelError("--channels must be a whole number",
+                              "use 1 for mono, 2 for stereo") from None
+        if not 1 <= channels <= 8:
+            raise KestrelError("--channels must be between 1 and 8",
+                              "use 1 for mono, 2 for stereo")
+        opts.channels = channels
+    if opts.sample_rate is not None:
+        if isinstance(opts.sample_rate, bool) or not isinstance(opts.sample_rate, (int, str)):
+            raise KestrelError("--sample-rate must be a whole number",
+                              "use 44100 or 48000 for ordinary audio")
+        try:
+            sample_rate = int(opts.sample_rate)
+        except (TypeError, ValueError):
+            raise KestrelError("--sample-rate must be a whole number",
+                              "use 44100 or 48000 for ordinary audio") from None
+        if not 8000 <= sample_rate <= 192000:
+            raise KestrelError("--sample-rate must be between 8000 and 192000 Hz",
+                              "use 44100 or 48000 for ordinary audio")
+        opts.sample_rate = sample_rate
     return suffix, codec, bitrate
 
 

@@ -29,6 +29,44 @@ def _expand(value, variables: dict[str, str]):
     return value
 
 
+def _step_string(step: dict, index: int, key: str) -> str | None:
+    value = step.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise KestrelError(f"step {index}: `{key}` must be a string")
+    return value
+
+
+def _step_number(step: dict, index: int, key: str, default=None, whole: bool = False):
+    value = step.get(key, default)
+    if value is None:
+        return None
+    kind = "a whole number" if whole else "a number"
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise KestrelError(f"step {index}: `{key}` must be {kind}")
+    try:
+        return int(value) if whole else float(value)
+    except (TypeError, ValueError):
+        raise KestrelError(f"step {index}: `{key}` must be {kind}") from None
+
+
+def _step_bool(step: dict, index: int, key: str, default: bool = False) -> bool:
+    value = step.get(key, default)
+    if not isinstance(value, bool):
+        raise KestrelError(f"step {index}: `{key}` must be true or false")
+    return value
+
+
+def _step_string_list(step: dict, index: int, key: str) -> list[str]:
+    value = step.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise KestrelError(f"step {index}: `{key}` must be a list of strings")
+    return value
+
+
 def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, str]]:
     if not path.exists():
         raise KestrelError(f"recipe not found: {path}",
@@ -47,13 +85,19 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
                           "recipes are JSON; see docs/recipes.md") from exc
     if not isinstance(recipe, dict) or "steps" not in recipe:
         raise KestrelError("a recipe needs a `steps` list", "see docs/recipes.md for the format")
-    variables = {str(key): str(value) for key, value in (recipe.get("vars") or {}).items()}
+    raw_vars = recipe.get("vars") or {}
+    if not isinstance(raw_vars, dict):
+        raise KestrelError("recipe vars must be an object",
+                          'use {"name": "value"} pairs')
+    variables = {str(key): str(value) for key, value in raw_vars.items()}
     variables.update(cli_vars)
     work = Path(tempfile.mkdtemp(prefix="kestrel-recipe-"))
     variables.setdefault("work", str(work))
     base = path.parent
     # Make relative paths relative to the recipe, not the caller's cwd.
     for key in ("input", "output", "work"):
+        if key in recipe and recipe[key] is not None and not isinstance(recipe[key], str):
+            raise KestrelError(f"recipe `{key}` must be a path string")
         if key in recipe and isinstance(recipe[key], str):
             recipe[key] = _expand(recipe[key], variables)
             if key != "work":
@@ -67,7 +111,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
     recipe, variables = load_recipe(recipe_path, cli_vars)
     base = recipe_path.parent
     steps = recipe.get("steps")
-    if not isinstance(steps, list) or not steps:
+    if not isinstance(steps, list):
+        raise KestrelError("`steps` must be a list", "see docs/recipes.md for the format")
+    if not steps:
         raise KestrelError("the recipe has no steps", "add at least one step to `steps`")
     default_input = recipe.get("input")
     previous = Path(default_input) if default_input else None
@@ -77,6 +123,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             step = _expand(raw_step, variables)
             if not isinstance(step, dict):
                 raise KestrelError(f"step {index} is not an object")
+            if step.get("input") is not None and not isinstance(step.get("input"), str):
+                raise KestrelError(f"step {index}: `input` must be a path string")
+            if step.get("output") is not None and not isinstance(step.get("output"), str):
+                raise KestrelError(f"step {index}: `output` must be a path string")
             op = str(step.get("op", "convert")).lower()
             if op not in {"convert", "thumb", "gif", "audio", "trim", "engine"}:
                 raise KestrelError(f"step {index}: unknown op {op!r}",
@@ -103,22 +153,28 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 opts = ConvertOptions(
                     inputs=[input_path], output=output, preset=step.get("preset", "auto"),
                     quality=step.get("quality", "balanced"),
-                    codec=step.get("codec"), crf=step.get("crf"),
-                    resolution=step.get("resolution"), fps=step.get("fps"),
+                    codec=step.get("codec"), crf=_step_number(step, index, "crf", whole=True),
+                    resolution=step.get("resolution"), fps=_step_number(step, index, "fps"),
                     audio_codec=step.get("audio_codec"), audio_bitrate=step.get("audio_bitrate"),
-                    no_audio=bool(step.get("no_audio")), start=step.get("start"),
+                    no_audio=_step_bool(step, index, "no_audio"), start=step.get("start"),
                     end=step.get("end"), duration=step.get("duration"),
                     target_size=step.get("target_size"), target_bitrate=step.get("target_bitrate"),
-                    hw=step.get("hw", "none"), loudnorm=bool(step.get("loudnorm")),
-                    loudnorm_target=float(step.get("loudnorm_target", -16.0)),
-                    burn_subtitles=bool(step.get("burn_subtitles")),
-                    subtitle_file=step.get("subtitle_file"), tonemap=bool(step.get("tonemap")),
-                    rotate=step.get("rotate"), flip=step.get("flip"), speed=step.get("speed"),
-                    metadata=list(step.get("metadata") or []),
-                    strip_metadata=bool(step.get("strip_metadata")),
-                    faststart=step.get("faststart"), two_pass=bool(step.get("two_pass")),
+                    hw=_step_string(step, index, "hw") or "none",
+                    loudnorm=_step_bool(step, index, "loudnorm"),
+                    loudnorm_target=_step_number(step, index, "loudnorm_target", -16.0),
+                    burn_subtitles=_step_bool(step, index, "burn_subtitles"),
+                    subtitle_file=_step_string(step, index, "subtitle_file"),
+                    tonemap=_step_bool(step, index, "tonemap"),
+                    rotate=_step_number(step, index, "rotate", whole=True),
+                    flip=_step_string(step, index, "flip"),
+                    speed=_step_number(step, index, "speed"),
+                    metadata=_step_string_list(step, index, "metadata"),
+                    strip_metadata=_step_bool(step, index, "strip_metadata"),
+                    faststart=step.get("faststart"), two_pass=_step_bool(step, index, "two_pass"),
                     force=True, dry_run=dry_run, quiet=True, progress="none",
                 )
+                if opts.faststart is not None and not isinstance(opts.faststart, bool):
+                    raise KestrelError(f"step {index}: `faststart` must be true or false")
                 from .presets import get
                 try:
                     preset = get(opts.preset)
@@ -145,7 +201,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     output = input_path.with_name(f"{input_path.stem}-thumb.jpg")
                 opts = ThumbOptions(input=input_path, output=output, at=step.get("at"),
                                     grid=step.get("grid"), every=step.get("every"),
-                                    width=int(step.get("width", 480)), smart=bool(step.get("smart")),
+                                    width=_step_number(step, index, "width", 480, whole=True),
+                                    smart=_step_bool(step, index, "smart"),
                                     force=True, dry_run=dry_run, json=False, quiet=True)
                 commands.thumb(engine, opts, palette)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
@@ -155,8 +212,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     output = input_path.with_suffix(".gif")
                 opts = GifOptions(input=input_path, output=output, start=step.get("start"),
                                   end=step.get("end"), duration=step.get("duration"),
-                                  fps=float(step.get("fps", 12)), width=int(step.get("width", 720)),
-                                  colors=int(step.get("colors", 256)), loop=int(step.get("loop", 0)),
+                                  fps=_step_number(step, index, "fps", 12),
+                                  width=_step_number(step, index, "width", 720, whole=True),
+                                  colors=_step_number(step, index, "colors", 256, whole=True),
+                                  loop=_step_number(step, index, "loop", 0, whole=True),
                                   force=True, dry_run=dry_run, json=False, quiet=True)
                 commands.gif(engine, opts, palette)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
@@ -166,9 +225,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     output = input_path.with_suffix(".m4a")
                 opts = AudioOptions(inputs=[input_path], output=output,
                                     codec=step.get("codec"), bitrate=step.get("bitrate"),
-                                    normalize=bool(step.get("normalize")),
-                                    target_lufs=float(step.get("target_lufs", -16.0)),
-                                    channels=step.get("channels"), sample_rate=step.get("sample_rate"),
+                                    normalize=_step_bool(step, index, "normalize"),
+                                    target_lufs=_step_number(step, index, "target_lufs", -16.0),
+                                    channels=_step_number(step, index, "channels", whole=True),
+                                    sample_rate=_step_number(step, index, "sample_rate", whole=True),
                                     start=step.get("start"), end=step.get("end"),
                                     duration=step.get("duration"), force=True, dry_run=dry_run,
                                     json=False, quiet=True, progress="none")
@@ -180,7 +240,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     output = input_path.with_name(f"{input_path.stem}-trim{input_path.suffix}")
                 opts = TrimOptions(inputs=[input_path], output=output, start=step.get("start"),
                                    end=step.get("end"), duration=step.get("duration"),
-                                   copy=bool(step.get("copy", True)), preset=step.get("preset", "auto"),
+                                   copy=_step_bool(step, index, "copy", True),
+                                   preset=step.get("preset", "auto"),
                                    force=True, dry_run=dry_run, json=False,
                                    quiet=True, progress="none")
                 commands.trim(engine, opts, palette)

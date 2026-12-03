@@ -68,7 +68,11 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
     for pattern in patterns:
         matches = glob.glob(pattern, recursive=True)
         if not matches:
-            paths.append(Path(pattern).expanduser())
+            literal = Path(pattern).expanduser()
+            if not literal.exists() and any(char in pattern for char in "*?["):
+                raise KestrelError(f"no files match {pattern!r}",
+                                  "check the folder and pattern, or point at the file directly")
+            paths.append(literal)
             continue
         for match in matches:
             path = Path(match).expanduser()

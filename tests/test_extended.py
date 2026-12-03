@@ -415,6 +415,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(sorted(item["name"] for item in payload),
                          ["glob-one.mp4", "glob-two.mp4"])
+        missing = self.run_kestrel("probe", str(self.tmp / "absent-*.mp4"))
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("no files match", missing.stderr)
+        self.assertNotIn("Traceback", missing.stderr)
 
     def test_config_json_round_trip(self):
         config = self.tmp / "kestrel-config.toml"
@@ -496,6 +500,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("unknown op 'bogus'", bad.stderr)
         self.assertNotIn("Traceback", bad.stderr)
+
+    def test_recipe_field_types_are_clean_errors(self):
+        cases = [
+            ("vars", {"vars": [1], "steps": [{"op": "convert"}]}),
+            ("recipe-input", {"input": 5, "steps": [{"op": "convert"}]}),
+            ("steps", {"steps": "nope"}),
+            ("step-input", {"steps": [{"op": "convert", "input": 5}]}),
+            ("step-output", {"steps": [{"op": "convert", "input": str(self.sample),
+                                       "output": 5}]}),
+            ("codec", {"input": str(self.sample),
+                       "steps": [{"op": "convert", "codec": ["x"]}]}),
+            ("audio-codec", {"input": str(self.sample),
+                             "steps": [{"op": "convert", "audio_codec": 5}]}),
+            ("resolution", {"input": str(self.sample),
+                            "steps": [{"op": "convert", "resolution": 1080}]}),
+            ("crf", {"input": str(self.sample),
+                     "steps": [{"op": "convert", "crf": ["x"]}]}),
+            ("metadata", {"input": str(self.sample),
+                          "steps": [{"op": "convert", "metadata": [5]}]}),
+            ("audio-bitrate", {"input": str(self.sample),
+                               "steps": [{"op": "audio", "bitrate": 5}]}),
+            ("channels", {"input": str(self.sample),
+                          "steps": [{"op": "audio", "channels": "abc"}]}),
+            ("subtitle", {"input": str(self.sample),
+                          "steps": [{"op": "convert", "subtitle_file": 5}]}),
+        ]
+        for name, payload in cases:
+            recipe = self.tmp / f"bad-type-{name}.json"
+            recipe.write_text(json.dumps(payload))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertNotEqual(result.returncode, 0, name)
+            self.assertNotIn("Traceback", result.stderr, name)
+            self.assertIn("kestrel: error", result.stderr, name)
 
     def test_trim_copy(self):
         out = self.tmp / "cut.mp4"
@@ -688,10 +725,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
         still = self.tmp / "still.png"
         result = self.run_kestrel("thumb", str(self.sample), "-o", str(still), "--force")
         self.assertEqual(result.returncode, 0, result.stderr)
-        result = self.run_kestrel("gif", str(still), "-o", str(self.tmp / "still.gif"),
+        still_gif = self.tmp / "still.gif"
+        result = self.run_kestrel("gif", str(still), "-o", str(still_gif),
                                   "--duration", "0.3", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(still_gif.stat().st_size, 100)
+        result = self.run_kestrel("convert", str(still), "-o", str(self.tmp / "still-convert.gif"),
+                                  "--preset", "gif", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_kestrel("gif", str(still), "-o", str(self.tmp / "bad-still.gif"),
+                                  "--start", "0.1", "--force")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("has no duration", result.stderr)
+        self.assertIn("do not apply to a still image", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_batch_refuses_to_overwrite_sources(self):

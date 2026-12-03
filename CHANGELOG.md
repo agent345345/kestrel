@@ -61,6 +61,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Recipe fields are type-checked: wrong JSON types for `vars`, input/output
+  paths, `codec`, `resolution`, `crf`, `metadata`, audio bitrate/channels,
+  subtitle paths and step options produce a clear error instead of a
+  traceback. The same checks cover option values passed through the API.
+- An unmatched glob now reports `no files match 'pattern'` with a hint instead
+  of treating the pattern as a literal missing file.
 - Studio returns a clean 400 for malformed job and probe payloads (a non-list
   `paths`, numeric paths, non-string options, or a non-boolean `no_audio`)
   instead of a 500 error or character-wise path handling.
@@ -93,8 +99,10 @@ FFmpeg 7.0.2 engine.
   no longer contaminates machine output.
 - `kestrel explain` accepts `--json` before or after the command, and
   `kestrel explain -i ...` works without a `--` separator.
-- `gif` refuses a still image with a clear message instead of an opaque
-  trailer error; stills belong to `convert` or `thumb`.
+- `gif` turns a still image into a static GIF held for `--duration` seconds
+  (default 1) instead of failing with an opaque trailer error; `--start` and
+  `--end` are refused because a still has no timeline. `convert --preset gif`
+  handles stills the same way.
 - `concat` stream copy now refuses inputs that disagree on audio presence,
   codec, sample rate or channels. Mixing AAC and MP3 previously "succeeded"
   but produced a corrupt, wildly long file; use `--reencode` to normalise.

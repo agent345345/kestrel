@@ -139,6 +139,9 @@ kestrel audio interview.wav -o interview.mp3 --normalize --target-lufs -16
 # A palette-optimised GIF
 kestrel gif demo.mp4 -o demo.gif --start 2 --duration 4 --width 720
 
+# A still image as a two-second GIF
+kestrel gif cover.png -o cover.gif --duration 2
+
 # A contact sheet for a review folder
 kestrel thumb demo.mp4 -o sheet.jpg --grid 4x3
 
