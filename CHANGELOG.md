@@ -127,6 +127,9 @@ FFmpeg 7.0.2 engine.
   `animation-kestrel.gif`, matching `convert`.
 - A broken config file now produces one warning per run instead of the same
   warning twice while parsing defaults and then showing the values.
+- `config set preset` now accepts the same aliases as `-p` (`webm`, `mp3`,
+  `hevc` and so on) and stores the canonical preset name; the lookup is also
+  case-insensitive.
 - `batch` now refuses an output folder that is also a source folder even when
   the extensions differ, so a second run cannot pick up its own outputs as new
   sources. This matches `watch` and the documented safety rule.

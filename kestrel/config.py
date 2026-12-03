@@ -136,7 +136,9 @@ def validate_value(key: str, value: Any) -> Any:
         return number
     text = str(value)
     if key == "preset":
-        from .presets import PRESETS
+        from .presets import ALIASES as PRESET_ALIASES, PRESETS
+        name = text.lower().strip()
+        text = PRESET_ALIASES.get(name, name)
         if text not in PRESETS:
             raise ValueError(f"unknown preset {text!r}; run `kestrel presets`")
     elif key == "quality":

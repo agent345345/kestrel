@@ -260,6 +260,12 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(values["output_dir"], "/tmp/out")
         self.assertEqual(values["workers"], 7)
 
+    def test_preset_aliases_are_stored_canonically(self):
+        config.set_value("preset", "WebM")
+        self.assertEqual(config.load()["preset"], "vp9")
+        config.set_value("preset", "mp3")
+        self.assertEqual(config.load()["preset"], "podcast")
+
     def test_unknown_key(self):
         with self.assertRaises(KeyError):
             config.set_value("nonsense", "1")
