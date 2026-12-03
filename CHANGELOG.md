@@ -82,6 +82,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- An `-o` path ending in `/` now means a folder for `convert`, `trim`, `gif`,
+  `thumb`, `audio` and `concat`, and is created if missing. `concat` writes
+  `concat.mp4` inside it. Before, the trailing slash was lost and the command
+  reported a missing extension.
 - Recipe variable names are validated in the recipe and on `--var`, so a typo
   such as `--var bad-name=x` is refused instead of silently unused.
 - A metadata tag with an empty key such as `=value` is refused up front instead

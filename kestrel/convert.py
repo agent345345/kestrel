@@ -46,6 +46,7 @@ class Plan:
 class ConvertOptions:
     inputs: list[Path]
     output: Path | None = None
+    output_is_dir: bool = False
     outdir: Path | None = None
     preset: str = "auto"
     quality: str = "balanced"
@@ -177,7 +178,7 @@ def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
     suffix = preset.container
     if opts.output:
         out = opts.output.expanduser()
-        if len(opts.inputs) > 1 or out.is_dir() or str(opts.output).endswith(os.sep):
+        if opts.output_is_dir or len(opts.inputs) > 1 or out.is_dir():
             return out / default_output(input_path, suffix).name
         return out
     if opts.outdir:
@@ -1083,7 +1084,8 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
     for path in opts.inputs:
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "check the path and quote names with spaces")
-    if len(opts.inputs) > 1 and opts.output and not opts.outdir and not opts.output.is_dir():
+    if (len(opts.inputs) > 1 and opts.output and not opts.outdir
+            and not opts.output_is_dir and not opts.output.is_dir()):
         raise KestrelError("several inputs need an output folder",
                           "use --outdir DIR or pass a directory to -o")
     if opts.speed is not None and not (0.25 <= opts.speed <= 4.0):
@@ -1102,7 +1104,8 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
         provisional = _output_for(input_path, preset, opts)
         chosen = _available_output(provisional, input_path, used_outputs)
         used_outputs.add(str(chosen.resolve()))
-        local_opts = replace(opts, inputs=[input_path], output=chosen)
+        local_opts = replace(opts, inputs=[input_path], output=chosen,
+                             output_is_dir=False)
         plan = build_plan(engine, input_path, preset, local_opts)
         if not opts.json and not opts.quiet:
             if len(opts.inputs) > 1:

@@ -33,6 +33,9 @@ No command will replace one of its own input files with an output, even when
 
 - Outputs are written to a sibling temporary file and renamed only on success.
 - An existing output is refused unless `--force` is passed.
+- An output path ending in `/` is treated as a folder and created as needed,
+  even if it does not exist yet. This works for `-o` on `convert`, `trim`,
+  `gif`, `thumb`, `audio` and `concat`.
 - `--dry-run` describes the planned work and does not encode or create output
   folders. It still refuses an existing file where a folder is required. With
   `--json`, the document is the only thing on stdout so tools can parse it.
@@ -97,9 +100,9 @@ Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
 are refused instead of being quietly replaced with H.264.
 `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`
-cannot be combined. An output filename needs a media extension (use
-`--outdir DIR` for a folder), and a missing extension is refused with that
-hint instead of a blank format error. Contradictory options are refused: `--at` outside the
+cannot be combined. An output filename needs a media extension; use
+`--outdir DIR` or `-o DIR/` for a folder. A missing extension is refused with
+that hint instead of a blank format error. Contradictory options are refused: `--at` outside the
 thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
 preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
 a file with no audio track are refused, and `--no-audio` cannot be combined

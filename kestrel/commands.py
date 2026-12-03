@@ -58,10 +58,11 @@ MEDIA_EXTENSIONS = {
 }
 
 
-def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str) -> Path:
+def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str,
+                 output_is_dir: bool = False) -> Path:
     if output:
         out = output.expanduser()
-        if out.is_dir() or str(output).endswith(os.sep):
+        if output_is_dir or out.is_dir():
             return out / f"{input_path.stem}{tag}{suffix}"
         return out
     if tag:
@@ -75,10 +76,11 @@ def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str) -
     return candidate
 
 
-def _validate_multi_output(inputs: list[Path], output: Path | None) -> None:
+def _validate_multi_output(inputs: list[Path], output: Path | None,
+                           output_is_dir: bool = False) -> None:
     """Several inputs need a real folder, not one file that would be overwritten."""
-    if len(inputs) > 1 and output is not None and not output.is_dir() \
-            and not str(output).endswith(os.sep):
+    if (len(inputs) > 1 and output is not None and not output_is_dir
+            and not output.is_dir()):
         raise KestrelError("several inputs need an output folder",
                           "pass an existing folder to -o, or run one file at a time")
 
@@ -177,6 +179,7 @@ def _duration_us(info: dict, start: float, duration: float | None) -> int:
 class TrimOptions:
     inputs: list[Path]
     output: Path | None = None
+    output_is_dir: bool = False
     start: str | None = None
     end: str | None = None
     duration: str | None = None
@@ -223,7 +226,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         raise KestrelError("--preset and --quality only apply with --reencode",
                           "add --reencode to transcode, or drop the preset "
                           "for a stream copy")
-    _validate_multi_output(opts.inputs, opts.output)
+    _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
     results = []
     used_outputs: set[str] = set()
     for input_path in opts.inputs:
@@ -237,8 +240,9 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
         suffix = input_path.suffix or ".mp4"
-        output = _available_output(_output_path(input_path, opts.output, suffix, "-trim"),
-                                   input_path, used_outputs)
+        output = _available_output(
+            _output_path(input_path, opts.output, suffix, "-trim", opts.output_is_dir),
+            input_path, used_outputs)
         if not output.suffix:
             raise KestrelError("trim output needs a file extension",
                               "use -o cut.mp4, cut.mkv or another media format")
@@ -300,6 +304,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
 class GifOptions:
     input: Path
     output: Path | None = None
+    output_is_dir: bool = False
     start: str | None = None
     end: str | None = None
     duration: str | None = None
@@ -340,7 +345,8 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
     start, duration, time_args = _window(None if still else opts.start,
                                          None if still else opts.end, opts.duration)
     _check_start(start, info, opts.input.name)
-    output = _output_path(opts.input, opts.output, ".gif", "")
+    output = _output_path(opts.input, opts.output, ".gif", "",
+                          opts.output_is_dir)
     if output.suffix.lower() != ".gif":
         raise KestrelError("GIF output needs a .gif extension",
                           "use -o animation.gif")
@@ -390,6 +396,7 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
 class ThumbOptions:
     input: Path
     output: Path | None = None
+    output_is_dir: bool = False
     at: str | None = None
     grid: str | None = None
     every: str | None = None
@@ -448,7 +455,9 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
                           "thumbnails need a video stream; try `kestrel audio` for sound")
     duration = info.get("duration") or 0.0
     contact_sheet = bool(opts.grid or opts.every)
-    output = _output_path(opts.input, opts.output, ".jpg", "-contact" if contact_sheet else "-thumb")
+    output = _output_path(opts.input, opts.output, ".jpg",
+                          "-contact" if contact_sheet else "-thumb",
+                          opts.output_is_dir)
     if output.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
         raise KestrelError("thumbnail output needs an image extension",
                           "use .jpg, .png or .webp")
@@ -529,6 +538,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
 class AudioOptions:
     inputs: list[Path]
     output: Path | None = None
+    output_is_dir: bool = False
     codec: str | None = None
     bitrate: str | None = None
     normalize: bool = False
@@ -551,7 +561,8 @@ AUDIO_CONTAINER_CODECS = preset_mod.AUDIO_CONTAINER_CODECS
 
 def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
     """Validate audio output options once and return suffix, codec and bitrate."""
-    suffix = (opts.output.suffix if opts.output and not opts.output.is_dir() else ".m4a").lower()
+    suffix = (opts.output.suffix if opts.output and not opts.output_is_dir
+              and not opts.output.is_dir() else ".m4a").lower()
     if suffix not in AUDIO_CONTAINER_CODECS:
         raise KestrelError(
             f"cannot write {suffix or 'extensionless'} audio files",
@@ -616,7 +627,7 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
 
 
 def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
-    _validate_multi_output(opts.inputs, opts.output)
+    _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
     suffix, codec, bitrate = _audio_settings(opts)
     if not engine.has_encoder(codec):
         raise KestrelError(f"this engine has no {codec} audio encoder",
@@ -629,8 +640,9 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
         info = summarize(engine, input_path)
         if not info.get("audio"):
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
-        output = _available_output(_output_path(input_path, opts.output, suffix, ""),
-                                   input_path, used_outputs)
+        output = _available_output(
+            _output_path(input_path, opts.output, suffix, "", opts.output_is_dir),
+            input_path, used_outputs)
         _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
@@ -676,6 +688,7 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
 class ConcatOptions:
     inputs: list[Path]
     output: Path | None = None
+    output_is_dir: bool = False
     reencode: bool = False
     preset: str = "web"
     quality: str = "balanced"
@@ -733,7 +746,11 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     for path in inputs:
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "check the list paths")
-    output = (opts.output.expanduser() if opts.output else Path("concat.mp4"))
+    if opts.output:
+        folder = opts.output.expanduser()
+        output = folder / "concat.mp4" if opts.output_is_dir else folder
+    else:
+        output = Path("concat.mp4")
     if not output.suffix:
         raise KestrelError("concat output needs a file extension",
                           "use -o joined.mp4 (or .mkv, .webm, .mov)")

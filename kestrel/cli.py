@@ -69,6 +69,11 @@ def _engine(args) -> Engine:
     )
 
 
+def _is_output_dir(value: str | None) -> bool:
+    """A trailing separator means "write into this folder", even if it is new."""
+    return bool(value) and value.endswith(("/", os.sep))
+
+
 def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]:
     from .commands import MEDIA_EXTENSIONS
     paths: list[Path] = []
@@ -402,7 +407,8 @@ def cmd_convert(args) -> int:
         outdir = Path(config["output_dir"]).expanduser()
     opts = ConvertOptions(
         inputs=[Path(p).expanduser() for p in args.inputs],
-        output=output, outdir=outdir, preset=args.preset, quality=args.quality,
+        output=output, output_is_dir=_is_output_dir(args.output),
+        outdir=outdir, preset=args.preset, quality=args.quality,
         codec=args.codec, crf=args.crf, resolution=args.resolution, fps=args.fps,
         audio_codec=args.audio_codec, audio_bitrate=args.audio_bitrate, no_audio=args.no_audio,
         start=args.start, end=args.end, duration=args.duration,
@@ -429,6 +435,7 @@ def cmd_trim(args) -> int:
     return trim(_engine(args), TrimOptions(
         inputs=_expand_inputs(args.inputs),
         output=Path(args.output).expanduser() if args.output else None,
+        output_is_dir=_is_output_dir(args.output),
         start=args.start, end=args.end, duration=args.duration, copy=not args.reencode,
         preset=args.preset, quality=args.quality, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet, progress=args.progress,
@@ -439,6 +446,7 @@ def cmd_gif(args) -> int:
     return gif(_engine(args), GifOptions(
         input=Path(args.input).expanduser(),
         output=Path(args.output).expanduser() if args.output else None,
+        output_is_dir=_is_output_dir(args.output),
         start=args.start, end=args.end, duration=args.duration, fps=args.fps,
         width=args.width, colors=args.colors, loop=args.loop, force=args.force,
         dry_run=args.dry_run, json=args.json, quiet=args.quiet, progress=args.progress,
@@ -449,6 +457,7 @@ def cmd_thumb(args) -> int:
     return thumb(_engine(args), ThumbOptions(
         input=Path(args.input).expanduser(),
         output=Path(args.output).expanduser() if args.output else None,
+        output_is_dir=_is_output_dir(args.output),
         at=args.at, grid=args.grid, every=args.every, width=args.width,
         smart=args.smart, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet,
@@ -459,6 +468,7 @@ def cmd_audio(args) -> int:
     return audio(_engine(args), AudioOptions(
         inputs=_expand_inputs(args.inputs),
         output=Path(args.output).expanduser() if args.output else None,
+        output_is_dir=_is_output_dir(args.output),
         codec=args.codec, bitrate=args.bitrate,
         normalize=args.normalize or args.target_lufs is not None,
         target_lufs=args.target_lufs if args.target_lufs is not None else -16.0,
@@ -472,6 +482,7 @@ def cmd_concat(args) -> int:
     return concat(_engine(args), ConcatOptions(
         inputs=[Path(p).expanduser() for p in args.inputs],
         output=Path(args.output).expanduser() if args.output else None,
+        output_is_dir=_is_output_dir(args.output),
         reencode=args.reencode, preset=args.preset, quality=args.quality,
         force=args.force, dry_run=args.dry_run, json=args.json, quiet=args.quiet,
         progress=args.progress,

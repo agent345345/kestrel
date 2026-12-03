@@ -742,6 +742,47 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("not a folder", result.stderr, args)
             self.assertNotIn("Traceback", result.stderr, args)
 
+    def test_trailing_slash_output_creates_a_folder(self):
+        root = self.tmp / "slash-output"
+        sample = str(self.sample)
+        cases = [
+            ("convert", (sample, "-o", str(root / "convert") + "/", "-p", "web"),
+             "sample-kestrel.mp4"),
+            ("trim", (sample, "-o", str(root / "trim") + "/", "--duration", "0.2"),
+             "sample-trim.mp4"),
+            ("gif", (sample, "-o", str(root / "gif") + "/", "--duration", "0.2"),
+             "sample.gif"),
+            ("thumb", (sample, "-o", str(root / "thumb") + "/"), "sample-thumb.jpg"),
+            ("audio", (sample, "-o", str(root / "audio") + "/", "--duration", "0.2"),
+             "sample.m4a"),
+            ("concat", (sample, sample, "-o", str(root / "concat") + "/"),
+             "concat.mp4"),
+        ]
+        for command, args, name in cases:
+            result = self.run_kestrel(command, *args)
+            self.assertEqual(result.returncode, 0, (command, result.stderr))
+            self.assertTrue((root / command / name).is_file(),
+                            (command, sorted(p.name for p in root.rglob("*"))))
+            self.assertNotIn("Traceback", result.stderr, command)
+
+        pair = root / "pair"
+        pair.mkdir()
+        shutil.copy(self.sample, pair / "a.mp4")
+        shutil.copy(self.sample, pair / "b.mp4")
+        multi = root / "multi"
+        result = self.run_kestrel("convert", str(pair / "a.mp4"),
+                                  str(pair / "b.mp4"), "-o", str(multi) + "/",
+                                  "-p", "mobile")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((multi / "a-kestrel.mp4").is_file())
+        self.assertTrue((multi / "b-kestrel.mp4").is_file())
+
+        dry = root / "dry"
+        result = self.run_kestrel("convert", sample, "-o", str(dry) + "/",
+                                  "-p", "web", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(dry.exists())
+
     def test_explain_json_works_anywhere(self):
         command = ("-i", "in.mov", "-c:v", "libx264", "out.mp4")
         first = self.run_kestrel("explain", "--json", "--", *command)
