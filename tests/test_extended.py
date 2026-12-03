@@ -452,6 +452,13 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn("sudo", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_missing_prefix_value_is_a_clear_error(self):
+        result = subprocess.run(["bash", str(self.release / "install.sh"), "--prefix"],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--prefix needs a directory", result.stderr)
+        self.assertIn("usage:", result.stderr)
+
     def test_installed_launcher_loads_the_installed_package(self):
         shutil.rmtree(self.release / "kestrel")
         shutil.copytree(ROOT / "kestrel", self.release / "kestrel",

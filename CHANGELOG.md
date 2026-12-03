@@ -167,6 +167,8 @@ FFmpeg 7.0.2 engine.
 - `batch` keeps a symlinked source's own name and folder layout; a target
   outside the input tree no longer turns sibling outputs into deeply nested
   absolute paths.
+- The install script reports a missing `--prefix` directory with usage and
+  exit `2` instead of failing silently on a bad `shift`.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.

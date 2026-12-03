@@ -22,7 +22,13 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --prefix) PREFIX="${2:-}"; shift 2 ;;
+    --prefix)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "error: --prefix needs a directory" >&2
+        usage >&2
+        exit 2
+      fi
+      PREFIX="$2"; shift 2 ;;
     --prefix=*) PREFIX="${1#*=}"; shift ;;
     --uninstall) ACTION="uninstall"; shift ;;
     -h|--help) usage; exit 0 ;;
