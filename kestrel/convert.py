@@ -643,6 +643,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             acodec = opts.audio_codec
         if opts.audio_bitrate:
             abitrate = opts.audio_bitrate
+        if opts.audio_bitrate and acodec in {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}:
+            raise KestrelError(
+                f"{acodec} is lossless and has no bitrate target",
+                "drop --audio-bitrate or choose an AAC/Opus audio output")
         if acodec:
             args += ["-c:a", acodec]
             if abitrate:

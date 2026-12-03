@@ -84,7 +84,8 @@ malformed bitrates, resolutions outside 16–16384 px and unavailable audio
 encoders are rejected before the engine runs, with a hint rather than an
 FFmpeg error. Audio bitrates must stay within 8k–1536k and video targets
 within 8k–1000M; out-of-range values are refused instead of producing an
-empty file. A loudness target outside -70…-5 LUFS is refused too.
+empty file. A loudness target outside -70…-5 LUFS is refused too. A bitrate
+on lossless audio (FLAC, ALAC or PCM) is refused rather than silently ignored.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
 needs one of them, and `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`

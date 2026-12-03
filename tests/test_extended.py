@@ -1618,6 +1618,11 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                     "--audio-bitrate", "128k", "--dry-run")
         self.assertEqual(lossless.returncode, 2)
         self.assertIn("lossless", lossless.stderr)
+        archive = self.run_kestrel("convert", str(self.sample), "-p", "archive",
+                                   "-o", str(self.tmp / "bitrate-archive.mkv"),
+                                   "--audio-bitrate", "128k", "--dry-run")
+        self.assertEqual(archive.returncode, 2)
+        self.assertIn("lossless", archive.stderr)
 
     def test_recipe_steps(self):
         cut = self.tmp / "recipe-cut.mp4"
