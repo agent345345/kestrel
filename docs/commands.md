@@ -234,6 +234,8 @@ folders keep their layout relative to the common parent
 their source extension appended (`clip-mov.mp4`, `clip-mkv.mp4`). Output
 subdirectories are created automatically. The output folder must differ from
 the folder holding the sources, so a batch can never overwrite its inputs.
+With the default `auto` preset, audio-only sources keep an audio name such as
+`song.ogg` instead of being written to a `.mp4` file.
 
 ## watch
 
@@ -254,6 +256,8 @@ Recursive watches preserve the input layout (`a/clip.mp4` becomes
 `out/a/clip.mp4`), and sources that would otherwise share an output name are
 disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 `clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
+With the default `auto` preset, audio-only sources keep an audio name such as
+`song.ogg`.
 `--target-size` applies the same per-file two-pass cap as `kestrel batch`.
 A continuous watch waits `--settle` seconds (default 2) after the last write
 before converting, so a file still being copied is not picked up half-written.

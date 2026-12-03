@@ -30,7 +30,7 @@ from .convert import (
     resolve_auto,
 )
 from .engine import Engine, KestrelError, ensure_dir
-from .presets import get_checked, names as preset_names
+from .presets import Preset, get_checked, names as preset_names
 from .probe import summarize
 from .progress import Reporter, Spinner
 from .util import (
@@ -827,7 +827,26 @@ class BatchOptions:
     quiet: bool = False
 
 
-def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str,
+_AUDIO_SUFFIXES = {
+    ".aac", ".aif", ".aiff", ".alac", ".flac", ".m4a", ".mka", ".mp3",
+    ".oga", ".ogg", ".opus", ".wav", ".wma",
+}
+
+
+def _output_suffix(engine: Engine, path: Path, preset: Preset) -> str:
+    """Output extension for one input; auto keeps audio-only files audio."""
+    if preset.name != "auto" or path.suffix.lower() not in _AUDIO_SUFFIXES:
+        return preset.container
+    try:
+        if not summarize(engine, path).get("video"):
+            return preset_mod.get("audio").container
+    except KestrelError:
+        # A broken file will fail its own job with the real error.
+        pass
+    return preset.container
+
+
+def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str | list[str],
                        base: Path | None = None) -> list[Path]:
     """Choose collision-safe outputs, preserving a useful relative layout.
 
@@ -837,11 +856,19 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str,
     overwriting one another. If two sources still collide, the source suffix is
     added (``clip-mov.mp4`` / ``clip-mkv.mp4``).
 
+    ``suffix`` is one container for every output, or a list with one suffix per
+    input (the auto preset uses this to keep audio as audio).
     ``base`` overrides the common parent, which lets callers such as the folder
     watcher keep paths relative to the watched root even when only part of the
     tree currently contains media.
     """
     resolved = [p.resolve() for p in inputs]
+    if isinstance(suffix, str):
+        suffixes = [suffix] * len(resolved)
+    else:
+        suffixes = list(suffix)
+    if len(suffixes) != len(resolved):
+        raise ValueError("suffix list must match the number of inputs")
     if base is not None:
         common: Path | None = Path(base).resolve()
     else:
@@ -850,12 +877,12 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str,
         except ValueError:
             common = None
     candidates: list[Path] = []
-    for path in resolved:
+    for path, file_suffix in zip(resolved, suffixes):
         if common is not None and path.parent != common:
             relative = path.relative_to(common)
         else:
             relative = Path(path.name)
-        candidates.append((outdir / relative).with_suffix(suffix))
+        candidates.append((outdir / relative).with_suffix(file_suffix))
     seen: set[str] = set()
     counts: dict[str, int] = {}
     for candidate in candidates:
@@ -918,11 +945,16 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
                           "use 1 to encode one at a time, or 4 for a typical machine")
     ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
-    suffix = preset.container if preset.name != "auto" else ".mp4"
-    jobs: list[tuple[Path, Path]] = []
-    for input_path, output in zip(opts.inputs, batch_output_paths(opts.inputs, opts.outdir, suffix)):
+    for input_path in opts.inputs:
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the glob or path")
+    if preset.name == "auto":
+        suffixes = [_output_suffix(engine, path, preset) for path in opts.inputs]
+    else:
+        suffixes = preset.container
+    jobs: list[tuple[Path, Path]] = []
+    for input_path, output in zip(opts.inputs,
+                                  batch_output_paths(opts.inputs, opts.outdir, suffixes)):
         if input_path.resolve() == output.resolve():
             raise KestrelError("output folder would overwrite the source files",
                               "choose a different -o folder such as ./converted")
@@ -1101,8 +1133,25 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     owners = {str(Path(meta["output"]).resolve()): key
               for key, meta in processed.items() if meta.get("output")}
     preset = get_checked(opts.preset)
-    suffix = preset.container if preset.name != "auto" else ".mp4"
     outdir_resolved = opts.outdir.resolve()
+    # Auto naming needs to know whether an audio-looking input really has no
+    # video.  Cache that answer for the current mtime so a continuous watch
+    # does not spawn a probe for every file on every poll.
+    suffix_cache: dict[tuple[str, int], str] = {}
+
+    def suffix_for(path: Path) -> str:
+        if preset.name != "auto" or path.suffix.lower() not in _AUDIO_SUFFIXES:
+            return preset.container
+        try:
+            key = (str(path.resolve()), path.stat().st_mtime_ns)
+        except OSError:
+            return preset.container
+        cached = suffix_cache.get(key)
+        if cached is None:
+            cached = _output_suffix(engine, path, preset)
+            suffix_cache[key] = cached
+        return cached
+
     settings = {"preset": opts.preset, "quality": opts.quality,
                 "target_size": opts.target_size}
     # One force generation per process.  --force redoes every file once, then
@@ -1115,7 +1164,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
             found = [path for path in _media_files(opts.input_dir, opts.recursive)
                      if outdir_resolved not in path.resolve().parents]
             planned = dict(zip(found, batch_output_paths(
-                found, opts.outdir, suffix, base=opts.input_dir)))
+                found, opts.outdir, [suffix_for(path) for path in found],
+                base=opts.input_dir)))
             for path in found:
                 key = str(path.resolve())
                 try:

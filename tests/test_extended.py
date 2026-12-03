@@ -81,6 +81,11 @@ class BatchNamingTests(unittest.TestCase):
         self.assertEqual(outputs, [self.out / "x" / "clip.mp4",
                                    self.out / "y" / "clip.mp4"])
 
+    def test_per_input_suffixes_keep_audio_and_video(self):
+        inputs = [self.tmp / "clips" / "a.mov", self.tmp / "clips" / "b.m4a"]
+        outputs = batch_output_paths(inputs, self.out, [".mp4", ".ogg"])
+        self.assertEqual([p.name for p in outputs], ["a.mp4", "b.ogg"])
+
     def test_explicit_base_keeps_layout_for_partial_tree(self):
         inputs = [self.tmp / "root" / "x" / "clip.mov"]
         outputs = batch_output_paths(inputs, self.out, ".mp4", base=self.tmp / "root")
@@ -949,6 +954,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(p.name for p in outdir.glob("*.mp4")), ["one.mp4", "two.mp4"])
 
+    def test_batch_auto_names_audio_outputs_as_audio(self):
+        song = self.tmp / "batch-song.m4a"
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(song),
+                                          "--duration", "0.4", "--force").returncode, 0)
+        outdir = self.tmp / "batch-auto-out"
+        result = self.run_kestrel("batch", str(self.sample), str(song),
+                                  "-o", str(outdir), "--json", "-j", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        outputs = {Path(row["input"]).name: Path(row["output"])
+                   for row in json.loads(result.stdout)["results"]}
+        self.assertEqual(outputs[song.name].suffix, ".ogg")
+        self.assertEqual(outputs[self.sample.name].suffix, ".mp4")
+        self.assertTrue(outputs[song.name].exists())
+        self.assertFalse((outdir / "batch-song.mp4").exists())
+        info = self.probe(outputs[song.name])
+        self.assertIsNone(info["video"])
+        self.assertTrue(info["audio"])
+
     def test_batch_reports_an_empty_folder(self):
         empty = self.tmp / "batch-empty"
         empty.mkdir()
@@ -1068,6 +1091,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
+
+    def test_watch_auto_keeps_audio_outputs_audio(self):
+        inbox = self.tmp / "watch-auto"
+        inbox.mkdir()
+        song = inbox / "song.m4a"
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(song),
+                                          "--duration", "0.4", "--force").returncode, 0)
+        outdir = self.tmp / "watch-auto-out"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "auto")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "song.ogg").exists())
+        self.assertFalse((outdir / "song.mp4").exists())
 
     def test_watch_refuses_to_write_into_the_watched_folder(self):
         inbox = self.tmp / "watch-same-dir"

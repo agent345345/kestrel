@@ -61,6 +61,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch` and `watch` with the default `auto` preset now name audio-only
+  outputs `.ogg` instead of writing Opus audio into a `.mp4` file.
 - `concat --reencode` now keeps the first clip's frame rate. Previously a
   `setpts`/`fps` filter ordering slip silently resampled every join to 25 fps,
   dropping frames even when all inputs were 30 or 50 fps.
