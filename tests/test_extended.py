@@ -1412,6 +1412,53 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_reencode_audio_only(self):
+        first = self.tmp / "join-audio-a.m4a"
+        second = self.tmp / "join-audio-b.mp3"
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(first),
+                                          "--duration", "0.3", "--channels", "2",
+                                          "--force").returncode, 0)
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(second),
+                                          "--duration", "0.3", "--channels", "1",
+                                          "--sample-rate", "44100",
+                                          "--force").returncode, 0)
+        joined = self.tmp / "join-audio.m4a"
+        dry = self.run_kestrel("concat", str(first), str(second), "-o", str(joined),
+                               "--reencode", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("concat=n=2:v=0:a=1", dry.stdout)
+        self.assertIn("-c:a aac", dry.stdout)
+        result = self.run_kestrel("concat", str(first), str(second), "-o", str(joined),
+                                  "--reencode")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertFalse(info["video"])
+        self.assertTrue(info["audio"])
+        self.assertEqual(info["audio"]["sample_rate"], 48000)
+        self.assertEqual(info["audio"]["channels"], 2)
+        self.assertAlmostEqual(info["duration"], 0.6, delta=0.2)
+
+        # A video preset still chooses a codec the audio container can hold.
+        opus = self.run_kestrel("concat", str(first), str(second), "-o",
+                                str(self.tmp / "join-audio.opus"), "--reencode",
+                                "--dry-run")
+        self.assertEqual(opus.returncode, 0, opus.stderr)
+        self.assertIn("-c:a libopus", opus.stdout)
+
+        # Mixing timed video with audio-only files stays refused, and image
+        # presets are not a way to join sound.
+        mixed = self.run_kestrel("concat", str(self.sample), str(first), "-o",
+                                 str(self.tmp / "join-mixed.mp4"), "--reencode")
+        self.assertEqual(mixed.returncode, 2)
+        self.assertIn("has no video track", mixed.stderr)
+        self.assertNotIn("Traceback", mixed.stderr)
+        image = self.run_kestrel("concat", str(first), str(second), "-o",
+                                 str(self.tmp / "join-audio-image.m4a"),
+                                 "--reencode", "-p", "thumbnail", "--force")
+        self.assertEqual(image.returncode, 2)
+        self.assertIn("audio or video preset", image.stderr)
+        self.assertNotIn("Traceback", image.stderr)
+
     def test_concat_stream_copy_checks_container(self):
         result = self.run_kestrel("concat", str(self.sample), str(self.sample),
                                   "-o", str(self.tmp / "container-check.webm"),

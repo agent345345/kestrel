@@ -283,7 +283,11 @@ inputs through a concat filter: every clip is
 scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to the first clip's frame rate, pixel format, sample rate and
 channel layout. Clips without audio are filled with silence so the join stays
-in sync.
+in sync. Audio-only inputs are joined too: sample rate and channel layout are
+normalised to the first clip, `-p audio` keeps its bitrate, and a video preset
+uses the output container's usual audio codec. Mixing timed video with
+audio-only files is still refused; convert the sound first or join it on its
+own.
 A `.txt` list contains one path per line; `#` starts a comment, and relative
 paths are resolved against the list file's folder. UTF-8 with or without a BOM
 is accepted. A missing list, a directory

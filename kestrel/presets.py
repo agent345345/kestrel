@@ -233,6 +233,19 @@ AUDIO_CODECS = {
     ".wav": ("pcm_s16le", None),
 }
 
+
+def audio_only_for_container(preset: Preset, suffix: str) -> tuple[str | None, str | None]:
+    """Pick an audio codec when joining audio-only files."""
+    suffix = suffix.lower()
+    if preset.kind == "audio":
+        return audio_for_container(preset, suffix)
+    codec, bitrate = audio_for_container(preset, suffix)
+    allowed = AUDIO_CONTAINER_CODECS.get(suffix)
+    if allowed is not None and codec not in allowed:
+        return AUDIO_CODECS.get(suffix, (codec, bitrate))
+    return codec, bitrate
+
+
 # Codecs Kestrel is willing to write into each audio container.  This is a
 # curated set: FFmpeg can sometimes force other combinations, but they are not
 # portable enough to promise.

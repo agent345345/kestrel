@@ -65,6 +65,11 @@ FFmpeg 7.0.2 engine.
 - `concat` stream-copy now refuses inputs with different frame rates instead of
   writing a file with stretched timestamps. `--reencode` still joins them by
   normalising every clip to the first clip's frame rate.
+- `concat --reencode` now joins audio-only files through an audio concat
+  filter, normalising sample rate and channel layout to the first clip. A
+  video preset picks the output container's usual audio codec, and `-p audio`
+  honours its bitrate. Mixing timed video with audio-only files is still
+  refused.
 - `compare` now scales a same-aspect encode at a different size (a 1080p
   delivery against a 4K master, for example) back to the reference size and
   records the resize in the result, instead of refusing to compare. Cropped or
