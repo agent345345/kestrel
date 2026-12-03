@@ -129,6 +129,8 @@ FFmpeg 7.0.2 engine.
 - `batch` now refuses an output folder that is also a source folder even when
   the extensions differ, so a second run cannot pick up its own outputs as new
   sources. This matches `watch` and the documented safety rule.
+- `watch` now refuses an output folder that contains the watched folder; it
+  would otherwise exclude every source from the scan and silently do nothing.
 - `convert -o FILE` with no extension now explains that a media extension is
   required and points at `--outdir`, instead of reporting a blank format.
 - `batch` and `watch` now treat a manifest or state file that is not UTF-8 as

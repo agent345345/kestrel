@@ -1427,6 +1427,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if opts.outdir.resolve() == opts.input_dir.resolve():
         raise KestrelError("the output folder is the same as the watched folder",
                           "choose a separate output folder so new encodes are not watched again")
+    if opts.outdir.resolve() in opts.input_dir.resolve().parents:
+        raise KestrelError(
+            "the output folder contains the watched folder",
+            "choose a folder outside the watched tree so no sources are skipped as old outputs")
     ensure_dir(opts.outdir, create=not opts.dry_run)
     state_path = opts.outdir / ".kestrel-watch.json"
     state: dict = {"processed": {}}

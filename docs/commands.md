@@ -343,7 +343,9 @@ kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M | --target
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
-`.kestrel-watch.json` in the output folder. A damaged state file (including a
+`.kestrel-watch.json` in the output folder. The output folder must not be the
+watched folder or one of its parents: either choice would hide every source
+from the scan. A damaged state file (including a
 file that is not UTF-8) is rebuilt
 with a warning instead of stopping the watch. Edited sources are re-encoded even
 though an output already exists, as are outputs deleted on disk. Changing the

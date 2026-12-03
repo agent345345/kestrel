@@ -2435,6 +2435,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("same as the watched folder", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+        # An output folder above the watched folder would hide every source
+        # from the scan, so it is refused instead of silently doing nothing.
+        nested = self.tmp / "watch-ancestor" / "inbox"
+        nested.mkdir(parents=True)
+        shutil.copy(self.sample, nested / "clip.mp4")
+        result = self.run_kestrel("watch", str(nested), "-o",
+                                  str(nested.parent), "--once", "-p", "mobile")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("output folder contains the watched folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_watch_target_size(self):
         inbox = self.tmp / "watch-sized"
         inbox.mkdir()
