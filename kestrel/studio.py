@@ -23,7 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import BRAND, __version__
-from .convert import ConvertOptions, _execute, build_plan
+from .commands import output_suffix
+from .convert import ConvertOptions, _execute, build_plan, resolve_auto
 from .engine import Engine, KestrelError, ensure_dir
 from .presets import PRESETS
 from .probe import summarize
@@ -186,7 +187,7 @@ class Studio:
     def unique_output(self, input_path: Path, preset_name: str) -> Path:
         from .util import default_output
         preset = PRESETS[preset_name]
-        base = default_output(input_path, preset.container)
+        base = default_output(input_path, output_suffix(self.engine, input_path, preset))
         with self.output_lock:
             target = self.directory / base.name
             for index in range(1, 1000):
@@ -233,7 +234,10 @@ class Studio:
         )
         started = time.monotonic()
         try:
-            plan = build_plan(self.engine, Path(job.input), PRESETS[job.preset], opts)
+            preset = PRESETS[job.preset]
+            if preset.name == "auto":
+                preset = resolve_auto(self.engine, Path(job.input), opts)
+            plan = build_plan(self.engine, Path(job.input), preset, opts)
             job.duration = plan.duration_us / 1e6 if plan.duration_us else None
 
             def on_progress(percent, update, pass_index, pass_count):

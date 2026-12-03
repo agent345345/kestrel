@@ -996,7 +996,7 @@ _STILL_SUFFIXES = {
 _THUMBNAIL_SUFFIXES = {".jpeg", ".jpg", ".png", ".webp"}
 
 
-def _output_suffix(engine: Engine, path: Path, preset: Preset) -> str:
+def output_suffix(engine: Engine, path: Path, preset: Preset) -> str:
     """Output extension for one input; auto keeps audio audio and photos still."""
     if preset.name != "auto":
         return preset.container
@@ -1166,7 +1166,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             "output folder would overwrite the source files",
             "choose a separate -o folder such as ./converted")
     if preset.name == "auto":
-        suffixes = [_output_suffix(engine, path, preset) for path in opts.inputs]
+        suffixes = [output_suffix(engine, path, preset) for path in opts.inputs]
     else:
         suffixes = preset.container
     jobs: list[tuple[Path, Path]] = []
@@ -1442,7 +1442,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
             return preset.container
         cached = suffix_cache.get(key)
         if cached is None:
-            cached = _output_suffix(engine, path, preset)
+            cached = output_suffix(engine, path, preset)
             suffix_cache[key] = cached
         return cached
 

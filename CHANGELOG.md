@@ -82,6 +82,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio now resolves the `auto` preset for each uploaded file instead of
+  applying the generic H.264 recipe to everything, so audio uploads stay
+  audio and photos stay photos.
+- Engine processes are handed back as soon as they finish, closing their
+  progress pipes instead of leaving one open per Studio job.
 - With `-p auto`, a still image written through `--outdir` or by `batch` and
   `watch` keeps a still-image name and stays a photo instead of becoming a
   one-frame video. `batch` and `watch` preserve `.jpg`, `.jpeg`, `.png` and

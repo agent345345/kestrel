@@ -453,9 +453,11 @@ kestrel studio [--port 8765] [--host 127.0.0.1] [--dir DIR] [--no-open]
 ```
 
 Starts the local drag-and-drop studio. Binds to localhost by default; uploads
-and outputs stay in `--dir`. `--port 0` picks a free port, and the printed
-URL shows the real port even when output is redirected to a log. The URL is
-correct for IPv6 hosts. The server checks Host and Origin headers so a
+and outputs stay in `--dir`. The `auto` preset resolves per uploaded file,
+just as it does in `batch` and `watch`: audio-only files stay audio, still
+images stay images, and video is sized to its shape. `--port 0` picks a free
+port, and the printed URL shows the real port even when output is redirected
+to a log. The URL is correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends
 clickjacking/CSP headers. If you point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. Interrupted

@@ -1251,6 +1251,38 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_studio_auto_resolves_each_input(self):
+        from kestrel.studio import Job, Studio
+        studio = Studio(self.engine, self.tmp / "studio-auto")
+        try:
+            song = studio.inbox / "song.m4a"
+            result = self.run_kestrel("audio", str(self.sample), "-o", str(song),
+                                      "--duration", "0.4")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            photo = studio.inbox / "photo.jpg"
+            result = self.run_kestrel("thumb", str(self.sample), "-o", str(photo))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            clip = studio.inbox / "clip.mp4"
+            shutil.copy(self.sample, clip)
+
+            jobs = {}
+            for source in (song, photo, clip):
+                job = Job(id=source.stem, input=str(source), name=source.name,
+                          output=str(studio.unique_output(source, "auto")),
+                          preset="auto", quality="balanced")
+                studio._work(job, {})
+                jobs[source.name] = job
+            self.assertEqual(Path(jobs["song.m4a"].output).suffix, ".ogg")
+            self.assertEqual(Path(jobs["photo.jpg"].output).suffix, ".jpg")
+            self.assertEqual(Path(jobs["clip.mp4"].output).suffix, ".mp4")
+            for job in jobs.values():
+                self.assertEqual(job.status, "done", (job.name, job.error))
+                self.assertTrue(Path(job.output).is_file(), job.output)
+            self.assertIsNone(self.probe(Path(jobs["song.m4a"].output)).get("video"))
+            self.assertFalse(Path(jobs["photo.jpg"].output).name.endswith(".mp4"))
+        finally:
+            studio.pool.shutdown()
+
     def test_thumb_resizes_a_still_image(self):
         photo = self.tmp / "still-source.jpg"
         self.assertEqual(self.run_kestrel("thumb", str(self.sample), "-o",

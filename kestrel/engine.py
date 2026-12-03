@@ -181,6 +181,16 @@ class Engine:
             self._active = {item for item in self._active if item.poll() is None}
             self._active.add(proc)
 
+    def _forget_process(self, proc: subprocess.Popen) -> None:
+        """Drop a finished process and its pipe so long Studio sessions do not leak."""
+        with self._active_lock:
+            self._active.discard(proc)
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+
     def cancel(self) -> int:
         """Stop every engine process this instance is still running.
 
@@ -408,6 +418,12 @@ class Engine:
                 proc.kill()
                 proc.wait()
                 raise KestrelError("the engine timed out", f"increase the timeout or try a smaller input")
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
+            finally:
+                self._forget_process(proc)
             elapsed = time.monotonic() - started
             errfile.seek(0)
             stderr = errfile.read().decode("utf-8", "replace").strip()
