@@ -33,8 +33,9 @@ No command will replace one of its own input files with an output, even when
 
 - Outputs are written to a sibling temporary file and renamed only on success.
 - An existing output is refused unless `--force` is passed.
-- `--dry-run` describes the planned work and does not encode. With `--json`,
-  the document is the only thing on stdout so tools can parse it.
+- `--dry-run` describes the planned work and does not encode or create output
+  folders. It still refuses an existing file where a folder is required. With
+  `--json`, the document is the only thing on stdout so tools can parse it.
 - `--json` prints a result document on stdout; progress goes to stderr.
 - `--quiet` suppresses everything except errors.
 - `--progress auto|bar|plain|json|none` overrides progress. `auto` uses a bar
@@ -345,8 +346,9 @@ before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.
 A one-shot scan exits 1 when any file failed to convert, so cron and CI can
 notice errors; a continuous watch keeps running and reports each failure.
-`--once --dry-run` previews that scan without encoding or changing state, which
-is useful for checking a preset or folder layout before letting the watch run.
+`--once --dry-run` previews that scan without encoding, creating the output
+folder or changing watch state, which is useful for checking a preset or folder
+layout before letting the watch run.
 `--json` turns stdout into newline-delimited JSON: one `planned`, `converted`,
 `failed` or `skipped` object per file, then a `summary` object with `scanned`,
 `converted`, `planned`, `failed` and `skipped` counts. The human banner is

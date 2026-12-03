@@ -66,9 +66,13 @@ def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str) -
         return out
     if tag:
         return input_path.with_name(f"{input_path.stem}{tag}{suffix}")
+    candidate = input_path.with_name(f"{input_path.stem}{suffix}")
     # Never choose the input itself as the default.  This matters for
-    # `kestrel gif anim.gif` and `kestrel audio song.m4a`.
-    return default_output(input_path, suffix)
+    # `kestrel gif anim.gif` and `kestrel audio song.m4a`; a different
+    # extension such as clip.mp4 -> clip.gif keeps the plain name.
+    if _same_file(input_path, candidate):
+        return default_output(input_path, suffix)
+    return candidate
 
 
 def _validate_multi_output(inputs: list[Path], output: Path | None) -> None:
@@ -737,7 +741,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             ".gif", ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}:
         raise KestrelError("concat output needs a video or audio container",
                           "use -o joined.mp4 (or .mkv, .webm, .mov, .m4a)")
-    ensure_dir(output.parent)
+    ensure_dir(output.parent, create=not opts.dry_run)
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
     _refuse_input_overwrite(inputs, output)
@@ -786,7 +790,10 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                              for key in ("codec", "sample_rate", "channels")):
                 raise KestrelError("the inputs do not share audio format",
                                   "use `--reencode` to normalise codec, sample rate and channels")
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, dir=output.parent,
+        # Keep the concat list in the system temp folder.  The entries are
+        # absolute paths, and this keeps --dry-run free to run before the
+        # output folder exists.
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
                                          encoding="utf-8") as handle:
             for path in inputs:
                 handle.write(f"file '{ffconcat_quote(path.resolve())}'\n")
@@ -1108,7 +1115,6 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         raise KestrelError("--workers must be between 1 and 64",
                           "use 1 to encode one at a time, or 4 for a typical machine")
     _validate_targets(opts.target_size, opts.target_bitrate)
-    ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
     for input_path in opts.inputs:
         if not input_path.exists():
@@ -1129,6 +1135,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
                               "choose a different -o folder such as ./converted")
         jobs.append((input_path, output))
 
+    # A dry run validates the destination but must not create it.
+    ensure_dir(opts.outdir, create=not opts.dry_run)
     if opts.dry_run:
         if not opts.json and not opts.quiet:
             for input_path, output in jobs:
@@ -1328,7 +1336,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if opts.outdir.resolve() == opts.input_dir.resolve():
         raise KestrelError("the output folder is the same as the watched folder",
                           "choose a separate output folder so new encodes are not watched again")
-    ensure_dir(opts.outdir)
+    ensure_dir(opts.outdir, create=not opts.dry_run)
     state_path = opts.outdir / ".kestrel-watch.json"
     state: dict = {"processed": {}}
     rebuilt = False

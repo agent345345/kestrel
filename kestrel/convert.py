@@ -946,7 +946,9 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
                           "choose another name with -o, or pass --force to replace it")
     if output.resolve() == Path(opts.inputs[0]).resolve():
         raise KestrelError("input and output are the same file", "pick another output name")
-    ensure_dir(output.parent)
+    # A dry run validates the destination but does not create it: previewing
+    # must leave the filesystem unchanged.
+    ensure_dir(output.parent, create=not opts.dry_run)
     if opts.dry_run:
         if not opts.json and not opts.quiet:
             for command in plan.commands:

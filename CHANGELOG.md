@@ -82,6 +82,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `--dry-run` is now side-effect-free for `convert`, `trim`, `concat`, `batch`
+  and `watch`: it validates the destination but does not create output folders
+  or write watch state. A file where a folder belongs is still refused.
 - `audio song.m4a` and `gif animation.gif` no longer choose the input itself
   as the default output; they write `song-kestrel.m4a` or
   `animation-kestrel.gif`, matching `convert`.

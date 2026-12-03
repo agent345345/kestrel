@@ -705,6 +705,43 @@ class ExtendedEndToEndTests(unittest.TestCase):
             except json.JSONDecodeError as exc:
                 self.fail(f"{args[0]} --dry-run --json printed non-JSON: {exc}: {result.stdout[:120]}")
 
+    def test_dry_run_does_not_create_output_folders(self):
+        root = self.tmp / "dry-side-effects"
+        watch_in = self.tmp / "dry-watch-in"
+        watch_in.mkdir()
+        shutil.copy(self.sample, watch_in / "clip.mp4")
+        cases = [
+            ("convert", str(self.sample), "-o", str(root / "convert" / "out.mp4"),
+             "-p", "web"),
+            ("trim", str(self.sample), "-o", str(root / "trim" / "out.mp4"),
+             "--duration", "0.2"),
+            ("concat", str(self.sample), str(self.sample),
+             "-o", str(root / "concat" / "out.mp4")),
+            ("batch", str(self.sample), "-o", str(root / "batch")),
+            ("watch", str(watch_in), "-o", str(root / "watch"), "--once"),
+        ]
+        for args in cases:
+            result = self.run_kestrel(*args, "--dry-run")
+            self.assertEqual(result.returncode, 0, (args, result.stderr))
+            self.assertFalse(root.exists(), args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
+        blocker = self.tmp / "dry-blocker"
+        blocker.write_text("not a folder")
+        blockers = [
+            ("convert", str(self.sample), "-o", str(blocker / "out.mp4"),
+             "-p", "web"),
+            ("concat", str(self.sample), str(self.sample),
+             "-o", str(blocker / "out.mp4")),
+            ("batch", str(self.sample), "-o", str(blocker)),
+            ("watch", str(watch_in), "-o", str(blocker), "--once"),
+        ]
+        for args in blockers:
+            result = self.run_kestrel(*args, "--dry-run")
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("not a folder", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
     def test_explain_json_works_anywhere(self):
         command = ("-i", "in.mov", "-c:v", "libx264", "out.mp4")
         first = self.run_kestrel("explain", "--json", "--", *command)
@@ -1413,6 +1450,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("input and output are the same file", result.stderr)
 
     def test_default_audio_and_gif_outputs_do_not_replace_inputs(self):
+        folder = self.tmp / "default-names"
+        folder.mkdir()
+        clip = folder / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        result = self.run_kestrel("audio", str(clip), "--duration", "0.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((folder / "clip.m4a").exists())
+        self.assertFalse((folder / "clip-kestrel.m4a").exists())
+        result = self.run_kestrel("gif", str(clip), "--duration", "0.2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((folder / "clip.gif").exists())
+        self.assertFalse((folder / "clip-kestrel.gif").exists())
+
         sound = self.tmp / "song.m4a"
         self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(sound),
                                           "--duration", "0.3", "--force").returncode, 0)
@@ -1987,6 +2037,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(events[0]["output"],
                          str((outdir / "clip.mp4").resolve()))
         self.assertEqual(events[1]["planned"], 1)
+        self.assertFalse(outdir.exists())
         self.assertFalse((outdir / "clip.mp4").exists())
         self.assertFalse((outdir / ".kestrel-watch.json").exists())
 

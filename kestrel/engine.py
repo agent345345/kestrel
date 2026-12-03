@@ -44,8 +44,17 @@ class EngineNotFound(KestrelError):
         )
 
 
-def ensure_dir(path: Path, label: str = "output folder") -> None:
-    """Create a directory, turning common filesystem errors into clear hints."""
+def ensure_dir(path: Path, label: str = "output folder", create: bool = True) -> None:
+    """Create a directory, turning common filesystem errors into clear hints.
+
+    ``create=False`` validates an existing path without touching the
+    filesystem; dry runs use it to catch a file where a folder belongs.
+    """
+    if not create:
+        if path.exists() and not path.is_dir():
+            raise KestrelError(f"{label} is not a folder: {path}",
+                              "remove the file or choose a different path")
+        return
     try:
         path.mkdir(parents=True, exist_ok=True)
     except FileExistsError:
