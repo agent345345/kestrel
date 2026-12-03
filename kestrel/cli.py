@@ -402,7 +402,7 @@ def cmd_convert(args) -> int:
 
 
 def cmd_probe(args) -> int:
-    return probe_paths(_engine(args), [Path(p).expanduser() for p in args.inputs],
+    return probe_paths(_engine(args), _expand_inputs(args.inputs),
                        as_json=args.json, summary=args.summary)
 
 

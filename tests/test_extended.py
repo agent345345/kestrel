@@ -387,6 +387,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(info["encoders"]["h264"])
         self.assertTrue(info["filters"]["scale"])
 
+    def test_probe_expands_globs(self):
+        for name in ("glob-one.mp4", "glob-two.mp4"):
+            shutil.copy(self.sample, self.tmp / name)
+        result = self.run_kestrel("probe", str(self.tmp / "glob-*.mp4"), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(sorted(item["name"] for item in payload),
+                         ["glob-one.mp4", "glob-two.mp4"])
+
     def test_config_json_round_trip(self):
         config = self.tmp / "kestrel-config.toml"
         env = {"KESTREL_CONFIG": str(config)}
