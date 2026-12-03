@@ -82,7 +82,8 @@ encoders are rejected before the engine runs, with a hint rather than an
 FFmpeg error. A loudness target outside -70…-5 LUFS is refused too.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
 needs one of them, and `--start` beyond the clip's duration is refused
-instead of producing an empty or full-length file.
+instead of producing an empty or full-length file. `-o` and `--outdir`
+cannot be combined.
 
 Examples:
 

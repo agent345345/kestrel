@@ -540,6 +540,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no video track", result.stdout)
         self.assertIn("1 of 1 presets failed", result.stdout)
 
+    def test_output_and_outdir_cannot_be_combined(self):
+        result = self.run_kestrel("convert", str(self.sample),
+                                  "-o", str(self.tmp / "one.mp4"),
+                                  "--outdir", str(self.tmp / "outbox"), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot be combined", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse((self.tmp / "one.mp4").exists())
+
     def test_non_media_outputs_get_a_hint(self):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.txt"),
                                   "--duration", "0.2", "--force")

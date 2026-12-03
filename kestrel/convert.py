@@ -832,6 +832,9 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
         raise KestrelError(f"unknown quality {opts.quality!r}", "choose high, balanced or small")
     if not opts.inputs:
         raise KestrelError("no input files", "usage: kestrel convert INPUT [-o OUTPUT] --preset web")
+    if opts.output and opts.outdir:
+        raise KestrelError("-o and --outdir cannot be combined",
+                          "use -o for one output, or --outdir for generated names")
     for path in opts.inputs:
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "check the path and quote names with spaces")

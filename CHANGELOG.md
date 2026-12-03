@@ -61,6 +61,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `convert -o FILE --outdir DIR` is refused instead of silently ignoring the
+  explicit output filename.
 - A recipe step with an unknown `op` is reported by name instead of a
   misleading "has no input" message.
 - The studio rejects a JSON request body that is not an object with a clear
