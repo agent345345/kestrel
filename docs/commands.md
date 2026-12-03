@@ -323,7 +323,9 @@ subdirectories are created automatically. The output folder must differ from
 the folder holding the sources, so a batch can never overwrite its inputs.
 With the default `auto` preset, audio-only sources keep an audio name such as
 `song.ogg` instead of being written to a `.mp4` file, and still images keep a
-still-image name such as `photo.jpg` instead of becoming one-frame videos.
+still-image name such as `photo.jpg` instead of becoming one-frame videos. A
+video size or bitrate target is ignored for those stills rather than failing
+them, so a mixed folder still converts cleanly.
 
 ## watch
 
@@ -347,7 +349,8 @@ Recursive watches preserve the input layout (`a/clip.mp4` becomes
 disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 `clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
 With the default `auto` preset, audio-only sources keep an audio name such as
-`song.ogg`, and still images keep a still-image name such as `photo.jpg`.
+`song.ogg`, and still images keep a still-image name such as `photo.jpg`; the
+size/bitrate target is ignored for those stills.
 `--target-size` applies the same per-file two-pass cap as `kestrel batch`, and
 `--target-bitrate` applies the same fixed per-file rate; they are mutually
 exclusive. A malformed or zero target fails at startup, even when the folder is
@@ -455,7 +458,8 @@ kestrel studio [--port 8765] [--host 127.0.0.1] [--dir DIR] [--no-open]
 Starts the local drag-and-drop studio. Binds to localhost by default; uploads
 and outputs stay in `--dir`. The `auto` preset resolves per uploaded file,
 just as it does in `batch` and `watch`: audio-only files stay audio, still
-images stay images, and video is sized to its shape. `--port 0` picks a free
+images stay images and ignore a video size target, and video is sized to its
+shape. `--port 0` picks a free
 port, and the printed URL shows the real port even when output is redirected
 to a log. The URL is correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends

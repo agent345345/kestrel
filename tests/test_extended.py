@@ -1270,7 +1270,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
                 job = Job(id=source.stem, input=str(source), name=source.name,
                           output=str(studio.unique_output(source, "auto")),
                           preset="auto", quality="balanced")
-                studio._work(job, {})
+                studio._work(job, {"target_size": "80K"} if source == photo else {})
                 jobs[source.name] = job
             self.assertEqual(Path(jobs["song.m4a"].output).suffix, ".ogg")
             self.assertEqual(Path(jobs["photo.jpg"].output).suffix, ".jpg")
@@ -1970,6 +1970,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
         for name in ("photo.jpg", "graphic.png", "clip.mp4"):
             self.assertTrue((watch_out / name).is_file(), name)
         self.assertFalse((watch_out / "photo.mp4").exists())
+
+        # A video size budget cannot apply to a photo; auto ignores it there
+        # instead of failing the stills in an otherwise video batch.
+        sized_out = self.tmp / "auto-still-sized"
+        result = self.run_kestrel("batch", str(inbox), "-o", str(sized_out),
+                                  "-p", "auto", "--target-size", "80K", "-j", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((sized_out / "photo.jpg").is_file())
+        self.assertTrue((sized_out / "clip.mp4").is_file())
+        sized_watch = self.tmp / "auto-still-sized-watch"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(sized_watch),
+                                  "-p", "auto", "--target-size", "80K", "--once")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((sized_watch / "photo.jpg").is_file())
+        self.assertTrue((sized_watch / "clip.mp4").is_file())
 
     def test_batch_reports_an_empty_folder(self):
         empty = self.tmp / "batch-empty"

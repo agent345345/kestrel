@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import presets as preset_mod
@@ -1254,8 +1254,13 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             if chosen.name == "auto":
                 chosen = resolve_auto(engine, input_path, conv)
                 conv.preset = chosen.name
-            plan = build_plan(engine, input_path, chosen, conv)
-            result = _execute(engine, plan, conv, palette, silent=True)
+            run_opts = conv
+            if preset.name == "auto" and chosen.kind == "thumbnail":
+                # Auto turned a photo into a still; a video size or bitrate
+                # budget has no meaning there, so keep the photo out of it.
+                run_opts = replace(conv, target_size=None, target_bitrate=None)
+            plan = build_plan(engine, input_path, chosen, run_opts)
+            result = _execute(engine, plan, run_opts, palette, silent=True)
             status = "done"
             error = None
         except KestrelError as exc:
@@ -1537,8 +1542,12 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     if chosen.name == "auto":
                         chosen = resolve_auto(engine, path, conv)
                         conv.preset = chosen.name
-                    plan = build_plan(engine, path, chosen, conv)
-                    result = _execute(engine, plan, conv, palette, silent=True)
+                    run_opts = conv
+                    if preset.name == "auto" and chosen.kind == "thumbnail":
+                        run_opts = replace(conv, target_size=None,
+                                           target_bitrate=None)
+                    plan = build_plan(engine, path, chosen, run_opts)
+                    result = _execute(engine, plan, run_opts, palette, silent=True)
                     processed[key] = {"mtime": stamp, "status": "done",
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation,

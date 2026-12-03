@@ -17,7 +17,7 @@ import urllib.parse
 import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -237,7 +237,10 @@ class Studio:
             preset = PRESETS[job.preset]
             if preset.name == "auto":
                 preset = resolve_auto(self.engine, Path(job.input), opts)
-            plan = build_plan(self.engine, Path(job.input), preset, opts)
+            run_opts = opts
+            if PRESETS[job.preset].name == "auto" and preset.kind == "thumbnail":
+                run_opts = replace(opts, target_size=None, target_bitrate=None)
+            plan = build_plan(self.engine, Path(job.input), preset, run_opts)
             job.duration = plan.duration_us / 1e6 if plan.duration_us else None
 
             def on_progress(percent, update, pass_index, pass_count):
@@ -245,7 +248,7 @@ class Studio:
                 job.speed = update.speed
                 job.stage = f"pass {pass_index}/{pass_count}" if pass_count > 1 else "encoding"
 
-            result = _execute(self.engine, plan, opts, Palette(enabled=False), silent=True,
+            result = _execute(self.engine, plan, run_opts, Palette(enabled=False), silent=True,
                               on_progress=on_progress)
             job.status = "done"
             job.percent = 100.0
