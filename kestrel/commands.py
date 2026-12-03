@@ -24,6 +24,7 @@ from .convert import (
     ConvertOptions,
     _available_output,
     _execute,
+    _parse_bitrate,
     _valid_bitrate,
     _valid_lufs,
     build_plan,
@@ -570,6 +571,12 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
     if opts.bitrate and not _valid_bitrate(opts.bitrate):
         raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
                           "use 128k, 192k or 320k")
+    if opts.bitrate and not 8 <= _parse_bitrate(opts.bitrate) <= 1536:
+        raise KestrelError(f"audio bitrate {opts.bitrate} is outside the usable range",
+                          "choose between 8k and 1536k, such as 128k or 320k")
+    if opts.bitrate and codec in {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}:
+        raise KestrelError(f"{codec} is lossless and has no bitrate target",
+                          "drop --bitrate, or choose a lossy .m4a, .mp3, .opus or .ogg output")
     if not _valid_lufs(opts.target_lufs):
         raise KestrelError("loudness target must be between -70 and -5 LUFS",
                           "use -16 for podcasts or -14 for streaming")

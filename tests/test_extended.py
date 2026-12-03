@@ -810,6 +810,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(mp4.returncode, 0, mp4.stderr)
         self.assertIn("+faststart", mp4.stdout)
 
+    def test_audio_bitrate_ranges_are_validated(self):
+        for bitrate in ("1", "999G"):
+            result = self.run_kestrel("audio", str(self.sample), "-o",
+                                      str(self.tmp / "bad.m4a"), "--bitrate", bitrate,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, bitrate)
+            self.assertIn("outside the usable range", result.stderr, bitrate)
+            self.assertNotIn("Traceback", result.stderr, bitrate)
+        lossless = self.run_kestrel("audio", str(self.sample), "-o",
+                                    str(self.tmp / "bad.flac"), "--bitrate", "128k",
+                                    "--dry-run")
+        self.assertEqual(lossless.returncode, 2)
+        self.assertIn("lossless", lossless.stderr)
+        valid = self.run_kestrel("audio", str(self.sample), "-o",
+                                 str(self.tmp / "good.m4a"), "--bitrate", "96k",
+                                 "--dry-run")
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertIn("-b:a 96k", valid.stdout)
+
     def test_gif_and_contact_sheet(self):
         gif = self.tmp / "anim.gif"
         sheet = self.tmp / "sheet.jpg"

@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel audio` validates explicit bitrates like `convert` does: values
+  outside 8k–1536k are refused, and a bitrate on lossless FLAC or PCM output
+  is refused instead of being passed to the encoder and ignored.
 - `convert` refuses audio options on files without audio (`--loudnorm`,
   `--audio-codec`, `--audio-bitrate`), `--no-audio` combined with those
   options, and audio overrides on GIF/still output instead of ignoring them.
