@@ -61,6 +61,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Oversized or non-finite time and size values are rejected with a clear
+  `kestrel: error` instead of a traceback or an opaque FFmpeg failure.
+  `parse_time` now refuses negative, infinite and `nan` durations, and
+  `parse_size` caps budgets at 1 PiB.
 - A config path that points at a directory or an unreadable file now produces
   a warning and safe defaults for ordinary commands, and a clean error for
   `config set`/`config init`, instead of a traceback. An unwritable config

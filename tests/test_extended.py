@@ -37,6 +37,17 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertEqual(util.parse_time("1:02:03"), 3723)
         self.assertAlmostEqual(util.parse_time("0.5"), 0.5)
 
+    def test_parse_time_rejects_non_finite_and_negative_values(self):
+        for value in ("9" * 400, float("inf"), float("nan"), -1):
+            with self.assertRaises(ValueError, msg=repr(value)[:20]):
+                util.parse_time(value)
+
+    def test_parse_size_rejects_oversized_values(self):
+        for value in ("9" * 400 + "G", 1 << 60, -5):
+            with self.assertRaises(ValueError, msg=repr(value)[:20]):
+                util.parse_size(value)
+        self.assertEqual(util.parse_size("25M"), 25 * 1024**2)
+
     def test_human_duration(self):
         self.assertEqual(util.human_duration(0), "00:00")
         self.assertEqual(util.human_duration(3723), "1:02:03")

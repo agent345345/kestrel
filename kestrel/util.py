@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shlex
@@ -112,42 +113,53 @@ def human_duration(seconds: float | None, milliseconds: bool = False) -> str:
 def parse_time(value: str | float | int) -> float:
     """Parse '90', '1:30', '00:01:30.5', '250ms', '2m', '1m30s' into seconds."""
     if isinstance(value, (int, float)):
-        return float(value)
-    text = str(value).strip().lower()
-    if not text:
-        raise ValueError("time cannot be empty")
-    if ":" in text:
-        parts = text.split(":")
-        try:
-            if len(parts) == 2:
-                minutes, seconds = parts
-                return int(minutes) * 60 + float(seconds)
-            if len(parts) == 3:
-                hours, minutes, seconds = parts
-                return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
-        except ValueError:
-            pass
-        raise ValueError(f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)")
-    # 1h2m3.5s, 2m30s, 250ms, 90s
-    if re.fullmatch(r"(?:\d+(?:\.\d+)?\s*[hms])+", text):
-        total = 0.0
-        for amount, unit in re.findall(r"(\d+(?:\.\d+)?)\s*([hms])", text):
-            total += float(amount) * {"h": 3600.0, "m": 60.0, "s": 1.0}[unit]
-        return total
-    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)?", text)
-    if not match:
-        raise ValueError(f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)")
-    amount = float(match.group(1))
-    unit = match.group(2) or "s"
-    return amount * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+        seconds = float(value)
+    else:
+        text = str(value).strip().lower()
+        if not text:
+            raise ValueError("time cannot be empty")
+        if ":" in text:
+            parts = text.split(":")
+            try:
+                if len(parts) == 2:
+                    minutes, seconds_text = parts
+                    seconds = int(minutes) * 60 + float(seconds_text)
+                elif len(parts) == 3:
+                    hours, minutes, seconds_text = parts
+                    seconds = int(hours) * 3600 + int(minutes) * 60 + float(seconds_text)
+                else:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(
+                    f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)") from None
+        elif re.fullmatch(r"(?:\d+(?:\.\d+)?\s*[hms])+", text):
+            # 1h2m3.5s, 2m30s, 250ms, 90s
+            seconds = 0.0
+            for amount, unit in re.findall(r"(\d+(?:\.\d+)?)\s*([hms])", text):
+                seconds += float(amount) * {"h": 3600.0, "m": 60.0, "s": 1.0}[unit]
+        else:
+            match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)?", text)
+            if not match:
+                raise ValueError(f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)")
+            amount = float(match.group(1))
+            unit = match.group(2) or "s"
+            seconds = amount * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
+    if not math.isfinite(seconds):
+        raise ValueError(f"cannot understand time {value!r} (use a finite number such as 90)")
+    if seconds < 0:
+        raise ValueError(f"cannot understand time {value!r} (time cannot be negative)")
+    return seconds
 
 
 _SIZE_RE = re.compile(r"^\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<u>b|k|kb|kib|m|mb|mib|g|gb|gib)?\s*$", re.IGNORECASE)
+MAX_SIZE_BYTES = 1 << 50  # 1 PiB; far beyond any real media file
 
 
 def parse_size(value: str | int) -> int:
     """Parse '25M', '700 MiB', '1.5GB' into bytes."""
     if isinstance(value, int):
+        if value < 0 or value > MAX_SIZE_BYTES:
+            raise ValueError(f"size {value!r} is out of range (maximum 1 PiB)")
         return value
     match = _SIZE_RE.match(str(value))
     if not match:
@@ -159,7 +171,10 @@ def parse_size(value: str | int) -> int:
         "m": 1024**2, "mb": 1000**2, "mib": 1024**2,
         "g": 1024**3, "gb": 1000**3, "gib": 1024**3,
     }
-    return int(amount * factors[unit])
+    size = amount * factors[unit]
+    if not math.isfinite(size) or size > MAX_SIZE_BYTES:
+        raise ValueError(f"size {value!r} is too large (maximum 1 PiB)")
+    return int(size)
 
 
 def parse_ratio(value: str) -> float:
