@@ -325,7 +325,7 @@ class EndToEndTests(unittest.TestCase):
         env["KESTREL_PROBE"] = str(self.engine.probe_path)
         result = subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), "doctor"],
                                 capture_output=True, text=True, env=env, timeout=60)
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 127)
         self.assertIn("engine not found", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         env["KESTREL_ENGINE"] = str(self.engine.path)
@@ -399,6 +399,59 @@ class StudioTests(unittest.TestCase):
         from kestrel import studio
         self.assertTrue(hasattr(studio, "Studio"))
         self.assertTrue((ROOT / "kestrel" / "web" / "index.html").exists())
+
+    def test_studio_byte_ranges(self):
+        from kestrel.studio import parse_byte_range
+        self.assertIsNone(parse_byte_range(None, 10))
+        self.assertIsNone(parse_byte_range("items=0-4", 10))
+        self.assertIsNone(parse_byte_range("bytes=abc-def", 10))
+        self.assertIsNone(parse_byte_range("bytes=1", 10))
+        self.assertIsNone(parse_byte_range("bytes=0-1,4-5", 10))
+        self.assertEqual(parse_byte_range("bytes=0-4", 10), (0, 4, 206))
+        self.assertEqual(parse_byte_range("bytes=5-", 10), (5, 9, 206))
+        self.assertEqual(parse_byte_range("bytes=0-99", 10), (0, 9, 206))
+        self.assertEqual(parse_byte_range("bytes=-4", 10), (6, 9, 206))
+        self.assertEqual(parse_byte_range("bytes=-99", 10), (0, 9, 206))
+        for header in ("bytes=-0", "bytes=10-", "bytes=5-2"):
+            self.assertEqual(parse_byte_range(header, 10)[2], 416, header)
+        for header in ("bytes=0-", "bytes=0-1", "bytes=-1"):
+            self.assertEqual(parse_byte_range(header, 0)[2], 416, header)
+
+    def test_studio_media_ranges_and_unsatisfiable_requests(self):
+        from kestrel import studio
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-range-"))
+        try:
+            media = directory / "clip.mp4"
+            media.write_bytes(b"0123456789")
+            app = studio.Studio(None, directory)
+            app.jobs["abc"] = studio.Job(id="abc", input="in.mp4", name="clip.mp4",
+                                         output=str(media), preset="web",
+                                         quality="balanced", status="done")
+
+            def request(range_header: str):
+                handler = object.__new__(studio.Handler)
+                handler.studio = app
+                handler.headers = {"Range": range_header}
+                handler.command = "GET"
+                handler.wfile = io.BytesIO()
+                sent = []
+                handler.send_response = lambda code, message=None: sent.append((code, []))
+                handler.send_header = lambda name, value: sent[-1][1].append((name, value))
+                handler.end_headers = lambda: None
+                handler._serve_media("/api/jobs/abc/media")
+                headers = dict(sent[0][1])
+                return sent[0][0], headers, handler.wfile.getvalue()
+
+            status, headers, body = request("bytes=-4")
+            self.assertEqual(status, 206)
+            self.assertEqual(headers["Content-Range"], "bytes 6-9/10")
+            self.assertEqual(body, b"6789")
+            status, headers, body = request("bytes=10-")
+            self.assertEqual(status, 416)
+            self.assertEqual(headers["Content-Range"], "bytes */10")
+            self.assertEqual(body, b"")
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
 
     def test_interrupted_upload_removes_partial_file(self):
         from kestrel import studio

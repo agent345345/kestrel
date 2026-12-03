@@ -72,6 +72,49 @@ def request_guard(headers, loopback_only: bool) -> str | None:
     return None
 
 
+def parse_byte_range(header: str | None, size: int) -> tuple[int, int, int] | None:
+    """Parse one HTTP byte range into an inclusive ``(start, end, status)``.
+
+    Returns ``None`` when the header should be ignored and the whole file
+    served: no header, another unit, multiple ranges, or malformed syntax.
+    A syntactically valid but unsatisfiable range returns status 416.
+    """
+    if not header:
+        return None
+    unit, sep, spec = header.partition("=")
+    if not sep or unit.strip().lower() != "bytes":
+        return None
+    spec = spec.strip()
+    if "," in spec:
+        return None  # multipart ranges are not worth supporting here
+    begin, dash, finish = spec.partition("-")
+    if not dash:
+        return None
+    begin, finish = begin.strip(), finish.strip()
+    if begin == "":
+        if not finish.isdigit():
+            return None
+        suffix = int(finish)
+        if suffix <= 0 or size <= 0:
+            return (0, -1, 416)
+        return (max(size - suffix, 0), size - 1, 206)
+    if not begin.isdigit():
+        return None
+    start = int(begin)
+    if finish == "":
+        end = size - 1
+    elif finish.isdigit():
+        end = int(finish)
+    else:
+        return None
+    if size <= 0 or start >= size:
+        return (0, -1, 416)
+    end = min(end, size - 1)
+    if end < start:
+        return (0, -1, 416)
+    return (start, end, 206)
+
+
 def requested_paths(payload: dict) -> list[Path]:
     """Validate the paths array from a Studio job request."""
     raw = payload.get("paths")
@@ -543,18 +586,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         size = media.stat().st_size
         content_type = mimetypes.guess_type(media.name)[0] or "application/octet-stream"
-        range_header = self.headers.get("Range")
-        start, end = 0, size - 1
-        status = 200
-        if range_header and range_header.startswith("bytes="):
-            try:
-                begin, _, finish = range_header[6:].partition("-")
-                start = int(begin) if begin else 0
-                end = int(finish) if finish else size - 1
-                end = min(end, size - 1)
-                status = 206
-            except ValueError:
-                pass
+        parsed = None if self.command == "HEAD" else parse_byte_range(
+            self.headers.get("Range"), size)
+        if parsed and parsed[2] == 416:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        start, end, status = parsed or (0, size - 1, 200)
         length = max(0, end - start + 1)
         self.send_response(status)
         self.send_header("Content-Type", content_type)

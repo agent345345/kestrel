@@ -138,6 +138,11 @@ FFmpeg 7.0.2 engine.
 - Recipe `engine` steps no longer pass the output path twice when the
   documented `{output}` placeholder is used. A misplaced placeholder is
   refused, and `--dry-run` shows the complete command including the output.
+- A missing or non-executable engine path now exits `127` as documented, so a
+  script can tell an installation problem from bad arguments.
+- Studio's media endpoint now honours suffix byte ranges, clamps oversized end
+  offsets, and answers unsatisfiable ranges with `416` and
+  `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.
 - The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to

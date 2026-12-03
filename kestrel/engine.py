@@ -215,10 +215,12 @@ class Engine:
             candidate = Path(requested).expanduser()
             if not candidate.exists():
                 raise KestrelError(f"engine not found: {candidate}",
-                                  "check --engine or unset KESTREL_ENGINE to use the bundled build")
+                                  "check --engine or unset KESTREL_ENGINE to use the bundled build",
+                                  code=127)
             if not candidate.is_file() or not os.access(candidate, os.X_OK):
                 raise KestrelError(f"engine is not executable: {candidate}",
-                                  "fix its permissions or choose another binary")
+                                  "fix its permissions or choose another binary",
+                                  code=127)
         for candidate in engine_candidates(str(explicit) if explicit else None):
             if candidate.exists() and os.access(candidate, os.X_OK):
                 return candidate
