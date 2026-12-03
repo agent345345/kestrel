@@ -191,6 +191,13 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.load()
 
+    def test_set_repairs_an_invalid_file(self):
+        self.path.write_text('workers = 0\nquality = "nope"\n', encoding="utf-8")
+        config.set_value("workers", "3")
+        values = config.load()
+        self.assertEqual(values["workers"], 3)
+        self.assertEqual(values["quality"], "balanced")
+
 
 class CompletionTests(unittest.TestCase):
     def test_all_shells_mention_core_commands(self):
@@ -481,6 +488,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, value)
             self.assertIn("between -1 and 65535", result.stderr, value)
             self.assertNotIn("Traceback", result.stderr, value)
+
+    def test_subtitle_file_implies_burn(self):
+        subtitles = self.tmp / "subs.srt"
+        subtitles.write_text("1\n00:00:00,000 --> 00:00:00,800\nHello Kestrel\n",
+                             encoding="utf-8")
+        result = self.run_kestrel("convert", str(self.sample),
+                                  "-o", str(self.tmp / "subbed.mp4"),
+                                  "--subtitle-file", str(subtitles), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("subtitles=", result.stdout)
 
     def test_watch_and_bench_reject_bad_intervals(self):
         result = self.run_kestrel("watch", str(self.tmp), "--once", "--interval", "0")

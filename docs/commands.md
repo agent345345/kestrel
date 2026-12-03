@@ -61,7 +61,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--two-pass` | Force two passes for a bitrate target |
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
 | `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
-| `--burn-subtitles`, `--subtitle-file FILE` | Burn embedded or external subtitles |
+| `--burn-subtitles`, `--subtitle-file FILE` | Burn embedded or external subtitles; a file alone implies burn |
 | `--tonemap` | Convert HDR to SDR |
 | `--rotate 90\|180\|270`, `--flip h\|v` | Geometry |
 | `--speed 0.25…4` | Retime video and audio |

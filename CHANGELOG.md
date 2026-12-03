@@ -60,6 +60,9 @@ FFmpeg 7.0.2 engine.
 - `config set` validates ranges and choices (`workers` 1–64, `studio_port`
   1–65535, `preset`, `quality`, `progress`), and a hand-edited invalid config
   warns and falls back to defaults instead of breaking a later command.
+  `config set` can also repair such a file without editing it by hand.
+- `--subtitle-file` is validated before encoding and implies subtitle burning,
+  so a lone file path is no longer silently ignored.
 - `watch` rejects a zero/negative `--interval` or negative `--settle` instead
   of busy-looping or crashing inside `time.sleep`.
 - `bench` rejects unknown presets and non-positive `--seconds` before starting

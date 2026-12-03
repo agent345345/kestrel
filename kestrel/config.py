@@ -79,7 +79,7 @@ def _simple_parse(text: str) -> dict[str, Any]:
     return data
 
 
-def load() -> dict[str, Any]:
+def load(strict: bool = True) -> dict[str, Any]:
     path = config_path()
     data: dict[str, Any] = {}
     if path.exists():
@@ -103,7 +103,9 @@ def load() -> dict[str, Any]:
         try:
             merged[key] = validate_value(key, value)
         except ValueError as exc:
-            raise ValueError(f"invalid config value {key!r}: {exc}") from None
+            if strict:
+                raise ValueError(f"invalid config value {key!r}: {exc}") from None
+            merged[key] = DEFAULTS[key]
     return merged
 
 
@@ -171,6 +173,6 @@ def set_value(key: str, value: str) -> Path:
     key = ALIASES.get(key, key)
     if key not in DEFAULTS:
         raise KeyError(f"unknown config key {key!r} (choose from {', '.join(sorted(DEFAULTS))})")
-    values = load()
+    values = load(strict=False)
     values[key] = validate_value(key, value)
     return save(values)

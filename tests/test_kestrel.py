@@ -293,6 +293,7 @@ class EndToEndTests(unittest.TestCase):
             (("--audio-codec", "nope"), "audio encoder"),
             (("--resolution", "99999x99999"), "outside the supported range"),
             (("--loudnorm-target", "999"), "loudness target"),
+            (("--subtitle-file", str(self.tmp / "missing.srt")), "subtitle file not found"),
         ]
         for extra, needle in cases:
             result = self.run_kestrel("convert", str(self.sample), "-o", str(out),

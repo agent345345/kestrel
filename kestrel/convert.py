@@ -303,6 +303,15 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
 
 
 def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions) -> Plan:
+    if opts.subtitle_file:
+        subtitle_path = Path(opts.subtitle_file).expanduser()
+        if not subtitle_path.exists():
+            raise KestrelError(f"subtitle file not found: {subtitle_path}",
+                              "check the path, or drop --burn-subtitles")
+        if not subtitle_path.is_file():
+            raise KestrelError(f"not a subtitle file: {subtitle_path}",
+                              "pass an .srt, .ass or .vtt file")
+        opts = replace(opts, burn_subtitles=True, subtitle_file=str(subtitle_path))
     if opts.quality not in preset_mod.QUALITY_CHOICES:
         raise KestrelError(f"unknown quality {opts.quality!r}",
                           "choose high, balanced or small")
@@ -350,6 +359,9 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if float(opts.loudnorm_target) != -16.0 and not opts.loudnorm:
         opts = replace(opts, loudnorm=True)
     info = summarize(engine, input_path)
+    if opts.burn_subtitles and not opts.subtitle_file and not info.get("subtitles"):
+        raise KestrelError(f"{input_path.name} has no subtitle stream",
+                          "pass --subtitle-file FILE to burn an external subtitle")
     output = _output_for(input_path, preset, opts)
     suffix = output.suffix.lower()
     start, duration, time_args = _time_window(opts)
@@ -815,12 +827,6 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
                           "use --outdir DIR or pass a directory to -o")
     if opts.speed is not None and not (0.25 <= opts.speed <= 4.0):
         raise KestrelError("--speed must be between 0.25 and 4", "use 0.5 for half speed or 2 for double")
-    if opts.burn_subtitles and not opts.subtitle_file:
-        # Validate that an embedded subtitle exists, with a friendly message.
-        info = summarize(engine, opts.inputs[0])
-        if not info.get("subtitles"):
-            raise KestrelError(f"{opts.inputs[0].name} has no subtitle stream",
-                              "pass --subtitle-file FILE to burn an external subtitle")
 
     results: list[dict] = []
     used_outputs: set[str] = set()
