@@ -136,7 +136,8 @@ kestrel gif INPUT [-o OUTPUT] [--start T] [--duration T] [--fps 12] [--width 720
 
 Generates a palette from the clip, then dithers with it. `--loop 0` loops
 forever; `--loop 3` plays four times (`-1`…`65535`). Lower `--colors` for
-smaller files. The output must be a `.gif`.
+smaller files. The output must be a `.gif`, and the input must have a video
+track (use `audio` for sound-only files).
 
 ## thumb
 
@@ -151,7 +152,8 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
   `--grid 3x3` when no grid is given. Cannot be combined with `--smart`.
 - `--smart`: picks scene changes (up to six frames).
 - `--width` must be between 16 and 3840 pixels. An explicit `-o` needs an
-  image extension such as `.jpg`, `.png` or `.webp`.
+  image extension such as `.jpg`, `.png` or `.webp`. The input must have a
+  video track; sound-only files belong to `audio`.
 
 ## audio
 
@@ -207,7 +209,8 @@ Inputs from one folder keep plain basenames (`clip.mp4`). Inputs from several
 folders keep their layout relative to the common parent
 (`a/clip.mp4`, `b/clip.mp4`), and sources whose names would still collide get
 their source extension appended (`clip-mov.mp4`, `clip-mkv.mp4`). Output
-subdirectories are created automatically.
+subdirectories are created automatically. The output folder must differ from
+the folder holding the sources, so a batch can never overwrite its inputs.
 
 ## watch
 

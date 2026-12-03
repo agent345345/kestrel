@@ -57,6 +57,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch` refuses an output folder that would overwrite its input files,
+  before any job runs, instead of partially converting in place.
+- `thumb` and `gif` explain that the input needs a video track when handed an
+  audio-only file, rather than surfacing an opaque FFmpeg stream error.
 - `trim` stream copy now checks that the target container can actually hold
   the source codecs (H.264 cannot go into WebM, AAC cannot go into MP3) and
   suggests `--reencode`, `gif`, `audio` or `thumb` instead of failing inside

@@ -448,6 +448,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_thumb_and_gif_need_a_video_track(self):
+        sound = self.tmp / "sound.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                  "--duration", "0.3", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cases = [
+            (("thumb", str(sound), "-o", str(self.tmp / "still.jpg"), "--force"),
+             "thumbnails need a video stream"),
+            (("gif", str(sound), "-o", str(self.tmp / "loop.gif"), "--duration", "0.1",
+              "--force"), "GIFs need a video stream"),
+        ]
+        for args, needle in cases:
+            result = self.run_kestrel(*args)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn("no video track", result.stderr, args)
+            self.assertIn(needle, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
+    def test_batch_refuses_to_overwrite_sources(self):
+        folder = self.tmp / "batch-in"
+        folder.mkdir()
+        source = folder / self.sample.name
+        shutil.copy2(self.sample, source)
+        before = source.read_bytes()
+        result = self.run_kestrel("batch", str(folder), "-o", str(folder), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("would overwrite the source files", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(source.read_bytes(), before)
+        self.assertFalse((folder / "kestrel-batch.json").exists())
+
     def test_trim_stream_copy_checks_container(self):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.webm"),
                                   "--duration", "0.2", "--force")

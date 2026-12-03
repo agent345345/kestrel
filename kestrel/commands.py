@@ -271,6 +271,9 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
     info = summarize(engine, opts.input)
+    if not info.get("video"):
+        raise KestrelError(f"{opts.input.name} has no video track",
+                          "GIFs need a video stream; try `kestrel audio` for sound")
     start, duration, time_args = _window(opts.start, opts.end, opts.duration)
     output = _output_path(opts.input, opts.output, ".gif", "")
     if output.suffix.lower() != ".gif":
@@ -354,6 +357,9 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
     info = summarize(engine, opts.input)
+    if not info.get("video"):
+        raise KestrelError(f"{opts.input.name} has no video track",
+                          "thumbnails need a video stream; try `kestrel audio` for sound")
     duration = info.get("duration") or 0.0
     contact_sheet = bool(opts.grid or opts.every)
     output = _output_path(opts.input, opts.output, ".jpg", "-contact" if contact_sheet else "-thumb")
@@ -846,6 +852,9 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     for input_path, output in zip(opts.inputs, batch_output_paths(opts.inputs, opts.outdir, suffix)):
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the glob or path")
+        if input_path.resolve() == output.resolve():
+            raise KestrelError("output folder would overwrite the source files",
+                              "choose a different -o folder such as ./converted")
         jobs.append((input_path, output))
 
     if opts.dry_run:
