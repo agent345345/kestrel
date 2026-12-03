@@ -56,6 +56,19 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(util.human_bytes(0), "0 B")
 
 
+class CommandValidationTests(unittest.TestCase):
+    def test_grid_parsing(self):
+        from kestrel.commands import _parse_grid
+        from kestrel.engine import KestrelError
+        self.assertEqual(_parse_grid("9", 60), (3, 3))
+        self.assertEqual(_parse_grid("6", 60), (3, 2))
+        self.assertEqual(_parse_grid("3x2", 60), (3, 2))
+        self.assertEqual(_parse_grid(None, 60), (3, 3))
+        for bad in ("nope", "3x", "0", "101", "0x2", "3x0"):
+            with self.assertRaises(KestrelError, msg=bad):
+                _parse_grid(bad, 60)
+
+
 class ExplainTests(unittest.TestCase):
     def test_basic_transcode(self):
         report = explain.analyse(["-i", "in.mp4", "-c:v", "libx264", "-crf", "23", "out.mp4"])
@@ -239,6 +252,26 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(out.exists())
         self.assertIn("-c:v", result.stdout)
+
+
+    def test_rejects_silly_thumbnail_and_gif_options(self):
+        result = self.run_kestrel("thumb", str(self.sample), "--grid", "nope", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot understand grid", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("thumb", str(self.sample), "--width", "0", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("between 16 and 3840", result.stderr)
+        result = self.run_kestrel("gif", str(self.sample), "--width", "99999",
+                                  "--duration", "0.2", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("between 16 and 3840", result.stderr)
+
+    def test_thumb_grid_6_is_three_by_two(self):
+        result = self.run_kestrel("thumb", str(self.sample), "--grid", "6",
+                                  "--dry-run", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tile=3x2", result.stdout)
 
 
 class StudioTests(unittest.TestCase):

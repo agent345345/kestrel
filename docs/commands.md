@@ -136,8 +136,10 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 ```
 
 - default: one frame at 10% of the duration, or `--at`.
-- `--grid 3x3` or `--grid 9`: evenly spaced contact sheet.
+- `--grid 3x3` or `--grid 9`: evenly spaced contact sheet. A tile count
+  fills the nearest rectangle (`6` becomes 3×2); up to 100 tiles.
 - `--smart`: picks scene changes (up to six frames).
+- `--width` must be between 16 and 3840 pixels.
 
 ## audio
 

@@ -225,6 +225,8 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
         raise KestrelError("--colors must be between 2 and 256")
     if not (1 <= opts.fps <= 60):
         raise KestrelError("--fps must be between 1 and 60")
+    if not (16 <= opts.width <= 3840):
+        raise KestrelError("--width must be between 16 and 3840 pixels")
     info = summarize(engine, opts.input)
     start, duration, time_args = _window(opts.start, opts.end, opts.duration)
     output = _output_path(opts.input, opts.output, ".gif", "")
@@ -275,19 +277,36 @@ def _parse_grid(value: str | None, duration: float) -> tuple[int, int]:
         return 3, 3
     text = value.lower().strip()
     if "x" in text:
-        cols, rows = text.split("x", 1)
-        return max(1, int(cols)), max(1, int(rows))
-    count = max(1, int(text))
-    duration = max(1.0, duration)
-    if duration > 3600:
-        return 4, 4
-    side = max(1, int(count ** 0.5))
-    return side, side
+        cols, _, rows = text.partition("x")
+        try:
+            columns, lines = int(cols), int(rows)
+        except ValueError:
+            raise KestrelError(f"cannot understand grid {value!r}",
+                              "use a tile count such as 9, or COLSxROWS such as 3x3") from None
+        if columns < 1 or lines < 1 or columns * lines > 100:
+            raise KestrelError("grid must be between 1x1 and 100 tiles",
+                              "for example 3x3 gives nine frames")
+        return columns, lines
+    try:
+        count = int(text)
+    except ValueError:
+        raise KestrelError(f"cannot understand grid {value!r}",
+                          "use a tile count such as 9, or COLSxROWS such as 3x3") from None
+    if count < 1 or count > 100:
+        raise KestrelError("grid must be between 1 and 100 tiles",
+                          "for example 9 gives a 3x3 contact sheet")
+    columns = int(count ** 0.5)
+    if columns * columns < count:
+        columns += 1
+    lines = (count + columns - 1) // columns
+    return columns, lines
 
 
 def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
     if not opts.input.exists():
         raise KestrelError(f"no such file: {opts.input}", "check the path and try again")
+    if not (16 <= opts.width <= 3840):
+        raise KestrelError("--width must be between 16 and 3840 pixels")
     info = summarize(engine, opts.input)
     duration = info.get("duration") or 0.0
     output = _output_path(opts.input, opts.output, ".jpg", "-contact" if opts.grid else "-thumb")

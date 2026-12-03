@@ -56,6 +56,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Thumbnail grids validate `--grid` (and reject impossible widths) with an
+  actionable message; `--grid 6` now produces the expected 3×2 sheet instead
+  of a 2×2 one. GIF widths are validated too.
 - Studio refuses cross-origin requests and DNS-rebinding Host headers, and
   sends CSP, frame and referrer protections; the local server is no longer a
   CSRF target for pages visited in the same browser.
