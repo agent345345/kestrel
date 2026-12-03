@@ -251,6 +251,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
                               "choose .mp4, .mkv, .webm, .mov, .gif, .jpg or an audio extension")
         _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
+        ensure_dir(output.parent, create=not opts.dry_run)
         total_us = _duration_us(info, start, duration)
 
         if opts.copy:
@@ -351,6 +352,7 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
         raise KestrelError("GIF output needs a .gif extension",
                           "use -o animation.gif")
     _refuse_input_overwrite([opts.input], output)
+    ensure_dir(output.parent, create=not opts.dry_run)
     if still:
         hold = duration if duration is not None else 1.0
         frames = max(1, int(round(hold * opts.fps)))
@@ -470,6 +472,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
         raise KestrelError("thumbnail output needs an image extension",
                           "use .jpg, .png or .webp")
     _refuse_input_overwrite([opts.input], output)
+    ensure_dir(output.parent, create=not opts.dry_run)
     args: list[str]
     total_us = 0
 
@@ -658,6 +661,7 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
             input_path, used_outputs)
         _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
+        ensure_dir(output.parent, create=not opts.dry_run)
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]

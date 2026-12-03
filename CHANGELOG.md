@@ -118,9 +118,10 @@ FFmpeg 7.0.2 engine.
   clear a tag.
 - A recipe that fails while resolving its top-level `input`, `output` or
   `work` path no longer leaves its temporary work folder behind.
-- `--dry-run` is now side-effect-free for `convert`, `trim`, `concat`, `batch`
-  and `watch`: it validates the destination but does not create output folders
-  or write watch state. A file where a folder belongs is still refused.
+- `--dry-run` is now side-effect-free for `convert`, `trim`, `gif`, `thumb`,
+  `audio`, `concat`, `batch` and `watch`: it validates the destination but does
+  not create output folders or write watch state. A file where a folder
+  belongs is refused by every command, not only `convert` and `concat`.
 - `audio song.m4a` and `gif animation.gif` no longer choose the input itself
   as the default output; they write `song-kestrel.m4a` or
   `animation-kestrel.gif`, matching `convert`.
