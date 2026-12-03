@@ -73,6 +73,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `config set` reports an unknown key without wrapping the message in stray
+  quotes.
 - Configuration no longer advertises `theme`, `overwrite` or `keep_metadata`.
   Those keys were stored but never affected any command; `config set` now
   refuses them and `config show` lists only settings that change behaviour.

@@ -654,6 +654,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         path = self.run_kestrel("config", "path", "--json", env=env)
         self.assertEqual(json.loads(path.stdout)["path"], str(config))
 
+    def test_config_set_unknown_key_has_a_clean_message(self):
+        config = self.tmp / "unknown-config.toml"
+        result = self.run_kestrel("config", "set", "theme", "dark",
+                                  env={"KESTREL_CONFIG": str(config)})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unknown config key 'theme'", result.stderr)
+        self.assertNotIn('error: "', result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_dry_run_json_is_machine_readable(self):
         sample = str(self.sample)
         cases = [

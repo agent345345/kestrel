@@ -600,7 +600,8 @@ def cmd_config(args) -> int:
         try:
             path = config_mod.set_value(args.key, args.value)
         except (KeyError, ValueError) as exc:
-            raise KestrelError(str(exc)) from None
+            message = exc.args[0] if isinstance(exc, KeyError) and exc.args else str(exc)
+            raise KestrelError(message) from None
         if as_json:
             key = config_mod.ALIASES.get(args.key, args.key)
             values = _config()
