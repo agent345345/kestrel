@@ -188,7 +188,10 @@ kestrel concat list.txt -o joined.mp4
 ```
 
 Stream copy requires matching codecs and resolutions and is refused otherwise.
-`--reencode` joins mismatched inputs through a concat filter: every clip is
+It also requires every input to agree on audio presence, codec, sample rate and
+channel count; mixing AAC with MP3 (or a silent clip with an audible one) is
+refused rather than producing a corrupt file. `--reencode` joins mismatched
+inputs through a concat filter: every clip is
 scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to a shared frame rate, pixel format, sample rate and channel
 layout. Clips without audio are filled with silence so the join stays in sync.

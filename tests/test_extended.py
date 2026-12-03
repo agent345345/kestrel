@@ -448,6 +448,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_concat_stream_copy_checks_audio(self):
+        aac = self.tmp / "aac.m4a"
+        mp3 = self.tmp / "mp3.mp3"
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(aac),
+                                          "--duration", "0.3", "--force").returncode, 0)
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(mp3),
+                                          "--duration", "0.3", "--force").returncode, 0)
+        result = self.run_kestrel("concat", str(aac), str(mp3),
+                                  "-o", str(self.tmp / "mixed.m4a"), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("share audio format", result.stderr)
+        mute = self.tmp / "mute.mp4"
+        self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(mute),
+                                          "--no-audio", "--force").returncode, 0)
+        result = self.run_kestrel("concat", str(self.sample), str(mute),
+                                  "-o", str(self.tmp / "silent-half.mp4"), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("some inputs have audio", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_bench_failures_set_the_exit_code(self):
         sound = self.tmp / "bench-sound.m4a"
         result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),

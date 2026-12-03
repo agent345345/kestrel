@@ -637,11 +637,20 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
 
     if not opts.reencode:
         first = infos[0].get("video") or {}
+        first_audio = infos[0].get("audio") or {}
         for info in infos[1:]:
             video = info.get("video") or {}
             if video.get("codec") != first.get("codec") or video.get("width") != first.get("width") or video.get("height") != first.get("height"):
                 raise KestrelError("the inputs do not share codec/resolution",
                                   "use `--reencode` to join mismatched files safely")
+            audio = info.get("audio") or {}
+            if bool(audio) != bool(first_audio):
+                raise KestrelError("some inputs have audio and some do not",
+                                  "use `--reencode` to add silence and keep the join in sync")
+            if audio and any(audio.get(key) != first_audio.get(key)
+                             for key in ("codec", "sample_rate", "channels")):
+                raise KestrelError("the inputs do not share audio format",
+                                  "use `--reencode` to normalise codec, sample rate and channels")
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, dir=output.parent,
                                          encoding="utf-8") as handle:
             for path in inputs:

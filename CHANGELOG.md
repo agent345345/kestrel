@@ -57,6 +57,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` stream copy now refuses inputs that disagree on audio presence,
+  codec, sample rate or channels. Mixing AAC and MP3 previously "succeeded"
+  but produced a corrupt, wildly long file; use `--reencode` to normalise.
 - `bench` now exits `1` when any selected preset fails (for example an
   audio-only input or an invalid resolution) instead of reporting failure
   with a success exit code.
