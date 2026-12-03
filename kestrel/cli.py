@@ -6,6 +6,7 @@ import argparse
 import glob
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -700,7 +701,18 @@ def banner(palette: Palette) -> str:
     return "\n".join(lines)
 
 
+def _interrupt_on_sigterm(signum, frame) -> None:
+    # Treat a polite termination request like Ctrl-C so temporary outputs and
+    # engine processes are cleaned up instead of being left behind.
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(signal, "SIGTERM"):
+        try:
+            signal.signal(signal.SIGTERM, _interrupt_on_sigterm)
+        except (OSError, ValueError):  # not the main thread, or unsupported
+            pass
     argv = list(sys.argv[1:] if argv is None else argv)
     known = {"convert", "compress", "probe", "trim", "gif", "thumb", "audio", "concat",
              "batch", "watch", "recipe", "compare", "bench", "doctor", "presets",

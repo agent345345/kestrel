@@ -40,6 +40,9 @@ No command will replace one of its own input files with an output, even when
 - `--progress auto|bar|plain|json|none` overrides progress. `auto` uses a bar
   on a TTY and 10% milestones in a pipe. `json` emits one JSON object per line.
 - `--log FILE` (convert) writes a JSON record of the run.
+- Ctrl-C and SIGTERM stop cleanly: the engine is killed, temporary outputs are
+  removed, and the exit status is `130`. Parallel batch and Studio cancel
+  queued work as well.
 
 ## convert / compress
 

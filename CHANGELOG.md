@@ -61,6 +61,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- SIGTERM is handled like Ctrl-C: the running engine is stopped, temporary
+  output is removed, and batch/Studio jobs are cancelled. Previously a
+  termination signal left a zero-byte `.kestrel-*` file and an orphaned
+  engine process behind.
 - Studio shortens very long upload filenames to fit filesystem limits and
   removes a partial upload when the disk write fails, reporting a clean error
   instead of a server error.
