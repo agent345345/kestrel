@@ -1658,7 +1658,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         shutil.copy(self.sample, inbox / "clip.mp4")
         outdir = self.tmp / "watch-fail-out"
         result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
-                                  "--once", "--target-size", "0", "--quiet")
+                                  "--once", "--target-size", "1k", "--quiet")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("too small", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
@@ -1758,6 +1758,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         output = outdir / "clip.mp4"
         self.assertTrue(output.exists())
         self.assertLessEqual(output.stat().st_size, 130 * 1024)
+
+    def test_batch_and_watch_reject_invalid_target_sizes_before_scanning(self):
+        empty = self.tmp / "empty-target-size"
+        empty.mkdir()
+        for size, needle in (("nope", "cannot understand size"),
+                             ("0", "greater than zero")):
+            outdir = self.tmp / f"watch-target-{size}"
+            result = self.run_kestrel("watch", str(empty), "-o", str(outdir),
+                                      "--once", "--target-size", size, "--quiet")
+            self.assertEqual(result.returncode, 2, size)
+            self.assertIn(needle, result.stderr, size)
+            self.assertFalse(outdir.exists(), size)
+            batch_out = self.tmp / f"batch-target-{size}"
+            result = self.run_kestrel("batch", str(self.sample), "-o",
+                                      str(batch_out), "--target-size", size, "--quiet")
+            self.assertEqual(result.returncode, 2, size)
+            self.assertIn(needle, result.stderr, size)
+            self.assertFalse(batch_out.exists(), size)
+            self.assertNotIn("Traceback", result.stderr, size)
 
     def test_watch_reprocesses_changes_settings_force_and_missing_outputs(self):
         inbox = self.tmp / "watch-reprocess"

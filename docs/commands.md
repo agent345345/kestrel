@@ -265,7 +265,8 @@ contains invalid entries, Kestrel warns and rebuilds it instead of failing.
 A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
-file independently, which is useful for per-file upload limits. `-j/--workers`
+file independently, which is useful for per-file upload limits; an invalid
+size is refused before the folder is scanned. `-j/--workers`
 accepts 1–64 parallel encodes. Ctrl-C stops the active encodes, cancels work
 that has not started yet, and exits with status 130; rerun with `--resume` to
 pick up where it stopped.
@@ -302,6 +303,7 @@ disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 With the default `auto` preset, audio-only sources keep an audio name such as
 `song.ogg`.
 `--target-size` applies the same per-file two-pass cap as `kestrel batch`.
+A malformed or zero size fails at startup, even when the folder is empty.
 A continuous watch waits `--settle` seconds (default 2) after the last write
 before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.

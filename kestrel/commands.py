@@ -1018,6 +1018,18 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
     return True
 
 
+def _validate_target_size(value: str | None) -> None:
+    if not value:
+        return
+    try:
+        size = parse_size(value)
+    except ValueError as exc:
+        raise KestrelError(str(exc), "use a size such as 25M or 700MB") from None
+    if size < 1:
+        raise KestrelError("--target-size must be greater than zero",
+                          "use a size such as 25M or 700MB")
+
+
 def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no media files found",
@@ -1025,6 +1037,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not 1 <= opts.workers <= 64:
         raise KestrelError("--workers must be between 1 and 64",
                           "use 1 to encode one at a time, or 4 for a typical machine")
+    _validate_target_size(opts.target_size)
     ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
     for input_path in opts.inputs:
@@ -1229,6 +1242,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                           "use 0 to encode immediately, or 2 for a short quiet period")
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
+    _validate_target_size(opts.target_size)
     if opts.outdir.resolve() == opts.input_dir.resolve():
         raise KestrelError("the output folder is the same as the watched folder",
                           "choose a separate output folder so new encodes are not watched again")

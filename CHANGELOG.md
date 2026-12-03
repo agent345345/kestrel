@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch` and `watch` validate `--target-size` before scanning or creating the
+  output folder. A typo or zero size is a single usage error instead of a
+  per-file failure, and `watch` no longer accepts it silently on an empty
+  folder.
 - A size or bitrate target with an AV1, ProRes or hardware encoder is refused
   with a hint instead of quietly switching the encode to H.264. Targets stay
   on presets based on H.264, HEVC or VP9, which support reliable rate control;
