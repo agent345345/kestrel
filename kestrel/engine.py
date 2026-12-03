@@ -43,6 +43,21 @@ class EngineNotFound(KestrelError):
         )
 
 
+def ensure_dir(path: Path, label: str = "output folder") -> None:
+    """Create a directory, turning common filesystem errors into clear hints."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except FileExistsError:
+        raise KestrelError(f"{label} is not a folder: {path}",
+                          "remove the file or choose a different path") from None
+    except OSError as exc:
+        raise KestrelError(f"cannot create {label} {path}: {exc.strerror or exc}",
+                          "choose a writable path") from None
+    if not path.is_dir():
+        raise KestrelError(f"{label} is not a folder: {path}",
+                          "remove the file or choose a different path")
+
+
 @dataclass
 class RunResult:
     ok: bool

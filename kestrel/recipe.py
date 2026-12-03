@@ -30,8 +30,18 @@ def _expand(value, variables: dict[str, str]):
 
 
 def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, str]]:
+    if not path.exists():
+        raise KestrelError(f"recipe not found: {path}",
+                          "check the path, or see docs/recipes.md for the format")
+    if not path.is_file():
+        raise KestrelError(f"not a recipe file: {path}", "pass a JSON file")
     try:
-        recipe = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise KestrelError(f"cannot read recipe {path.name}: {exc.strerror or exc}",
+                          "check permissions or choose another file") from None
+    try:
+        recipe = json.loads(text)
     except json.JSONDecodeError as exc:
         raise KestrelError(f"cannot parse recipe {path.name}: {exc}",
                           "recipes are JSON; see docs/recipes.md") from exc

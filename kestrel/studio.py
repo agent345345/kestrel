@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import BRAND, __version__
 from .convert import ConvertOptions, _execute, build_plan
-from .engine import KestrelError, Engine
+from .engine import Engine, KestrelError, ensure_dir
 from .presets import PRESETS
 from .probe import summarize
 from .util import Palette, human_bytes, human_duration
@@ -523,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Engine) -> int:
     directory = directory.expanduser().resolve()
     try:
-        directory.mkdir(parents=True, exist_ok=True)
+        ensure_dir(directory, "studio folder")
     except OSError as exc:
         raise KestrelError(f"cannot create the output folder: {exc}", "pick a writable --dir") from exc
     studio = Studio(engine, directory)

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import BRAND, presets as preset_mod
-from .engine import Engine, KestrelError
+from .engine import Engine, KestrelError, ensure_dir
 from .presets import Preset
 from .probe import summarize
 from .progress import Reporter
@@ -685,7 +685,7 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
                           "choose another name with -o, or pass --force to replace it")
     if output.resolve() == Path(opts.inputs[0]).resolve():
         raise KestrelError("input and output are the same file", "pick another output name")
-    output.parent.mkdir(parents=True, exist_ok=True)
+    ensure_dir(output.parent)
     if opts.dry_run:
         for command in plan.commands:
             print(shell_join(engine.build_command(command)))
@@ -766,7 +766,7 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         # overhead is tolerated.
         result["target_hit"] = result["size"] <= plan.target_bytes * 1.10
     if opts.log_file:
-        opts.log_file.parent.mkdir(parents=True, exist_ok=True)
+        ensure_dir(opts.log_file.parent, "log folder")
         opts.log_file.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 

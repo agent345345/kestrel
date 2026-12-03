@@ -28,7 +28,7 @@ from .convert import (
     build_plan,
     resolve_auto,
 )
-from .engine import Engine, KestrelError
+from .engine import Engine, KestrelError, ensure_dir
 from .presets import get_checked, names as preset_names
 from .probe import summarize
 from .progress import Reporter, Spinner
@@ -105,7 +105,7 @@ def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
     if output.exists() and not force:
         raise KestrelError(f"{output} already exists",
                           "choose another name, or pass --force to replace it")
-    output.parent.mkdir(parents=True, exist_ok=True)
+    ensure_dir(output.parent)
     tmp = temp_output(output)
     command = args[:-1] + [str(tmp)]
     try:
@@ -163,6 +163,9 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         suffix = input_path.suffix or ".mp4"
         output = _available_output(_output_path(input_path, opts.output, suffix, "-trim"),
                                    input_path, used_outputs)
+        if not output.suffix:
+            raise KestrelError("trim output needs a file extension",
+                              "use -o cut.mp4, cut.mkv or another media format")
         used_outputs.add(str(output.resolve()))
         total_us = _duration_us(info, start, duration)
 
@@ -233,11 +236,17 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
         raise KestrelError("--colors must be between 2 and 256")
     if not (1 <= opts.fps <= 60):
         raise KestrelError("--fps must be between 1 and 60")
+    if not -1 <= opts.loop <= 65535:
+        raise KestrelError("--loop must be between -1 and 65535",
+                          "use 0 to loop forever or a small count such as 3")
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
     info = summarize(engine, opts.input)
     start, duration, time_args = _window(opts.start, opts.end, opts.duration)
     output = _output_path(opts.input, opts.output, ".gif", "")
+    if output.suffix.lower() != ".gif":
+        raise KestrelError("GIF output needs a .gif extension",
+                          "use -o animation.gif")
     vf = (
         f"fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
         f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
@@ -317,14 +326,31 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
         raise KestrelError("--width must be between 16 and 3840 pixels")
     info = summarize(engine, opts.input)
     duration = info.get("duration") or 0.0
-    output = _output_path(opts.input, opts.output, ".jpg", "-contact" if opts.grid else "-thumb")
+    contact_sheet = bool(opts.grid or opts.every)
+    output = _output_path(opts.input, opts.output, ".jpg", "-contact" if contact_sheet else "-thumb")
+    if output.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise KestrelError("thumbnail output needs an image extension",
+                          "use .jpg, .png or .webp")
     args: list[str]
     total_us = 0
 
-    if opts.grid:
-        cols, rows = _parse_grid(opts.grid, duration)
+    if opts.every and opts.smart and not opts.grid:
+        raise KestrelError("--every cannot be combined with --smart",
+                          "choose a fixed interval or scene detection")
+    if contact_sheet:
+        cols, rows = _parse_grid(opts.grid or "3x3", duration)
         cells = cols * rows
-        interval = parse_time(opts.every) if opts.every else (duration / cells if duration else 1.0)
+        if opts.every:
+            try:
+                interval = parse_time(opts.every)
+            except ValueError as exc:
+                raise KestrelError(f"cannot understand --every {opts.every!r}",
+                                  "use seconds or a timestamp such as 2, 0:02 or 250ms") from exc
+            if interval <= 0:
+                raise KestrelError("--every must be greater than zero",
+                                  "use a value such as 2 or 0:02")
+        else:
+            interval = duration / cells if duration else 1.0
         interval = max(0.04, interval)
         vf = (f"fps=1/{interval:.6f},scale={opts.width}:-2:flags=lanczos,"
               f"tile={cols}x{rows}:padding=4:margin=4:color=white")
@@ -523,7 +549,10 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "check the list paths")
     output = (opts.output.expanduser() if opts.output else Path("concat.mp4"))
-    output.parent.mkdir(parents=True, exist_ok=True)
+    if not output.suffix:
+        raise KestrelError("concat output needs a file extension",
+                          "use -o joined.mp4 (or .mkv, .webm, .mov)")
+    ensure_dir(output.parent)
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
     infos = [summarize(engine, path) for path in inputs]
@@ -781,7 +810,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no media files found",
                           "pass files, a folder, or a quoted glob such as `clips/*.mov`")
-    opts.outdir.mkdir(parents=True, exist_ok=True)
+    ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
     jobs: list[tuple[Path, Path]] = []
@@ -835,7 +864,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
                 atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
             result["status"] = "error"
             return result
-        output.parent.mkdir(parents=True, exist_ok=True)
+        ensure_dir(output.parent)
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
             target_size=opts.target_size,
@@ -944,7 +973,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if opts.outdir.resolve() == opts.input_dir.resolve():
         raise KestrelError("the output folder is the same as the watched folder",
                           "choose a separate output folder so new encodes are not watched again")
-    opts.outdir.mkdir(parents=True, exist_ok=True)
+    ensure_dir(opts.outdir)
     state_path = opts.outdir / ".kestrel-watch.json"
     state: dict = {"processed": {}}
     if state_path.exists():
@@ -1014,7 +1043,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation}
                     continue
-                output.parent.mkdir(parents=True, exist_ok=True)
+                ensure_dir(output.parent)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
                                       quality=opts.quality, target_size=opts.target_size,
                                       force=True, quiet=True,

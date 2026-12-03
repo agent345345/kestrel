@@ -57,6 +57,15 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Output paths that exist as regular files now fail with a clear "not a
+  folder" message in `convert`, `batch`, `watch` and `studio` instead of a
+  `FileExistsError` traceback; missing or unreadable recipes report a clean
+  error too.
+- Extensionless `trim`, `concat`, `gif` and `thumb` outputs, non-GIF GIF
+  outputs, non-image thumbnail outputs, out-of-range GIF loop counts and
+  invalid `--every` values are refused before the engine runs.
+- `thumb --every T` now builds a contact sheet as documented instead of
+  silently ignoring the interval.
 - `--loudnorm-target` and `--target-lufs` now imply normalisation instead of
   being silently ignored when the enable flag was omitted; targets outside
   -70…-5 LUFS are rejected.

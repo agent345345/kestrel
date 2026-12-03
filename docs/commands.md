@@ -123,7 +123,8 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 Stream copy by default: fast and lossless, but cuts seek to the nearest
 keyframe. `--reencode` gives frame-accurate cuts and applies a preset. With
 several inputs, `-o` must be an existing folder; duplicate names are
-disambiguated with the source extension instead of overwriting.
+disambiguated with the source extension instead of overwriting. An explicit
+output filename needs an extension.
 
 ## gif
 
@@ -132,7 +133,8 @@ kestrel gif INPUT [-o OUTPUT] [--start T] [--duration T] [--fps 12] [--width 720
 ```
 
 Generates a palette from the clip, then dithers with it. `--loop 0` loops
-forever; `--loop 3` plays four times. Lower `--colors` for smaller files.
+forever; `--loop 3` plays four times (`-1`…`65535`). Lower `--colors` for
+smaller files. The output must be a `.gif`.
 
 ## thumb
 
@@ -143,8 +145,11 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 - default: one frame at 10% of the duration, or `--at`.
 - `--grid 3x3` or `--grid 9`: evenly spaced contact sheet. A tile count
   fills the nearest rectangle (`6` becomes 3×2); up to 100 tiles.
+- `--every T`: place a frame every T seconds on a contact sheet; implies
+  `--grid 3x3` when no grid is given. Cannot be combined with `--smart`.
 - `--smart`: picks scene changes (up to six frames).
-- `--width` must be between 16 and 3840 pixels.
+- `--width` must be between 16 and 3840 pixels. An explicit `-o` needs an
+  image extension such as `.jpg`, `.png` or `.webp`.
 
 ## audio
 
@@ -176,7 +181,7 @@ scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to a shared frame rate, pixel format, sample rate and channel
 layout. Clips without audio are filled with silence so the join stays in sync.
 A `.txt` list contains one path per line; `#` starts a comment. Missing output
-folders are created automatically.
+folders are created automatically, and the output filename needs an extension.
 
 ## batch
 

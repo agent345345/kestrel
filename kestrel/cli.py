@@ -215,7 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output")
     p.add_argument("--at", help="timestamp (default: 10%% of the clip)")
     p.add_argument("--grid", nargs="?", const="3x3", help="contact sheet, e.g. 3x3 or 9")
-    p.add_argument("--every", help="seconds between contact-sheet frames")
+    p.add_argument("--every", help="seconds between contact-sheet frames (implies --grid)")
     p.add_argument("--width", type=int, default=480, help="tile/frame width")
     p.add_argument("--smart", action="store_true", help="pick scene changes for the contact sheet")
     p.add_argument("-f", "--force", action="store_true")

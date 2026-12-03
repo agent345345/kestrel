@@ -412,6 +412,60 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(sheet.stat().st_size, 500)
 
+    def test_thumb_every_implies_contact_sheet(self):
+        result = self.run_kestrel("thumb", str(self.sample), "--every", "0.2", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tile=3x3", result.stdout)
+        self.assertIn("-contact.jpg", result.stdout)
+        result = self.run_kestrel("thumb", str(self.sample), "--every", "0", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("greater than zero", result.stderr)
+        result = self.run_kestrel("thumb", str(self.sample), "--every", "0.2",
+                                  "--smart", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot be combined", result.stderr)
+
+    def test_extensionless_outputs_get_a_hint(self):
+        cases = [
+            (("trim", str(self.sample), "-o", str(self.tmp / "cut"),
+              "--duration", "0.2", "--force"), "file extension"),
+            (("concat", str(self.sample), str(self.sample),
+              "-o", str(self.tmp / "joined"), "--force"), "file extension"),
+            (("gif", str(self.sample), "-o", str(self.tmp / "anim"),
+              "--duration", "0.2", "--force"), "gif extension"),
+            (("thumb", str(self.sample), "-o", str(self.tmp / "still"),
+              "--force"), "image extension"),
+        ]
+        for args, needle in cases:
+            result = self.run_kestrel(*args)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn(needle, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
+    def test_bad_output_folder_and_missing_recipe(self):
+        blocker = self.tmp / "output-blocker"
+        blocker.write_text("not a folder")
+        result = self.run_kestrel("convert", str(self.sample), "--outdir", str(blocker))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("batch", str(self.sample), "-o", str(blocker))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("recipe", str(self.tmp / "missing.json"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("recipe not found", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_gif_loop_range_is_checked(self):
+        for value in ("-5", "65536"):
+            result = self.run_kestrel("gif", str(self.sample), "-o", str(self.tmp / "loop.gif"),
+                                      "--loop", value, "--duration", "0.3", "--force")
+            self.assertNotEqual(result.returncode, 0, value)
+            self.assertIn("between -1 and 65535", result.stderr, value)
+            self.assertNotIn("Traceback", result.stderr, value)
+
     def test_audio_normalisation(self):
         out = self.tmp / "audio.m4a"
         result = self.run_kestrel("audio", str(self.sample), "-o", str(out),
