@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `watch --once` exits 1 when a file fails to convert, matching `batch`, so
+  cron and CI jobs no longer report success after an error. A continuous
+  watch keeps running and reports each failure.
 - `kestrel audio` validates explicit bitrates like `convert` does: values
   outside 8k–1536k are refused, and a bitrate on lossless FLAC or PCM output
   is refused instead of being passed to the encoder and ignored.

@@ -1513,6 +1513,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
 
+    def test_watch_once_reports_failure(self):
+        inbox = self.tmp / "watch-fail"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "watch-fail-out"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "--target-size", "0", "--quiet")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("too small", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_watch_recovers_from_corrupt_state(self):
         inbox = self.tmp / "watch-corrupt"
         inbox.mkdir()

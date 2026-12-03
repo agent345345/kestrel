@@ -294,6 +294,8 @@ With the default `auto` preset, audio-only sources keep an audio name such as
 A continuous watch waits `--settle` seconds (default 2) after the last write
 before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.
+A one-shot scan exits 1 when any file failed to convert, so cron and CI can
+notice errors; a continuous watch keeps running and reports each failure.
 
 ## recipe
 

@@ -1303,6 +1303,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     state["generation"] = generation
     if not opts.quiet:
         print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
+    failures = 0
     try:
         while True:
             found = [path for path in _media_files(opts.input_dir, opts.recursive)
@@ -1384,6 +1385,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation,
                                       "error": exc.message}
+                    failures += 1
                     print(f"  {palette.red('✗')} {path.name}  {exc.message}")
                 atomic_write_text(state_path, json.dumps(state, indent=2))
             if opts.once:
@@ -1392,7 +1394,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     except KeyboardInterrupt:
         if not opts.quiet:
             print(palette.dim("\n  stopped."))
-    return 0
+    return 1 if opts.once and failures else 0
 
 
 # --------------------------------------------------------------------------
