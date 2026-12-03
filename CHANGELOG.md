@@ -61,6 +61,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Ctrl-C in `kestrel studio` now stops the active encode immediately and
+  cancels queued jobs instead of waiting for the encode to finish.
 - Ctrl-C during an encode now removes the partial `.kestrel-*` temporary file
   instead of leaving it next to the destination. The same cleanup covers
   interrupted GIF, thumbnail, trim, audio and batch/watch jobs. An interrupted

@@ -267,6 +267,12 @@ class Studio:
     def get(self, job_id: str) -> Job | None:
         return self.jobs.get(job_id)
 
+    def shutdown(self) -> None:
+        """Stop queued work and any engine process a worker is still running."""
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        if self.engine is not None:
+            self.engine.cancel()
+
     # ------------------------------------------------------------ thumbnails
     def thumbnail(self, job: Job) -> Path | None:
         source = Path(job.input)
@@ -626,7 +632,7 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
         print("\n  stopped.")
     finally:
         httpd.server_close()
-        studio.pool.shutdown(wait=False, cancel_futures=True)
+        studio.shutdown()
     return 0
 
 

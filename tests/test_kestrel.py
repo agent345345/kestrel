@@ -413,6 +413,22 @@ class StudioTests(unittest.TestCase):
         handler.headers = {}
         self.assertEqual(handler._content_length(), 0)
 
+    def test_studio_shutdown_cancels_the_engine(self):
+        from kestrel import studio
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-stop-"))
+        try:
+            class FakeEngine:
+                cancelled = False
+
+                def cancel(self):
+                    self.cancelled = True
+
+            app = studio.Studio(FakeEngine(), directory)
+            app.shutdown()
+            self.assertTrue(app.engine.cancelled)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
     def test_studio_port_zero_announces_the_bound_port(self):
         directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-port-"))
         env = dict(os.environ)

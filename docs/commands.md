@@ -353,7 +353,8 @@ correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends
 clickjacking/CSP headers. If you point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. Interrupted
-uploads are removed instead of being left as partial media files.
+uploads are removed instead of being left as partial media files, and Ctrl-C
+stops the active encode and cancels queued jobs.
 
 ## completion
 
