@@ -54,6 +54,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Concat re-encoding normalises mismatched resolutions, frame rates, pixel
+  formats and audio parameters instead of failing at the concat filter; clips
+  without audio are filled with silence rather than muting the whole join.
 - Unknown preset names in `presets`, `batch`, `watch`, `trim`, `concat` and
   recipes fail with an actionable error instead of a traceback; unknown
   quality names are rejected instead of silently using the balanced default.

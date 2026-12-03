@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import presets as preset_mod
 from .convert import ConvertOptions, _available_output, _execute, build_plan, resolve_auto
 from .engine import Engine, KestrelError
 from .presets import get_checked, names as preset_names
@@ -27,6 +28,7 @@ from .util import (
     Palette,
     atomic_write_text,
     default_output,
+    ensure_even,
     ffconcat_quote,
     human_bytes,
     human_duration,
@@ -490,24 +492,106 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         preset = get_checked(opts.preset)
         if preset.kind in ("audio", "thumbnail", "gif"):
             raise KestrelError("--reencode needs a video preset", "try --preset web or archive")
+        if opts.quality not in preset_mod.QUALITY_CHOICES:
+            raise KestrelError(f"unknown quality {opts.quality!r}",
+                              "choose high, balanced or small")
+        for path, info in zip(inputs, infos):
+            if not info.get("video"):
+                raise KestrelError(f"{path.name} has no video track",
+                                  "concat joins video; remove audio-only files or convert them first")
+        suffix = output.suffix.lower()
+        codec = preset.video_codec or "libx264"
+        container_error = preset_mod.validate_container(codec, suffix)
+        if container_error:
+            raise KestrelError(container_error,
+                              "choose a matching output extension or a different preset")
+
+        # The concat filter requires every segment to share resolution, pixel
+        # format, frame rate and audio parameters.  Normalise all inputs to the
+        # first clip instead of letting FFmpeg fail halfway through.
+        first = infos[0]["video"]
+        width = int(first.get("width") or 0)
+        height = int(first.get("height") or 0)
+        if not width or not height:
+            raise KestrelError(f"cannot read the frame size of {inputs[0].name}",
+                              "probe the file or try a different input")
+        ratio = 1.0
+        if preset.max_width and width > preset.max_width:
+            ratio = min(ratio, preset.max_width / width)
+        if preset.max_height and height > preset.max_height:
+            ratio = min(ratio, preset.max_height / height)
+        width = ensure_even(max(2, round(width * ratio)))
+        height = ensure_even(max(2, round(height * ratio)))
+
+        fps = first.get("fps")
+        fps_filter = f",fps={float(fps):g}" if fps else ""
+        source_formats = {(info.get("video") or {}).get("pix_fmt") for info in infos}
+        pix_fmt = preset.pix_fmt
+        if pix_fmt is None and len(source_formats) == 1 and None not in source_formats:
+            pix_fmt = source_formats.pop()
+        pix_fmt = pix_fmt or "yuv420p"
+
+        audio_present = [bool(info.get("audio")) for info in infos]
+        has_audio = any(audio_present)
+        chains: list[str] = []
+        for index, info in enumerate(infos):
+            chains.append(
+                f"[{index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+                f"{fps_filter},format={pix_fmt},setpts=PTS-STARTPTS[v{index}]"
+            )
+            if not has_audio:
+                continue
+            if audio_present[index]:
+                chains.append(
+                    f"[{index}:a:0]aresample=48000:async=1,"
+                    f"aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                    f"asetpts=PTS-STARTPTS[a{index}]"
+                )
+            else:
+                # Keep the joined file's timeline intact by filling gaps with
+                # silence rather than dropping audio for every clip.
+                silence = max(0.1, info.get("duration") or 0.0)
+                chains.append(
+                    f"anullsrc=r=48000:cl=stereo,atrim=duration={silence:.3f},"
+                    f"asetpts=PTS-STARTPTS[a{index}]"
+                )
+        joined = ("".join(f"[v{index}][a{index}]" for index in range(len(inputs)))
+                  if has_audio else "".join(f"[v{index}]" for index in range(len(inputs))))
+        chains.append(f"{joined}concat=n={len(inputs)}:v=1:a={1 if has_audio else 0}"
+                      "[outv]" + ("[outa]" if has_audio else ""))
+
         args: list[str] = []
         for path in inputs:
             args += ["-i", str(path)]
-        has_audio = all(info.get("audio") for info in infos)
-        chains = []
-        for index in range(len(inputs)):
-            chains.append(f"[{index}:v:0]setpts=PTS-STARTPTS[v{index}]")
-            if has_audio:
-                chains.append(f"[{index}:a:0]asetpts=PTS-STARTPTS[a{index}]")
-        joined = "".join(f"[v{index}][a{index}]" for index in range(len(inputs))) if has_audio else "".join(f"[v{index}]" for index in range(len(inputs)))
-        chains.append(f"{joined}concat=n={len(inputs)}:v=1:a={1 if has_audio else 0}[outv]" + ("[outa]" if has_audio else ""))
         args += ["-filter_complex", ";".join(chains), "-map", "[outv]"]
         if has_audio:
             args += ["-map", "[outa]"]
-        args += ["-c:v", preset.video_codec or "libx264", "-crf", str(preset.crf.get(opts.quality, 22))]
+        crf = preset_mod.crf_for(preset, opts.quality)
+        args += ["-c:v", codec]
+        if crf is not None:
+            args += ["-crf", str(crf)]
+            if codec in ("libaom-av1", "libsvtav1", "libvpx-vp9"):
+                args += ["-b:v", "0"]
+        if preset.encoder_preset and codec in ("libx264", "libx265"):
+            args += ["-preset", preset.encoder_preset]
+        if preset.encoder_preset and codec in ("libaom-av1", "libsvtav1") and preset.encoder_preset.isdigit():
+            args += ["-cpu-used", preset.encoder_preset]
+        args += ["-pix_fmt", pix_fmt]
+        args += list(preset.extra)
         if has_audio:
-            args += ["-c:a", "aac", "-b:a", "160k"]
-        args += ["-movflags", "+faststart", str(output)]
+            acodec, abitrate = preset_mod.audio_for_container(preset, suffix)
+            acodec = acodec or "aac"
+            audio_error = preset_mod.validate_container(acodec, suffix)
+            if audio_error:
+                raise KestrelError(audio_error,
+                                  "choose a matching output extension or preset")
+            args += ["-c:a", acodec]
+            if abitrate:
+                args += ["-b:a", abitrate]
+        if suffix in (".mp4", ".m4v", ".mov"):
+            args += ["-movflags", "+faststart"]
+        args.append(str(output))
         if opts.dry_run:
             print(shell_join(engine.build_command(args)))
         else:

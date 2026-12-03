@@ -449,6 +449,53 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(out.exists())
         self.assertAlmostEqual(self.probe(out)["duration"], 2.0, delta=0.3)
 
+    def test_concat_reencode_normalises_mismatched_inputs(self):
+        other = self.tmp / "mismatch.mp4"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30",
+            "-f", "lavfi", "-i", "sine=frequency=550:sample_rate=44100",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            "-c:a", "aac", "-b:a", "64k", str(other),
+        ], check=True, capture_output=True)
+        out = self.tmp / "joined-reencoded.mp4"
+        result = self.run_kestrel("concat", str(self.sample), str(other),
+                                  "-o", str(out), "--reencode")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertEqual((info["video"]["width"], info["video"]["height"]), (320, 180))
+        self.assertAlmostEqual(info["duration"], 2.0, delta=0.3)
+        self.assertEqual(info["audio"]["codec"], "aac")
+
+    def test_concat_reencode_fills_missing_audio_with_silence(self):
+        silent = self.tmp / "silent.mp4"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            str(silent),
+        ], check=True, capture_output=True)
+        out = self.tmp / "joined-silent.mp4"
+        result = self.run_kestrel("concat", str(self.sample), str(silent),
+                                  "-o", str(out), "--reencode")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertIsNotNone(info["audio"])
+        self.assertAlmostEqual(info["duration"], 2.0, delta=0.3)
+
+    def test_concat_reencode_rejects_audio_only_input(self):
+        audio = self.tmp / "voice.m4a"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:a", "aac", str(audio),
+        ], check=True, capture_output=True)
+        result = self.run_kestrel("concat", str(self.sample), str(audio),
+                                  "-o", str(self.tmp / "never.mp4"), "--reencode")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no video track", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_batch_manifest_and_resume(self):
         outdir = self.tmp / "batch"
         result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),

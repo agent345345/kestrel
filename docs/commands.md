@@ -161,9 +161,12 @@ kestrel concat list.txt -o joined.mp4
 ```
 
 Stream copy requires matching codecs and resolutions and is refused otherwise.
-`--reencode` joins mismatched inputs through a concat filter. A `.txt` list
-contains one path per line; `#` starts a comment. Missing output folders are
-created automatically.
+`--reencode` joins mismatched inputs through a concat filter: every clip is
+scaled and letterboxed to the first clip's frame size (capped by the preset),
+then normalised to a shared frame rate, pixel format, sample rate and channel
+layout. Clips without audio are filled with silence so the join stays in sync.
+A `.txt` list contains one path per line; `#` starts a comment. Missing output
+folders are created automatically.
 
 ## batch
 
