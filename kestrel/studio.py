@@ -77,6 +77,8 @@ class Studio:
         self.jobs: dict[str, Job] = {}
         self.order: list[str] = []
         self.lock = threading.Lock()
+        self.output_lock = threading.Lock()
+        self.reserved_outputs: set[str] = set()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kestrel-job")
         self.thumb_cache: dict[str, Path] = {}
         self._thumb_lock = threading.Lock()
@@ -86,14 +88,17 @@ class Studio:
         from .util import default_output
         preset = PRESETS[preset_name]
         base = default_output(input_path, preset.container)
-        target = self.directory / base.name
-        if not target.exists():
+        with self.output_lock:
+            target = self.directory / base.name
+            for index in range(1, 1000):
+                candidate = target if index == 1 else self.directory / f"{base.stem} ({index}){base.suffix}"
+                key = str(candidate.resolve())
+                if not candidate.exists() and key not in self.reserved_outputs:
+                    self.reserved_outputs.add(key)
+                    return candidate
+            target = self.directory / f"{base.stem}-{uuid.uuid4().hex[:6]}{base.suffix}"
+            self.reserved_outputs.add(str(target.resolve()))
             return target
-        for index in range(2, 1000):
-            candidate = self.directory / f"{base.stem} ({index}){base.suffix}"
-            if not candidate.exists():
-                return candidate
-        return self.directory / f"{base.stem}-{uuid.uuid4().hex[:6]}{base.suffix}"
 
     def submit(self, paths: list[Path], preset: str, quality: str, options: dict) -> list[Job]:
         created: list[Job] = []

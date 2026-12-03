@@ -75,6 +75,8 @@ FFmpeg 7.0.2 engine.
 - Square and vertical presets crop to the exact requested aspect ratio.
 - Interrupted studio uploads are removed instead of left as partial files, and
   non-loopback binds print a warning.
+- Concurrent studio submissions reserve distinct output names instead of
+  racing to overwrite the same file.
 - ProRes presets use `-qscale:v` rather than an invalid `-crf`.
 - Target-size encoding budgets the trimmed duration and forces a compatible
   H.264 encoder when needed.

@@ -245,6 +245,19 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_parallel_submissions_get_distinct_outputs(self):
+        from kestrel import studio
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-output-"))
+        try:
+            app = studio.Studio(None, directory)
+            source = directory / "inbox" / "clip.mov"
+            first = app.unique_output(source, "web")
+            second = app.unique_output(source, "web")
+            self.assertNotEqual(first, second)
+            self.assertEqual(second.name, "clip (2).mp4")
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
