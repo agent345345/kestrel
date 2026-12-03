@@ -314,14 +314,29 @@ def sanitize_filename(name: str) -> str:
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    except OSError as exc:
+        from .engine import KestrelError
+        raise KestrelError(
+            f"cannot write {path}: {exc.strerror or exc}",
+            "check permissions and free space, or choose another output folder") from None
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        from .engine import KestrelError
+        raise KestrelError(
+            f"cannot write {path}: {exc.strerror or exc}",
+            "check permissions and free space, or choose another output folder") from None
     except BaseException:
         # Also covers Ctrl-C during a large config or manifest write.
         try:

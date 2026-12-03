@@ -1342,6 +1342,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         rebuilt = json.loads(state_path.read_text())
         self.assertEqual(len(rebuilt["processed"]), 1)
 
+    def test_state_paths_that_are_directories_fail_cleanly(self):
+        inbox = self.tmp / "state-dir-in"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        batch_out = self.tmp / "state-dir-batch"
+        batch_out.mkdir()
+        (batch_out / "kestrel-batch.json").mkdir()
+        batch_run = self.run_kestrel("batch", str(clip), "-o", str(batch_out),
+                                     "-p", "mobile")
+        self.assertEqual(batch_run.returncode, 2)
+        self.assertIn("cannot write", batch_run.stderr)
+        self.assertIn("Is a directory", batch_run.stderr)
+        self.assertNotIn("Traceback", batch_run.stderr)
+        watch_out = self.tmp / "state-dir-watch"
+        watch_out.mkdir()
+        (watch_out / ".kestrel-watch.json").mkdir()
+        watch_run = self.run_kestrel("watch", str(inbox), "-o", str(watch_out),
+                                     "--once", "--quiet")
+        self.assertEqual(watch_run.returncode, 2)
+        self.assertIn("cannot write", watch_run.stderr)
+        self.assertNotIn("Traceback", watch_run.stderr)
+
     def test_watch_auto_keeps_audio_outputs_audio(self):
         inbox = self.tmp / "watch-auto"
         inbox.mkdir()

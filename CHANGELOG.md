@@ -61,6 +61,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A batch manifest or watch state path that is a directory (or otherwise
+  unwritable) now produces a clear `cannot write ...` error instead of a
+  traceback, and leaves the encoded output intact.
 - SIGTERM is handled like Ctrl-C: the running engine is stopped, temporary
   output is removed, and batch/Studio jobs are cancelled. Previously a
   termination signal left a zero-byte `.kestrel-*` file and an orphaned
