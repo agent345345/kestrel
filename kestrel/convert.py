@@ -125,6 +125,9 @@ def _resolution_override(value: str) -> tuple[int, int] | None:
 
 
 def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
+    if opts.end is not None and opts.duration is not None:
+        raise KestrelError("--end and --duration cannot be combined",
+                          "use --end for a stop time, or --duration for a length")
     start = parse_time(opts.start) if opts.start else 0.0
     duration = parse_time(opts.duration) if opts.duration else None
     end = parse_time(opts.end) if opts.end else None

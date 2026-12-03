@@ -143,6 +143,11 @@ FFmpeg 7.0.2 engine.
   thumbnail and audio steps instead of staying silent.
 - A missing or non-executable engine path now exits `127` as documented, so a
   script can tell an installation problem from bad arguments.
+- `watch` now keeps the symlink's own name when a media symlink inside the
+  watched folder points outside it, instead of crashing on the unresolvable
+  relative path.
+- `--end` and `--duration` are refused together on `convert`, `trim`, `gif`
+  and `audio`, so a contradictory time window cannot silently prefer one.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.

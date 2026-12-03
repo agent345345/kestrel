@@ -103,6 +103,9 @@ def _refuse_input_overwrite(inputs: list[Path], output: Path) -> None:
 
 
 def _window(start: str | None, end: str | None, duration: str | None) -> tuple[float, float | None, list[str]]:
+    if end is not None and duration is not None:
+        raise KestrelError("--end and --duration cannot be combined",
+                          "use --end for a stop time, or --duration for a length")
     start_s = parse_time(start) if start else 0.0
     duration_s = parse_time(duration) if duration else None
     end_s = parse_time(end) if end else None
@@ -1109,11 +1112,16 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str | list[str]
         except ValueError:
             common = None
     candidates: list[Path] = []
-    for path, file_suffix in zip(resolved, suffixes):
+    for original, path, file_suffix in zip(inputs, resolved, suffixes):
         if common is not None and path.parent != common:
-            relative = path.relative_to(common)
+            try:
+                relative = path.relative_to(common)
+            except ValueError:
+                # A symlink inside a watched folder can point outside it.
+                # Keep the job in the output folder instead of crashing.
+                relative = Path(original.name)
         else:
-            relative = Path(path.name)
+            relative = Path(original.name)
         candidates.append((outdir / relative).with_suffix(file_suffix))
     seen: set[str] = set()
     counts: dict[str, int] = {}

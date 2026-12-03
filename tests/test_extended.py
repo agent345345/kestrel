@@ -32,6 +32,39 @@ def find_engine() -> Engine | None:
         return None
 
 
+class PackagingTests(unittest.TestCase):
+    def test_install_script_round_trip(self):
+        (ROOT / ".tmp").mkdir(exist_ok=True)
+        prefix = Path(tempfile.mkdtemp(prefix="kestrel-install-", dir=ROOT / ".tmp"))
+        try:
+            env = dict(os.environ)
+            for key in ("KESTREL_ENGINE", "KESTREL_PROBE", "KESTREL_CONFIG"):
+                env.pop(key, None)
+            installed = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--prefix", str(prefix)],
+                capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            version = subprocess.run(
+                [str(prefix / "bin" / "kestrel"), "version"],
+                capture_output=True, text=True, timeout=60, env=env)
+            self.assertEqual(version.returncode, 0, version.stderr)
+            self.assertIn("Kestrel 2.0.0", version.stdout)
+            probed = subprocess.run(
+                [str(prefix / "bin" / "kestrel"), "probe",
+                 str(ROOT / "tests" / "media" / "sample.mp4"), "--summary"],
+                capture_output=True, text=True, timeout=60, env=env)
+            self.assertEqual(probed.returncode, 0, probed.stderr)
+            self.assertIn("sample.mp4", probed.stdout)
+            removed = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--prefix", str(prefix), "--uninstall"],
+                capture_output=True, text=True, timeout=60, env=env)
+            self.assertEqual(removed.returncode, 0, removed.stderr)
+            self.assertFalse((prefix / "bin" / "kestrel").exists())
+            self.assertFalse((prefix / "lib" / "kestrel").exists())
+        finally:
+            shutil.rmtree(prefix, ignore_errors=True)
+
+
 class ExtendedUtilTests(unittest.TestCase):
     def test_parse_time_forms(self):
         self.assertEqual(util.parse_time("1h2m3s"), 3723)
@@ -1023,6 +1056,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         duration = self.probe(out)["duration"]
         self.assertAlmostEqual(duration, 0.4, delta=0.25)
+
+    def test_end_and_duration_are_mutually_exclusive(self):
+        for command, name in (("convert", "window.mp4"), ("trim", "window.mp4"),
+                              ("gif", "window.gif"), ("audio", "window.m4a")):
+            result = self.run_kestrel(command, str(self.sample),
+                                      "-o", str(self.tmp / name),
+                                      "--start", "0.1", "--end", "0.5",
+                                      "--duration", "0.2", "--dry-run")
+            self.assertEqual(result.returncode, 2, command)
+            self.assertIn("--end and --duration cannot be combined",
+                          result.stderr, command)
+            self.assertNotIn("Traceback", result.stderr, command)
 
     def test_trim_refuses_still_images(self):
         still = self.tmp / "trim-still.png"
@@ -2737,6 +2782,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "a" / "clip.mp4").exists())
         self.assertTrue((outdir / "b" / "clip.mp4").exists())
+
+    def test_watch_handles_symlinked_media_outside_the_tree(self):
+        inbox = self.tmp / "watch-symlink"
+        inbox.mkdir()
+        (inbox / "link.mp4").symlink_to(self.sample)
+        outdir = self.tmp / "watch-symlink-out"
+        preview = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                   "--once", "--dry-run", "-p", "mobile", "--json")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        planned = json.loads(preview.stdout.splitlines()[0])
+        self.assertEqual(planned["output"], str((outdir / "link.mp4").resolve()))
+        real = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                "--once", "-p", "mobile", "--quiet")
+        self.assertEqual(real.returncode, 0, real.stderr)
+        self.assertTrue((outdir / "link.mp4").exists())
 
     def test_compare_and_bench(self):
         encoded = self.tmp / "encoded.mp4"
