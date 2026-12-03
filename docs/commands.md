@@ -94,7 +94,9 @@ thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
 preset. With `auto`, an audio-only input written to a video-capable container
 (`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
 the container supports (AAC, Opus or MP3) instead of failing for a missing
-video track.
+video track. For the `thumbnail` preset, `--start`, `--end`, `--duration`,
+`--fps` and `--speed` are refused; use `--at TIME` to pick the frame.
+`--rotate`, `--flip`, `--tonemap` and subtitle burning apply to the still.
 
 Examples:
 

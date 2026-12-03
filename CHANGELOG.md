@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- The `thumbnail` preset no longer silently ignores `--start`, `--end`,
+  `--duration`, `--fps` or `--speed`: it refuses them with a hint to use
+  `--at TIME`. `--rotate`, `--flip`, `--tonemap` and subtitle burning now
+  apply to the grabbed still instead of being dropped.
 - Bitrates outside the usable range are refused before the engine runs:
   audio must stay within 8k–1536k and video targets within 8k–1000M. Values
   such as `--audio-bitrate 1` previously reached the encoder and failed with

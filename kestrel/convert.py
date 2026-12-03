@@ -514,13 +514,24 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if preset.kind == "thumbnail":
         if not video:
             raise KestrelError(f"{input_path.name} has no video track", "thumbnails need a video stream")
+        if opts.start or opts.end or opts.duration:
+            raise KestrelError(
+                "--start/--end/--duration do not apply to a still frame",
+                "use --at TIME to choose the frame to grab")
+        if opts.fps is not None:
+            raise KestrelError("--fps does not apply to a still frame",
+                              "use --at TIME to choose the frame to grab")
+        if opts.speed is not None and opts.speed != 1.0:
+            raise KestrelError("--speed does not apply to a still frame",
+                              "use --at TIME to choose the frame to grab")
         at = parse_time(opts.at) if opts.at else (duration_s * 0.1 if duration_s else 0)
         at = min(at, max(0.0, duration_s - 0.05)) if duration_s else at
         args = ["-ss", f"{at:.3f}", "-i", str(input_path), "-frames:v", "1", "-an",
                 "-map", "0:v:0", "-q:v", "2"]
-        if opts.resolution:
-            dims = _resolution_override(opts.resolution)
-            args += ["-vf", f"scale={dims[0]}:{dims[1]}:flags=lanczos"]
+        dims = _resolution_override(opts.resolution) if opts.resolution else None
+        vf = _video_filter(dims, None, preset, opts, video)
+        if vf:
+            args += ["-vf", vf]
         args += [str(output)]
         details.append(("frame at", f"{at:.3f}s"))
         headline = f"Grab a still frame at {at:.2f}s"

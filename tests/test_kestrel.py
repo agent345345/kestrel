@@ -255,6 +255,31 @@ class EndToEndTests(unittest.TestCase):
         self.assertGreater(jpg.stat().st_size, 1000)
         self.assertGreater(gif.stat().st_size, 1000)
 
+    def test_thumbnail_refuses_motion_options(self):
+        for option, value, needle in (
+            ("--start", "0.2", "do not apply to a still frame"),
+            ("--end", "0.8", "do not apply to a still frame"),
+            ("--duration", "0.5", "do not apply to a still frame"),
+            ("--fps", "30", "does not apply to a still frame"),
+            ("--speed", "2", "does not apply to a still frame"),
+        ):
+            result = self.run_kestrel("convert", str(self.sample),
+                                      "-o", str(self.tmp / "still.jpg"),
+                                      "--preset", "thumbnail", option, value,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, option)
+            self.assertIn(needle, result.stderr, option)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_thumbnail_honours_geometry(self):
+        result = self.run_kestrel("convert", str(self.sample),
+                                  "-o", str(self.tmp / "still.jpg"),
+                                  "--preset", "thumbnail", "--rotate", "90",
+                                  "--flip", "h", "--dry-run", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("transpose=1", result.stdout)
+        self.assertIn("hflip", result.stdout)
+
     def test_dry_run_does_not_write(self):
         out = self.tmp / "never.mp4"
         result = self.run_kestrel("convert", str(self.sample), "-o", str(out), "--dry-run")
