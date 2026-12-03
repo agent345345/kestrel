@@ -903,6 +903,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("subtitle burn does not apply to audio output", burned.stderr)
         self.assertNotIn("Traceback", burned.stderr)
 
+    def test_crf_and_a_bitrate_target_are_mutually_exclusive(self):
+        for args in (("--crf", "22", "--target-size", "500k"),
+                     ("--crf", "22", "--target-bitrate", "500k")):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / "crf-target.mp4"), *args,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("--crf cannot be combined", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        for args in (("--crf", "22"), ("--target-size", "500k")):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / "single-target.mp4"), *args,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 0, (args, result.stderr))
+
     def test_audio_bitrate_ranges_are_validated(self):
         for bitrate in ("1", "999G"):
             result = self.run_kestrel("audio", str(self.sample), "-o",

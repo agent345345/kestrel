@@ -416,6 +416,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.two_pass and not (opts.target_size or opts.target_bitrate):
         raise KestrelError("--two-pass needs a bitrate or size target",
                           "add --target-bitrate 4M or --target-size 25M, or drop --two-pass")
+    if opts.crf is not None and (opts.target_size or opts.target_bitrate):
+        raise KestrelError("--crf cannot be combined with a bitrate or size target",
+                          "keep --crf for constant quality, or drop it and let "
+                          "the target pick the bitrate")
     if opts.no_audio and (opts.audio_codec or opts.audio_bitrate or opts.loudnorm):
         raise KestrelError("--no-audio cannot be combined with audio options",
                           "drop --no-audio, or remove --audio-codec, --audio-bitrate "

@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- An explicit `--crf` combined with `--target-size` or `--target-bitrate` is
+  refused. The old plan reported the CRF in its summary while encoding with
+  the target bitrate.
 - Video-only options on audio output (`--codec`, `--crf`, `--hw`, `--rotate`,
   `--flip`, `--tonemap`, `--two-pass`) are refused with a pointer to the audio
   equivalent instead of being accepted and ignored. GIF and still output
