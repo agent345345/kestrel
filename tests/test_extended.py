@@ -1449,7 +1449,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         }))
         captured = {}
 
-        def fake_trim(engine, opts, palette):
+        def fake_trim(engine, opts, palette, probe_info=None):
             captured.update(opts.__dict__)
             return 0
 
@@ -2886,6 +2886,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
         with self.assertRaises(KestrelError) as caught:
             recipe_mod.run_recipe(self.engine, recipe, {}, Palette(enabled=False), quiet=True)
         self.assertIn("must be the final argument", caught.exception.message)
+
+    def test_recipe_dry_run_previews_missing_intermediates(self):
+        out = self.tmp / "dry-chain"
+        recipe = self.tmp / "dry-chain.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [
+                {"op": "trim", "duration": "0.3", "output": str(out / "cut.mp4")},
+                {"op": "convert", "preset": "web", "output": str(out / "web.mp4")},
+                {"op": "thumb", "at": "0.1", "output": str(out / "poster.jpg")},
+                {"op": "gif", "duration": "0.2", "output": str(out / "anim.gif")},
+                {"op": "audio", "output": str(out / "sound.m4a")},
+            ],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("kestrel-core"), 5, result.stdout)
+        self.assertFalse(out.exists())
+
+    def test_recipe_dry_run_still_refuses_a_missing_source(self):
+        recipe = self.tmp / "dry-missing.json"
+        recipe.write_text(json.dumps({
+            "steps": [{"op": "convert", "input": str(self.tmp / "missing.mp4"),
+                       "output": str(self.tmp / "missing-out.mp4")}],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("input does not exist", result.stderr)
 
     def test_recipe_steps(self):
         cut = self.tmp / "recipe-cut.mp4"

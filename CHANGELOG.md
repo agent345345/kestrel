@@ -138,6 +138,9 @@ FFmpeg 7.0.2 engine.
 - Recipe `engine` steps no longer pass the output path twice when the
   documented `{output}` placeholder is used. A misplaced placeholder is
   refused, and `--dry-run` shows the complete command including the output.
+- Recipe `--dry-run` now previews multi-step pipelines whose intermediate
+  files do not exist yet, and it prints engine commands for trim, GIF,
+  thumbnail and audio steps instead of staying silent.
 - A missing or non-executable engine path now exits `127` as documented, so a
   script can tell an installation problem from bad arguments.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end

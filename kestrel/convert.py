@@ -300,7 +300,8 @@ def _choose_encoder(engine: Engine, preset: Preset, opts: ConvertOptions,
     return codec, extra, crf
 
 
-def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Preset:
+def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions,
+                 probe_info: dict | None = None) -> Preset:
     """Choose a preset from the output extension and the shape of the input."""
     suffix = (opts.output.suffix if opts.output else "").lower()
     by_suffix = {
@@ -310,7 +311,7 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
         ".jpg": "thumbnail", ".jpeg": "thumbnail", ".png": "thumbnail",
         ".webp": "thumbnail",
     }
-    info = summarize(engine, input_path)
+    info = probe_info if probe_info is not None else summarize(engine, input_path)
     has_video = bool(info.get("video"))
     if suffix in by_suffix:
         preset = preset_mod.get(by_suffix[suffix])
@@ -340,7 +341,8 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
     return preset_mod.get("web")
 
 
-def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions) -> Plan:
+def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
+               probe_info: dict | None = None) -> Plan:
     if opts.subtitle_file:
         if not isinstance(opts.subtitle_file, str):
             raise KestrelError("subtitle_file must be a path string",
@@ -448,7 +450,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         raise KestrelError("--no-audio cannot be combined with audio options",
                           "drop --no-audio, or remove --audio-codec, --audio-bitrate "
                           "and --loudnorm")
-    info = summarize(engine, input_path)
+    info = probe_info if probe_info is not None else summarize(engine, input_path)
     if opts.at and preset.kind != "thumbnail":
         raise KestrelError("--at only applies to the thumbnail preset",
                           "use --preset thumbnail to grab a frame, or --start to trim video")

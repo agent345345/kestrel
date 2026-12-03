@@ -11,6 +11,7 @@ from pathlib import Path
 from . import commands
 from .commands import AudioOptions, GifOptions, ThumbOptions, TrimOptions
 from .engine import Engine, KestrelError
+from .probe import summarize
 from .util import Palette, human_bytes
 
 
@@ -159,6 +160,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             raise KestrelError("the recipe has no steps", "add at least one step to `steps`")
         default_input = recipe.get("input")
         previous = Path(default_input) if default_input else None
+        planned: set[Path] = set()
+        last_info: dict | None = None
         for index, raw_step in enumerate(steps, 1):
             step = _expand(raw_step, variables)
             if not isinstance(step, dict):
@@ -184,8 +187,15 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             input_path = Path(step_input)
             if not input_path.is_absolute():
                 input_path = (base / input_path).resolve()
-            if not input_path.exists():
+            if input_path.exists():
+                step_info = summarize(engine, input_path)
+            elif dry_run and input_path in planned and last_info is not None:
+                # The previous step will create this path; plan with its
+                # source's probe report instead of demanding the file now.
+                step_info = last_info
+            else:
                 raise KestrelError(f"step {index} input does not exist: {input_path}")
+            last_info = step_info
             output = step.get("output")
             if output:
                 output = Path(output)
@@ -193,6 +203,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     output = (base / output).resolve()
             if not quiet and not as_json:
                 print(f"\n{palette.amber(f'[{index}/{len(steps)}]')} {palette.bold(op)}  {input_path.name}")
+            step_quiet = not dry_run or as_json
 
             if op == "convert":
                 from .convert import ConvertOptions, build_plan, _execute
@@ -228,9 +239,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     raise KestrelError(exc.args[0], "run `kestrel presets` to list recipes") from None
                 if preset.name == "auto":
                     from .convert import resolve_auto
-                    preset = resolve_auto(engine, input_path, opts)
+                    preset = resolve_auto(engine, input_path, opts, probe_info=step_info)
                     opts.preset = preset.name
-                plan = build_plan(engine, input_path, preset, opts)
+                plan = build_plan(engine, input_path, preset, opts, probe_info=step_info)
                 if dry_run:
                     from .util import shell_join
                     if not as_json and not quiet:
@@ -249,8 +260,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                     grid=step.get("grid"), every=step.get("every"),
                                     width=_step_number(step, index, "width", 480, whole=True),
                                     smart=_step_bool(step, index, "smart"),
-                                    force=True, dry_run=dry_run, json=False, quiet=True)
-                commands.thumb(engine, opts, palette)
+                                    force=True, dry_run=dry_run, json=False, quiet=step_quiet)
+                commands.thumb(engine, opts, palette, probe_info=step_info)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
                 previous = output
             elif op == "gif":
@@ -262,8 +273,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                   width=_step_number(step, index, "width", 720, whole=True),
                                   colors=_step_number(step, index, "colors", 256, whole=True),
                                   loop=_step_number(step, index, "loop", 0, whole=True),
-                                  force=True, dry_run=dry_run, json=False, quiet=True)
-                commands.gif(engine, opts, palette)
+                                  force=True, dry_run=dry_run, json=False, quiet=step_quiet)
+                commands.gif(engine, opts, palette, probe_info=step_info)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
                 previous = output
             elif op == "audio":
@@ -277,8 +288,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                     sample_rate=_step_number(step, index, "sample_rate", whole=True),
                                     start=step.get("start"), end=step.get("end"),
                                     duration=step.get("duration"), force=True, dry_run=dry_run,
-                                    json=False, quiet=True, progress="none")
-                commands.audio(engine, opts, palette)
+                                    json=False, quiet=step_quiet, progress="none")
+                commands.audio(engine, opts, palette, probe_info=step_info)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
                 previous = output
             elif op == "trim":
@@ -290,8 +301,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                    preset=step.get("preset", "auto"),
                                    quality=step.get("quality", "balanced"),
                                    force=True, dry_run=dry_run, json=False,
-                                   quiet=True, progress="none")
-                commands.trim(engine, opts, palette)
+                                   quiet=step_quiet, progress="none")
+                commands.trim(engine, opts, palette, probe_info=step_info)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
                 previous = output
             elif op == "engine":
@@ -303,9 +314,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if not output:
                     raise KestrelError(f"step {index}: engine steps need an `output`")
                 from .commands import _atomic_run
-                from .probe import summarize
-                info = summarize(engine, input_path)
-                duration = info.get("duration") or 0
+                duration = step_info.get("duration") or 0
                 expanded = [str(item).replace("{input}", str(input_path)).replace("{output}", str(output))
                             for item in raw]
                 if expanded[-1] == str(output):
@@ -332,6 +341,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             else:
                 raise KestrelError(f"step {index}: unknown op {op!r}",
                                   "use convert, thumb, gif, audio, trim or engine")
+            if previous is not None:
+                planned.add(Path(previous))
             results.append(result)
             if not quiet and not as_json and not dry_run:
                 size = Path(result.get("output", "")).stat().st_size if Path(result.get("output", "")).exists() else None

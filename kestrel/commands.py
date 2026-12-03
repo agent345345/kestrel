@@ -127,6 +127,19 @@ def _check_start(start: float, info: dict, name: str) -> None:
             "choose a start inside the clip or reset it to 0")
 
 
+def _input_info(engine: Engine, path: Path, probe_info: dict | None = None) -> dict:
+    """Probe a real file, or reuse a plan's report for an unwritten output.
+
+    Recipe dry runs chain steps whose intermediate files do not exist yet;
+    the previous step's probe report is a good enough stand-in for planning.
+    """
+    if probe_info is not None:
+        return probe_info
+    if not path.exists():
+        raise KestrelError(f"no such file: {path}", "check the path and try again")
+    return summarize(engine, path)
+
+
 def _run_engine(engine: Engine, args: list[str], total_us: int, palette: Palette,
                 mode: str = "auto", label: str = "encode") -> object:
     reporter = Reporter(mode, total_us, label=label, palette=palette)
@@ -220,7 +233,8 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
     return None
 
 
-def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
+def trim(engine: Engine, opts: TrimOptions, palette: Palette,
+         probe_info: dict | None = None) -> int:
     if opts.copy and (opts.preset not in (None, "auto")
                       or opts.quality not in (None, "balanced")):
         raise KestrelError("--preset and --quality only apply with --reencode",
@@ -229,10 +243,9 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
     _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
     results = []
     used_outputs: set[str] = set()
+    single = len(opts.inputs) == 1
     for input_path in opts.inputs:
-        if not input_path.exists():
-            raise KestrelError(f"no such file: {input_path}", "check the path and try again")
-        info = summarize(engine, input_path)
+        info = _input_info(engine, input_path, probe_info if single else None)
         if is_still_image(info):
             raise KestrelError(
                 f"{input_path.name} is a still image, not a timed clip",
@@ -320,9 +333,8 @@ class GifOptions:
     progress: str = "auto"
 
 
-def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
-    if not opts.input.exists():
-        raise KestrelError(f"no such file: {opts.input}", "check the path and try again")
+def gif(engine: Engine, opts: GifOptions, palette: Palette,
+        probe_info: dict | None = None) -> int:
     if not (2 <= opts.colors <= 256):
         raise KestrelError("--colors must be between 2 and 256")
     if not (1 <= opts.fps <= 60):
@@ -332,7 +344,7 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
                           "use 0 to loop forever or a small count such as 3")
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
-    info = summarize(engine, opts.input)
+    info = _input_info(engine, opts.input, probe_info)
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "GIFs need a video stream; try `kestrel audio` for sound")
@@ -441,9 +453,8 @@ def _parse_grid(value: str | int | None, duration: float) -> tuple[int, int]:
     return columns, lines
 
 
-def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
-    if not opts.input.exists():
-        raise KestrelError(f"no such file: {opts.input}", "check the path and try again")
+def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
+          probe_info: dict | None = None) -> int:
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
     if opts.at and (opts.grid or opts.every or opts.smart):
@@ -452,7 +463,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
     if opts.smart and (opts.grid or opts.every):
         raise KestrelError("--smart cannot be combined with --grid or --every",
                           "use --smart alone for scene picks, or --grid for fixed frames")
-    info = summarize(engine, opts.input)
+    info = _input_info(engine, opts.input, probe_info)
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "thumbnails need a video stream; try `kestrel audio` for sound")
@@ -644,7 +655,8 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
     return suffix, codec, bitrate
 
 
-def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
+def audio(engine: Engine, opts: AudioOptions, palette: Palette,
+          probe_info: dict | None = None) -> int:
     _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
     suffix, codec, bitrate = _audio_settings(opts)
     if not engine.has_encoder(codec):
@@ -652,10 +664,9 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
                           "run `kestrel doctor` to list available encoders")
     results = []
     used_outputs: set[str] = set()
+    single = len(opts.inputs) == 1
     for input_path in opts.inputs:
-        if not input_path.exists():
-            raise KestrelError(f"no such file: {input_path}", "check the path and try again")
-        info = summarize(engine, input_path)
+        info = _input_info(engine, input_path, probe_info if single else None)
         if not info.get("audio"):
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
         output = _available_output(
