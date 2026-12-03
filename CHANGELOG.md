@@ -82,6 +82,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- With `-p auto`, a still image written through `--outdir` or by `batch` and
+  `watch` keeps a still-image name and stays a photo instead of becoming a
+  one-frame video. `batch` and `watch` preserve `.jpg`, `.jpeg`, `.png` and
+  `.webp`; BMP and TIFF sources become JPEG.
+- The `thumbnail` preset now re-encodes a still image directly instead of
+  seeking into it and producing an empty file; `--at` is refused for a
+  still-image input.
 - An `-o` path ending in `/` now means a folder for `convert`, `trim`, `gif`,
   `thumb`, `audio` and `concat`, and is created if missing. `concat` writes
   `concat.mp4` inside it. Before, the trailing slash was lost and the command

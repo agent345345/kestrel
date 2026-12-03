@@ -126,8 +126,12 @@ output. With `auto`, an audio-only
 input written to a video-capable container
 (`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
 the container supports (AAC, Opus or MP3) instead of failing for a missing
-video track. For the `thumbnail` preset, `--start`, `--end`, `--duration`,
-`--fps` and `--speed` are refused; use `--at TIME` to pick the frame.
+video track. With `auto`, a still image written with `--outdir` (or any
+generated name) stays a still image instead of becoming a one-frame video; an
+explicit video extension still asks for a video. For the `thumbnail` preset,
+`--start`, `--end`, `--duration`, `--fps` and `--speed` are refused; use
+`--at TIME` to pick the frame. A still-image input has only one frame, so
+`--at` is refused there and the image is re-encoded directly.
 `--rotate`, `--flip`, `--tonemap` and subtitle burning apply to the still.
 For the `gif` preset, `--rotate`, `--flip`, `--tonemap`, `--speed` and
 subtitle burning are applied before palette generation.
@@ -316,7 +320,8 @@ their source extension appended (`clip-mov.mp4`, `clip-mkv.mp4`). Output
 subdirectories are created automatically. The output folder must differ from
 the folder holding the sources, so a batch can never overwrite its inputs.
 With the default `auto` preset, audio-only sources keep an audio name such as
-`song.ogg` instead of being written to a `.mp4` file.
+`song.ogg` instead of being written to a `.mp4` file, and still images keep a
+still-image name such as `photo.jpg` instead of becoming one-frame videos.
 
 ## watch
 
@@ -340,7 +345,7 @@ Recursive watches preserve the input layout (`a/clip.mp4` becomes
 disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 `clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
 With the default `auto` preset, audio-only sources keep an audio name such as
-`song.ogg`.
+`song.ogg`, and still images keep a still-image name such as `photo.jpg`.
 `--target-size` applies the same per-file two-pass cap as `kestrel batch`, and
 `--target-bitrate` applies the same fixed per-file rate; they are mutually
 exclusive. A malformed or zero target fails at startup, even when the folder is

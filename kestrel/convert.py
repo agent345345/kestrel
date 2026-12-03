@@ -312,6 +312,11 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
         return preset
     if not has_video:
         return preset_mod.get("audio")
+    # Generated names have no suffix to steer the choice.  A photo should stay
+    # a photo instead of becoming a one-frame video; an explicit video
+    # extension still asks for a video.
+    if not suffix and is_still_image(info):
+        return preset_mod.get("thumbnail")
     video = info["video"]
     if video.get("hdr") and not opts.tonemap:
         return preset_mod.get("hdr")
@@ -630,17 +635,27 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if opts.speed is not None and opts.speed != 1.0:
             raise KestrelError("--speed does not apply to a still frame",
                               "use --at TIME to choose the frame to grab")
-        at = parse_time(opts.at) if opts.at else (duration_s * 0.1 if duration_s else 0)
-        at = min(at, max(0.0, duration_s - 0.05)) if duration_s else at
-        args = ["-ss", f"{at:.3f}", "-i", str(input_path), "-frames:v", "1", "-an",
-                "-map", "0:v:0", "-q:v", "2"]
+        if is_still_image(info):
+            if opts.at:
+                raise KestrelError(
+                    "--at does not apply to a still image",
+                    "the image has only one frame; drop --at")
+            args = ["-i", str(input_path), "-frames:v", "1", "-an",
+                    "-map", "0:v:0", "-q:v", "2"]
+            details.append(("frame", "the image's only frame"))
+            headline = "Re-encode the still image"
+        else:
+            at = parse_time(opts.at) if opts.at else (duration_s * 0.1 if duration_s else 0)
+            at = min(at, max(0.0, duration_s - 0.05)) if duration_s else at
+            args = ["-ss", f"{at:.3f}", "-i", str(input_path), "-frames:v", "1", "-an",
+                    "-map", "0:v:0", "-q:v", "2"]
+            details.append(("frame at", f"{at:.3f}s"))
+            headline = f"Grab a still frame at {at:.2f}s"
         dims = _resolution_override(opts.resolution) if opts.resolution else None
         vf = _video_filter(dims, None, preset, opts, video)
         if vf:
             args += ["-vf", vf]
         args += [str(output)]
-        details.append(("frame at", f"{at:.3f}s"))
-        headline = f"Grab a still frame at {at:.2f}s"
         return Plan([args], [1.0], output, 0, headline, details, preset_name=preset.name)
 
     # ------------------------------------------------------------------- GIF

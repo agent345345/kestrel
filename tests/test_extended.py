@@ -1872,6 +1872,51 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIsNone(info["video"])
         self.assertTrue(info["audio"])
 
+    def test_auto_keeps_stills_still(self):
+        photo = self.tmp / "auto-photo.jpg"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(photo))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        png = self.tmp / "auto-photo.png"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(png))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        outdir = self.tmp / "auto-photo-out"
+        result = self.run_kestrel("convert", str(photo), "--outdir", str(outdir),
+                                  "-p", "auto")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "auto-photo-kestrel.jpg").is_file(),
+                        sorted(path.name for path in outdir.rglob("*")))
+        self.assertFalse((outdir / "auto-photo.mp4").exists())
+
+        at = self.run_kestrel("convert", str(photo), "-o",
+                              str(self.tmp / "at-still.jpg"),
+                              "-p", "thumbnail", "--at", "0.1")
+        self.assertEqual(at.returncode, 2, at.stderr)
+        self.assertIn("--at does not apply to a still image", at.stderr)
+        self.assertNotIn("Traceback", at.stderr)
+
+        inbox = self.tmp / "auto-still-inbox"
+        inbox.mkdir()
+        shutil.copy(photo, inbox / "photo.jpg")
+        shutil.copy(png, inbox / "graphic.png")
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        batch_out = self.tmp / "auto-still-batch"
+        result = self.run_kestrel("batch", str(inbox), "-o", str(batch_out),
+                                  "-p", "auto", "-j", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("photo.jpg", "graphic.png", "clip.mp4"):
+            self.assertTrue((batch_out / name).is_file(), name)
+        self.assertFalse((batch_out / "photo.mp4").exists())
+        self.assertFalse((batch_out / "graphic.mp4").exists())
+
+        watch_out = self.tmp / "auto-still-watch"
+        result = self.run_kestrel("watch", str(inbox), "-o", str(watch_out),
+                                  "-p", "auto", "--once")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("photo.jpg", "graphic.png", "clip.mp4"):
+            self.assertTrue((watch_out / name).is_file(), name)
+        self.assertFalse((watch_out / "photo.mp4").exists())
+
     def test_batch_reports_an_empty_folder(self):
         empty = self.tmp / "batch-empty"
         empty.mkdir()

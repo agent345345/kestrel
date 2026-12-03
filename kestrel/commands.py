@@ -977,18 +977,30 @@ _AUDIO_SUFFIXES = {
     ".aac", ".aif", ".aiff", ".alac", ".flac", ".m4a", ".mka", ".mp3",
     ".oga", ".ogg", ".opus", ".wav", ".wma",
 }
+_STILL_SUFFIXES = {
+    ".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp",
+}
+_THUMBNAIL_SUFFIXES = {".jpeg", ".jpg", ".png", ".webp"}
 
 
 def _output_suffix(engine: Engine, path: Path, preset: Preset) -> str:
-    """Output extension for one input; auto keeps audio-only files audio."""
-    if preset.name != "auto" or path.suffix.lower() not in _AUDIO_SUFFIXES:
+    """Output extension for one input; auto keeps audio audio and photos still."""
+    if preset.name != "auto":
+        return preset.container
+    source = path.suffix.lower()
+    if source not in _AUDIO_SUFFIXES and source not in _STILL_SUFFIXES:
         return preset.container
     try:
-        if not summarize(engine, path).get("video"):
-            return preset_mod.get("audio").container
+        info = summarize(engine, path)
     except KestrelError:
         # A broken file will fail its own job with the real error.
-        pass
+        return preset.container
+    if is_still_image(info):
+        if source in _THUMBNAIL_SUFFIXES:
+            return source
+        return preset_mod.get("thumbnail").container
+    if not info.get("video"):
+        return preset_mod.get("audio").container
     return preset.container
 
 
@@ -1407,7 +1419,9 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     suffix_cache: dict[tuple[str, int], str] = {}
 
     def suffix_for(path: Path) -> str:
-        if preset.name != "auto" or path.suffix.lower() not in _AUDIO_SUFFIXES:
+        suffix = path.suffix.lower()
+        if preset.name != "auto" or (suffix not in _AUDIO_SUFFIXES
+                                     and suffix not in _STILL_SUFFIXES):
             return preset.container
         try:
             key = (str(path.resolve()), path.stat().st_mtime_ns)
