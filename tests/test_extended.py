@@ -1563,6 +1563,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("different shapes", result.stderr)
         self.assertIn("crop or pad", result.stderr)
 
+    def test_bench_resolves_auto_for_video_and_audio(self):
+        video = self.run_kestrel("bench", str(self.sample), "--presets", "auto",
+                                 "--seconds", "0.3", "--json")
+        self.assertEqual(video.returncode, 0, video.stderr)
+        row = json.loads(video.stdout)[0]
+        self.assertEqual(row["requested"], "auto")
+        self.assertEqual(row["preset"], "web")
+        self.assertEqual(row["codec"], "h264")
+        sound = self.tmp / "bench-auto.m4a"
+        made = self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                "--duration", "0.3", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        audio = self.run_kestrel("bench", str(sound), "--presets", "auto",
+                                 "--seconds", "0.3", "--json")
+        self.assertEqual(audio.returncode, 0, audio.stderr)
+        row = json.loads(audio.stdout)[0]
+        self.assertEqual(row["requested"], "auto")
+        self.assertEqual(row["preset"], "audio")
+        self.assertEqual(row["codec"], "opus")
+
     def test_compare_limits_to_the_shorter_duration(self):
         cut = self.tmp / "compare-cut.mp4"
         made = self.run_kestrel("trim", str(self.sample), "-o", str(cut),

@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `bench --presets auto` now resolves the input against the `auto` rules before
+  encoding, so an audio-only file benchmarks `audio` (and reports its Opus
+  codec) instead of failing with "has no video track". The JSON row records
+  `requested: "auto"` alongside the resolved preset.
 - A read-only or otherwise unwritable output folder now produces a clear
   `cannot write to ...` error instead of a `PermissionError` traceback.
 - A batch manifest or watch state path that is a directory (or otherwise

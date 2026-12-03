@@ -1544,15 +1544,23 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
                 quality=opts.quality, duration=f"{opts.seconds:g}", resolution=opts.resolution,
                 force=True, quiet=True, json=True, progress="none",
             )
+            requested = preset.name
             try:
+                if preset.name == "auto":
+                    from .convert import resolve_auto
+                    preset = resolve_auto(engine, opts.input, conv)
+                    conv.preset = preset.name
+                    conv.output = Path(tmp) / f"{preset.name}{preset.container}"
                 plan = build_plan(engine, opts.input, preset, conv)
                 result = _execute(engine, plan, conv, palette, silent=True)
-                results.append({"preset": preset.name, "seconds": result["seconds"],
+                results.append({"preset": preset.name, "requested": requested,
+                                "seconds": result["seconds"],
                                 "speed": result.get("speed"), "size": result.get("size"),
                                 "size_human": result.get("size_human"),
-                                "codec": (result.get("video") or {}).get("codec")})
+                                "codec": ((result.get("video") or result.get("audio") or {})
+                                          .get("codec"))})
             except KestrelError as exc:
-                results.append({"preset": preset.name, "error": exc.message})
+                results.append({"preset": requested, "error": exc.message})
     if opts.json:
         print(json.dumps(results, indent=2))
     elif not opts.quiet:
