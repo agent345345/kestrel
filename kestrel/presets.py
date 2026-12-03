@@ -246,6 +246,30 @@ AUDIO_CONTAINER_CODECS = {
 
 LOSSLESS_AUDIO = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
 
+# Audio codecs that make sense inside video containers.  The pure-audio
+# entries are included so an audio preset writing .mp4 or .webm follows the
+# same policy as a video preset.
+AUDIO_IN_CONTAINERS = {
+    **AUDIO_CONTAINER_CODECS,
+    ".mp4": {"aac", "alac", "libmp3lame", "flac"},
+    ".m4v": {"aac", "alac", "libmp3lame", "flac"},
+    ".mov": {"aac", "alac", "libmp3lame", "pcm_s16le", "pcm_s24le"},
+    ".webm": {"libopus", "libvorbis"},
+    ".mkv": {"aac", "alac", "libopus", "libvorbis", "libmp3lame", "flac",
+             "pcm_s16le", "pcm_s24le"},
+    ".avi": {"libmp3lame", "pcm_s16le"},
+}
+
+
+def audio_container_error(codec: str, suffix: str) -> str | None:
+    """Return why an audio codec cannot go in a container, or None."""
+    suffix = suffix.lower()
+    allowed = AUDIO_IN_CONTAINERS.get(suffix)
+    if allowed is None or codec in allowed:
+        return None
+    return (f"{codec} cannot be stored in a {suffix} file "
+            f"(choose {', '.join(sorted(allowed))})")
+
 
 CONTAINER_CODECS = {
     ".mp4": {"libx264", "libx265", "libaom-av1", "libsvtav1", "aac", "libmp3lame", "flac", *HARDWARE_CODECS},

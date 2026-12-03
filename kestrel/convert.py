@@ -524,12 +524,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     and not (opts.audio_bitrate or opts.target_bitrate
                              or opts.target_size)):
                 bitrate = None
-        allowed = preset_mod.AUDIO_CONTAINER_CODECS.get(suffix)
-        if allowed is not None and codec not in allowed:
-            raise KestrelError(
-                f"{codec} cannot be stored in a {suffix} file",
-                f"choose {', '.join(sorted(allowed))} for {suffix}, or "
-                "another output extension")
+        container_error = preset_mod.audio_container_error(codec, suffix)
+        if container_error:
+            raise KestrelError(container_error,
+                              "choose another output extension or audio codec")
         if opts.audio_bitrate:
             bitrate = opts.audio_bitrate
         if opts.target_bitrate:
@@ -749,6 +747,14 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             acodec = opts.audio_codec
         if opts.audio_bitrate:
             abitrate = opts.audio_bitrate
+        if acodec:
+            container_error = preset_mod.audio_container_error(acodec, suffix)
+            if container_error:
+                raise KestrelError(
+                    container_error,
+                    "choose a compatible audio codec or output extension")
+        if acodec in preset_mod.LOSSLESS_AUDIO and opts.audio_bitrate is None:
+            abitrate = None
         if opts.audio_bitrate and acodec in preset_mod.LOSSLESS_AUDIO:
             raise KestrelError(
                 f"{acodec} is lossless and has no bitrate target",
@@ -882,7 +888,11 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
             acodec = opts.audio_codec
         if opts.audio_bitrate:
             abitrate = opts.audio_bitrate
-        second += ["-map", "0:a?", "-c:a", acodec or "aac", "-b:a", abitrate or "128k"]
+        if acodec in preset_mod.LOSSLESS_AUDIO and opts.audio_bitrate is None:
+            abitrate = None
+        second += ["-map", "0:a?", "-c:a", acodec or "aac"]
+        if abitrate:
+            second += ["-b:a", abitrate]
         af = _audio_filter(opts)
         if af:
             second += ["-af", af]

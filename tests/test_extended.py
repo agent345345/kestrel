@@ -980,6 +980,42 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("at ~", ok.stdout)
         self.assertNotIn("64k", ok.stdout)
 
+    def test_video_audio_codecs_match_the_container(self):
+        bad = self.run_kestrel("convert", str(self.sample), "-o",
+                               str(self.tmp / "aac.webm"), "-p", "vp9",
+                               "--audio-codec", "aac", "--dry-run")
+        self.assertEqual(bad.returncode, 2, bad.stderr)
+        self.assertIn("aac cannot be stored in a .webm file", bad.stderr)
+        self.assertIn("libopus", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+        good = self.run_kestrel("convert", str(self.sample), "-o",
+                                str(self.tmp / "opus.webm"), "-p", "vp9",
+                                "--audio-codec", "libopus", "--dry-run")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        self.assertIn("-c:a libopus", good.stdout)
+        for suffix, preset, codec in (("mp4", "web", "alac"),
+                                      ("mkv", "archive", "flac")):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / f"lossless.{suffix}"),
+                                      "-p", preset, "--audio-codec", codec,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 0, (suffix, result.stderr))
+            self.assertIn(f"-c:a {codec}", result.stdout)
+            self.assertNotIn("-b:a", result.stdout)
+            bitrate = self.run_kestrel("convert", str(self.sample), "-o",
+                                       str(self.tmp / f"lossy.{suffix}"),
+                                       "-p", preset, "--audio-codec", codec,
+                                       "--audio-bitrate", "128k", "--dry-run")
+            self.assertEqual(bitrate.returncode, 2, (suffix, bitrate.stderr))
+            self.assertIn("lossless and has no bitrate target", bitrate.stderr)
+        sized = self.run_kestrel("convert", str(self.sample), "-o",
+                                 str(self.tmp / "lossless-target.mp4"),
+                                 "-p", "web", "--audio-codec", "alac",
+                                 "--target-size", "100k", "--dry-run")
+        self.assertEqual(sized.returncode, 0, sized.stderr)
+        self.assertIn("-c:a alac", sized.stdout)
+        self.assertNotIn("-b:a", sized.stdout)
+
     def test_audio_preset_refuses_unstorable_codecs_and_supports_alac(self):
         for suffix, codec, choice in (("mp3", "aac", "libmp3lame"),
                                       ("flac", "aac", "flac")):

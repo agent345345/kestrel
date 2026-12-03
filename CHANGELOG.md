@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Video output validates an explicit `--audio-codec` against the container:
+  AAC in WebM is refused with Opus/Vorbis alternatives instead of failing at
+  the muxer, and lossless audio overrides no longer inherit a lossy default
+  bitrate.
 - The audio preset now refuses codec/container mismatches such as AAC in an
   MP3 or FLAC in an M4A before encoding, matching `kestrel audio`. `.m4a`
   accepts lossless ALAC, and lossless codecs no longer inherit a lossy

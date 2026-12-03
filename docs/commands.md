@@ -104,8 +104,11 @@ with them. Audio output refuses video-only options (`--codec`, `--crf`,
 `--hw`, `--rotate`, `--flip`, `--tonemap`, `--two-pass`, subtitle burning)
 and points at the audio equivalent where one exists. It also refuses an
 audio codec the chosen extension cannot store, such as AAC in an MP3, and
-accepts lossless ALAC in `.m4a` without appending a bitrate. Metadata options
-do apply to audio output. GIF and still outputs refuse audio overrides as well as
+accepts lossless ALAC in `.m4a` without appending a bitrate. Video output
+applies the same check to an explicit `--audio-codec`: AAC in WebM is refused
+with Opus/Vorbis alternatives, and lossless overrides such as FLAC in MKV or
+ALAC in MP4 never get a bogus default bitrate. Metadata options do apply to
+audio output. GIF and still outputs refuse audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
 subtitles still apply to stills. `--faststart` is refused for containers
