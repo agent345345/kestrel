@@ -93,8 +93,14 @@ cannot be combined. Contradictory options are refused: `--at` outside the
 thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
 preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
 a file with no audio track are refused, and `--no-audio` cannot be combined
-with them. GIF and still outputs refuse audio overrides. `--faststart` is
-refused for containers other than MP4, MOV and M4A. With `auto`, an audio-only
+with them. Audio output refuses video-only options (`--codec`, `--crf`,
+`--hw`, `--rotate`, `--flip`, `--tonemap`, `--two-pass`) and points at the
+audio equivalent. GIF and still outputs refuse audio overrides as well as
+`--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
+`--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
+subtitles still apply to stills. `--faststart` is refused for containers
+other than MP4, MOV and M4A, and places the index first in M4A or MP4 audio
+output. With `auto`, an audio-only
 input written to a video-capable container
 (`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
 the container supports (AAC, Opus or MP3) instead of failing for a missing

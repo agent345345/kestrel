@@ -825,6 +825,55 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(mp4.returncode, 0, mp4.stderr)
         self.assertIn("+faststart", mp4.stdout)
 
+    def test_video_options_are_refused_on_audio_and_still_outputs(self):
+        for args, needle in (
+            ("--codec libx265", "--codec does not apply to audio output"),
+            ("--crf 22", "--crf is a video quality setting"),
+            ("--hw nvenc", "--hw does not apply to audio output"),
+            ("--rotate 90", "picture options do not apply"),
+            ("--flip h", "picture options do not apply"),
+            ("--tonemap", "picture options do not apply"),
+        ):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / "never.m4a"), "-p", "audio",
+                                      *args.split(), "--dry-run")
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn(needle, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        twice = self.run_kestrel("convert", str(self.sample), "-o",
+                                 str(self.tmp / "never.m4a"), "-p", "audio",
+                                 "--target-bitrate", "128k", "--two-pass",
+                                 "--dry-run")
+        self.assertEqual(twice.returncode, 2)
+        self.assertIn("--two-pass does not apply to audio output", twice.stderr)
+        audio = self.run_kestrel("convert", str(self.sample), "-o",
+                                 str(self.tmp / "audio-faststart.m4a"), "-p", "audio",
+                                 "--audio-bitrate", "96k", "--faststart", "--dry-run")
+        self.assertEqual(audio.returncode, 0, audio.stderr)
+        self.assertIn("+faststart", audio.stdout)
+        for preset, suffix in (("gif", "gif"), ("thumbnail", "jpg")):
+            for args, needle in (
+                ("--codec libx265", "--codec does not apply to"),
+                ("--crf 30", "--crf does not apply to"),
+                ("--hw nvenc", "--hw does not apply to"),
+                ("--metadata title=x", "metadata options do not apply"),
+                ("--strip-metadata", "metadata options do not apply"),
+            ):
+                result = self.run_kestrel("convert", str(self.sample), "-o",
+                                          str(self.tmp / f"never.{suffix}"),
+                                          "-p", preset, *args.split(), "--dry-run")
+                self.assertEqual(result.returncode, 2, (preset, args))
+                self.assertIn(needle, result.stderr, (preset, args))
+                self.assertNotIn("Traceback", result.stderr, (preset, args))
+        gif_rotate = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / "rotated.gif"), "-p", "gif",
+                                      "--rotate", "90", "--duration", "0.2", "--dry-run")
+        self.assertEqual(gif_rotate.returncode, 0, gif_rotate.stderr)
+        still_rotate = self.run_kestrel("convert", str(self.sample), "-o",
+                                        str(self.tmp / "rotated.jpg"),
+                                        "-p", "thumbnail", "--rotate", "90", "--dry-run")
+        self.assertEqual(still_rotate.returncode, 0, still_rotate.stderr)
+
     def test_audio_bitrate_ranges_are_validated(self):
         for bitrate in ("1", "999G"):
             result = self.run_kestrel("audio", str(self.sample), "-o",

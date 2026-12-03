@@ -446,6 +446,23 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             raise KestrelError(f"audio options do not apply to {preset.kind} output",
                               "drop --audio-codec, --audio-bitrate and --loudnorm, "
                               "or choose a video or audio preset")
+        if opts.codec:
+            hint = ("choose the still format with the output extension "
+                    "(.jpg, .png or .webp)" if preset.kind == "thumbnail"
+                    else "GIFs always use the palette encoder")
+            raise KestrelError(f"--codec does not apply to {preset.kind} output", hint)
+        if opts.crf is not None:
+            hint = ("choose a .png output for a lossless still, or drop --crf"
+                    if preset.kind == "thumbnail"
+                    else "GIF quality follows --resolution and --fps, or drop --crf")
+            raise KestrelError(f"--crf does not apply to {preset.kind} output", hint)
+        if opts.hw != "none":
+            raise KestrelError(f"--hw does not apply to {preset.kind} output",
+                              "hardware acceleration only covers video encoding")
+        if opts.metadata or opts.strip_metadata:
+            raise KestrelError(f"metadata options do not apply to {preset.kind} output",
+                              "drop --metadata and --strip-metadata, or choose "
+                              "a video or audio output")
     elif not audio:
         if opts.loudnorm:
             raise KestrelError(f"{input_path.name} has no audio track to normalise",
@@ -471,6 +488,21 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if opts.resolution:
             raise KestrelError("--resolution does not apply to audio output",
                               "choose a video preset to resize the picture")
+        if opts.codec:
+            raise KestrelError("--codec does not apply to audio output",
+                              "use --audio-codec, for example aac or libopus")
+        if opts.crf is not None:
+            raise KestrelError("--crf is a video quality setting",
+                              "use --audio-bitrate 192k or --target-bitrate 128k")
+        if opts.hw != "none":
+            raise KestrelError("--hw does not apply to audio output",
+                              "hardware acceleration only covers video encoders")
+        if opts.rotate or opts.flip or opts.tonemap:
+            raise KestrelError("picture options do not apply to audio output",
+                              "drop --rotate, --flip and --tonemap")
+        if opts.two_pass:
+            raise KestrelError("--two-pass does not apply to audio output",
+                              "audio rate control uses a single pass")
         if not audio:
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)
@@ -516,6 +548,9 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             details.append(("audio filter", af))
         if not opts.strip_metadata:
             args += ["-map_metadata", "0"]
+        faststart = opts.faststart if opts.faststart is not None else preset.faststart
+        if faststart and suffix in (".mp4", ".mov", ".m4a"):
+            args += ["-movflags", "+faststart"]
         args += [str(output)]
         if target_bytes is not None:
             headline = f"Hit {human_bytes(target_bytes)} with {str(codec).replace('lib', '')} audio"
