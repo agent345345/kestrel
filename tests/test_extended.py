@@ -1502,6 +1502,32 @@ class ExtendedEndToEndTests(unittest.TestCase):
         rows = json.loads(bench.stdout)
         self.assertEqual(rows[0]["preset"], "preview")
 
+    def test_compare_scales_a_same_aspect_delivery_encode(self):
+        small = self.tmp / "compare-small.mp4"
+        made = self.run_kestrel("convert", str(self.sample), "-o", str(small),
+                                "--resolution", "160x90", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        result = self.run_kestrel("compare", str(self.sample), str(small),
+                                  "--metric", "ssim", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertIn("scaled encoded 160x90 to 320x180", payload.get("note", ""))
+        self.assertGreater(payload["score"], 0.0)
+
+    def test_compare_refuses_a_different_frame_shape(self):
+        square = self.tmp / "compare-square.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-vf", "crop=180:180", "-an",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", str(square),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        result = self.run_kestrel("compare", str(self.sample), str(square),
+                                  "--metric", "ssim")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("different shapes", result.stderr)
+        self.assertIn("crop or pad", result.stderr)
+
     def test_compare_limits_to_the_shorter_duration(self):
         cut = self.tmp / "compare-cut.mp4"
         made = self.run_kestrel("trim", str(self.sample), "-o", str(cut),

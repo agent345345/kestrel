@@ -1381,10 +1381,28 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     ev = enc_info.get("video") or {}
     if not rv or not ev:
         raise KestrelError("both files need a video stream", "compare video encodes")
-    if (rv.get("width"), rv.get("height")) != (ev.get("width"), ev.get("height")):
-        raise KestrelError("the videos have different resolutions",
-                          f"reference is {rv.get('width')}x{rv.get('height')}, "
-                          f"encoded is {ev.get('width')}x{ev.get('height')}; scale one first")
+    ref_w, ref_h = rv.get("width") or 0, rv.get("height") or 0
+    enc_w, enc_h = ev.get("width") or 0, ev.get("height") or 0
+    if not ref_w or not ref_h or not enc_w or not enc_h:
+        raise KestrelError("could not read the video dimensions",
+                          "check that both files are complete, readable videos")
+    notes: list[str] = []
+    scale_dist = ""
+    if (ref_w, ref_h) != (enc_w, enc_h):
+        # Quality metrics need equal frame sizes.  A same-aspect resize is
+        # exactly what delivery ladders do, so compare it automatically; a
+        # different aspect (a crop, letterbox, or rotation) would make the
+        # score misleading, so keep the hard error for that case.
+        ref_aspect = ref_w / ref_h
+        enc_aspect = enc_w / enc_h
+        if abs(ref_aspect - enc_aspect) / ref_aspect > 0.02:
+            raise KestrelError(
+                "the videos have different shapes, so they cannot be compared fairly",
+                f"reference is {ref_w}x{ref_h} ({ref_aspect:.3f}:1), encoded is "
+                f"{enc_w}x{enc_h} ({enc_aspect:.3f}:1); crop or pad one to match "
+                "before comparing")
+        scale_dist = f"scale={ref_w}:{ref_h}:flags=bicubic,setsar=1"
+        notes.append(f"scaled encoded {enc_w}x{enc_h} to {ref_w}x{ref_h} for comparison")
     metric = opts.metric.lower()
     if metric == "auto":
         metric = "vmaf" if engine.has_filter("libvmaf") else "ssim"
@@ -1397,14 +1415,17 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     ref_duration = ref_info.get("duration") or 0.0
     enc_duration = enc_info.get("duration") or 0.0
     limit: list[str] = []
-    note = None
     if ref_duration and enc_duration:
         shorter, longer = min(ref_duration, enc_duration), max(ref_duration, enc_duration)
         if longer - shorter > max(0.1, longer * 0.02):
             limit = ["-t", f"{shorter:.3f}"]
-            note = (f"durations differ ({human_duration(ref_duration)} vs "
-                    f"{human_duration(enc_duration)}); compared the first "
-                    f"{human_duration(shorter)}")
+            notes.append(
+                f"durations differ ({human_duration(ref_duration)} vs "
+                f"{human_duration(enc_duration)}); compared the first "
+                f"{human_duration(shorter)}")
+    note = "; ".join(notes) if notes else None
+    dist_chain = (scale_dist + "," if scale_dist else "") + "setpts=PTS-STARTPTS"
+    ref_chain = "setpts=PTS-STARTPTS"
 
     started = time.monotonic()
     log_path = None
@@ -1413,7 +1434,7 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         os.close(handle)
         log_path = Path(name)
         escaped = str(log_path).replace("\\", "/").replace(":", "\\:")
-        lavfi = (f"[0:v]setpts=PTS-STARTPTS[ref];[1:v]setpts=PTS-STARTPTS[dist];"
+        lavfi = (f"[0:v]{ref_chain}[ref];[1:v]{dist_chain}[dist];"
                  f"[dist][ref]libvmaf=log_fmt=json:log_path={escaped}:n_threads=2")
         args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),
                 "-lavfi", lavfi, "-f", "null", "-"]
@@ -1436,7 +1457,8 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
                 pass
     elif metric == "ssim":
         args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),
-                "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-"]
+                "-lavfi", f"[0:v]{ref_chain}[ref];[1:v]{dist_chain}[dist];[ref][dist]ssim",
+                "-f", "null", "-"]
         previous = engine.verbose
         engine.verbose = True
         try:
@@ -1448,7 +1470,8 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         frames = None
     elif metric == "psnr":
         args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),
-                "-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"]
+                "-lavfi", f"[0:v]{ref_chain}[ref];[1:v]{dist_chain}[dist];[ref][dist]psnr",
+                "-f", "null", "-"]
         previous = engine.verbose
         engine.verbose = True
         try:

@@ -49,6 +49,11 @@ FFmpeg 7.0.2 engine.
 
 ### Changed
 
+- `compare` now scales a same-aspect encode at a different size (a 1080p
+  delivery against a 4K master, for example) back to the reference size and
+  records the resize in the result, instead of refusing to compare. Cropped or
+  otherwise differently shaped videos are still refused because a score across
+  mismatched geometry would be misleading.
 - `batch` accepts a folder and expands it to the media files directly inside;
   quoted recursive globs still cover subfolders.
 - The front-end began from Aurora Prism and was substantially extended for

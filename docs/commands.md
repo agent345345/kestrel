@@ -285,10 +285,14 @@ Runs a declarative JSON pipeline. See [recipes.md](recipes.md).
 kestrel compare REFERENCE ENCODED [--metric auto|vmaf|ssim|psnr] [--json]
 ```
 
-Requires matching resolution. `auto` uses VMAF when the engine has libvmaf,
-otherwise SSIM. When the durations differ, only the shared window is compared
-and the result says so rather than producing a meaningless score. Scores are
-interpreted as:
+A matching-resolution encode is compared directly. When the encode has the same
+shape at a different size — for example a 1080p file against a 4K master — it
+is scaled back to the reference size and the result notes the resize. A
+different frame shape (a crop or rotation) is refused, because a score across
+mismatched geometry would be misleading. `auto` uses VMAF when the engine has
+libvmaf, otherwise SSIM. When the durations differ, only the shared window is
+compared and the result says so rather than producing a meaningless score.
+Scores are interpreted as:
 
 | Metric | Transparent | Good | Visible loss |
 |---|---|---|---|
