@@ -201,8 +201,9 @@ channel count; mixing AAC with MP3 (or a silent clip with an audible one) is
 refused rather than producing a corrupt file. `--reencode` joins mismatched
 inputs through a concat filter: every clip is
 scaled and letterboxed to the first clip's frame size (capped by the preset),
-then normalised to a shared frame rate, pixel format, sample rate and channel
-layout. Clips without audio are filled with silence so the join stays in sync.
+then normalised to the first clip's frame rate, pixel format, sample rate and
+channel layout. Clips without audio are filled with silence so the join stays
+in sync.
 A `.txt` list contains one path per line; `#` starts a comment. Missing output
 folders are created automatically, and the output filename needs a video or
 audio container such as `.mp4`, `.mkv`, `.webm`, `.mov` or `.m4a`. The list and

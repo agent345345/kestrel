@@ -61,6 +61,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat --reencode` now keeps the first clip's frame rate. Previously a
+  `setpts`/`fps` filter ordering slip silently resampled every join to 25 fps,
+  dropping frames even when all inputs were 30 or 50 fps.
 - `batch --workers` is checked against 1–64 instead of silently treating `0`
   as serial; the worker count is now honoured without an undocumented cap.
 - `watch --settle nan` reports that a finite number is required instead of

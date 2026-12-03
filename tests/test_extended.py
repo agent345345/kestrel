@@ -553,6 +553,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_reencode_keeps_first_frame_rate(self):
+        first = self.tmp / "first-30.mp4"
+        second = self.tmp / "second-15.mp4"
+        self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(first),
+                                          "--resolution", "160x90", "--fps", "30",
+                                          "--force").returncode, 0)
+        self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(second),
+                                          "--resolution", "240x136", "--fps", "15",
+                                          "--no-audio", "--force").returncode, 0)
+        joined = self.tmp / "joined-30.mp4"
+        result = self.run_kestrel("concat", str(first), str(second), "-o", str(joined),
+                                  "--reencode", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertEqual((info["video"]["width"], info["video"]["height"]), (160, 90))
+        self.assertAlmostEqual(float(info["video"]["fps"]), 30.0, delta=0.1)
+        self.assertTrue(info["audio"])
+        self.assertAlmostEqual(info["duration"], 2.0, delta=0.2)
+
     def test_bench_failures_set_the_exit_code(self):
         sound = self.tmp / "bench-sound.m4a"
         result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),

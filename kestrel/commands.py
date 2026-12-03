@@ -731,10 +731,12 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         has_audio = any(audio_present)
         chains: list[str] = []
         for index, info in enumerate(infos):
+            # setpts must come before fps: doing it the other way round makes
+            # the concat filter fall back to 25 fps and drop frames.
             chains.append(
                 f"[{index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
-                f"{fps_filter},format={pix_fmt},setpts=PTS-STARTPTS[v{index}]"
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,"
+                f"setpts=PTS-STARTPTS{fps_filter},format={pix_fmt}[v{index}]"
             )
             if not has_audio:
                 continue
