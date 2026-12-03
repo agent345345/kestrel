@@ -62,15 +62,33 @@ def _engine(args) -> Engine:
     )
 
 
-def _expand_inputs(patterns: list[str]) -> list[Path]:
+def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]:
+    from .commands import MEDIA_EXTENSIONS
     paths: list[Path] = []
     for pattern in patterns:
         matches = glob.glob(pattern, recursive=True)
-        if matches:
-            paths.extend(Path(match).expanduser() for match in matches)
-        else:
+        if not matches:
             paths.append(Path(pattern).expanduser())
-    return paths
+            continue
+        for match in matches:
+            path = Path(match).expanduser()
+            if path.is_dir():
+                if expand_dirs:
+                    paths.extend(sorted(
+                        child for child in path.iterdir()
+                        if child.is_file() and child.suffix.lower() in MEDIA_EXTENSIONS))
+                else:
+                    paths.append(path)
+            else:
+                paths.append(path)
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for path in paths:
+        key = str(path.resolve())
+        if key not in seen:
+            seen.add(key)
+            unique.append(path)
+    return unique
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -437,7 +455,7 @@ def cmd_concat(args) -> int:
 
 def cmd_batch(args) -> int:
     return batch(_engine(args), BatchOptions(
-        inputs=_expand_inputs(args.inputs), outdir=Path(args.outdir).expanduser(),
+        inputs=_expand_inputs(args.inputs, expand_dirs=True), outdir=Path(args.outdir).expanduser(),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
         workers=args.workers,
         resume=args.resume, force=args.force, dry_run=args.dry_run,

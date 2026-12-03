@@ -45,6 +45,8 @@ FFmpeg 7.0.2 engine.
 
 ### Changed
 
+- `batch` accepts a folder and expands it to the media files directly inside;
+  quoted recursive globs still cover subfolders.
 - The front-end began from Aurora Prism and was substantially extended for
   Kestrel; provenance and attribution are recorded in `NOTICE` and
   `CONTRIBUTORS.md`.

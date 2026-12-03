@@ -712,7 +712,8 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
 
 def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
-        raise KestrelError("no input files", "pass files or a glob, e.g. `kestrel batch 'clips/*.mov'`")
+        raise KestrelError("no media files found",
+                          "pass files, a folder, or a quoted glob such as `clips/*.mov`")
     opts.outdir.mkdir(parents=True, exist_ok=True)
     preset = get_checked(opts.preset)
     suffix = preset.container if preset.kind != "auto" else ".mp4"
@@ -873,6 +874,9 @@ def _media_files(root: Path, recursive: bool) -> list[Path]:
 def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
+    if opts.outdir.resolve() == opts.input_dir.resolve():
+        raise KestrelError("the output folder is the same as the watched folder",
+                          "choose a separate output folder so new encodes are not watched again")
     opts.outdir.mkdir(parents=True, exist_ok=True)
     state_path = opts.outdir / ".kestrel-watch.json"
     state: dict = {"processed": {}}

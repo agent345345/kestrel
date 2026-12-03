@@ -496,6 +496,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no video track", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_batch_accepts_a_folder(self):
+        inbox = self.tmp / "batch-folder"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "one.mp4")
+        shutil.copy(self.sample, inbox / "two.mp4")
+        outdir = self.tmp / "batch-folder-out"
+        result = self.run_kestrel("batch", str(inbox), "-o", str(outdir), "-p", "mobile")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(p.name for p in outdir.glob("*.mp4")), ["one.mp4", "two.mp4"])
+
+    def test_batch_reports_an_empty_folder(self):
+        empty = self.tmp / "batch-empty"
+        empty.mkdir()
+        result = self.run_kestrel("batch", str(empty), "-o", str(self.tmp / "batch-empty-out"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no media files found", result.stderr)
+
     def test_batch_manifest_and_resume(self):
         outdir = self.tmp / "batch"
         result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),
@@ -608,6 +625,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
+
+    def test_watch_refuses_to_write_into_the_watched_folder(self):
+        inbox = self.tmp / "watch-same-dir"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        result = self.run_kestrel("watch", str(inbox), "-o", str(inbox),
+                                  "--once", "-p", "mobile")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("same as the watched folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_watch_target_size(self):
         inbox = self.tmp / "watch-sized"

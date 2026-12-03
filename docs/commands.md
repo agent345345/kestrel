@@ -175,7 +175,9 @@ kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M] [--resu
 ```
 
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
-and with `--resume` skips jobs already recorded as done. Resume is make-like:
+and with `--resume` skips jobs already recorded as done. Inputs may be files,
+quoted globs, or a folder, which expands to the media files directly inside it
+(subfolders need a glob such as `'clips/**/*.mov'`). Resume is make-like:
 the output must still exist, the source's size and modification time must
 match the recorded run, and the preset, quality and size target must still be
 the same, so edited files or changed settings are encoded again. `--force`
