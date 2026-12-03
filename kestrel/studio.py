@@ -556,7 +556,7 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
     print(f"  {p.cyan('local')}    {url}")
     print(f"  {p.cyan('output')}   {directory}")
     print(f"  {p.cyan('engine')}   {engine.path}")
-    print(p.dim("\n  Ctrl-C to stop.\n"))
+    print(p.dim("\n  Ctrl-C to stop.\n"), flush=True)
     if open_browser:
         threading.Timer(0.6, lambda: _open(url)).start()
     try:

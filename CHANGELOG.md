@@ -57,6 +57,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- An explicitly empty preset name is now refused instead of silently meaning
+  `auto`, so `bench --presets ''` and `convert -p ''` fail with a hint.
+- `studio` flushes its startup banner, so `--port 0` reports the chosen port
+  even when output is redirected to a file or captured by a script.
 - `--dry-run --json` now prints pure JSON for `convert`, `trim`, `gif`,
   `thumb`, `audio`, `concat` and `batch`; the human-readable command preview
   no longer contaminates machine output.

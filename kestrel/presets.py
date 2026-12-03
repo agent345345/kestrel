@@ -164,7 +164,7 @@ ALIASES = {
 
 
 def get(name: str) -> Preset:
-    key = (name or "auto").lower().strip()
+    key = ("auto" if name is None else name).lower().strip()
     key = ALIASES.get(key, key)
     try:
         return PRESETS[key]

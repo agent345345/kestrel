@@ -6,10 +6,12 @@ from __future__ import annotations
 import io
 import json
 import os
+import selectors
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -131,6 +133,13 @@ class PresetTests(unittest.TestCase):
     def test_unknown_preset(self):
         with self.assertRaises(KeyError):
             presets.get("nope")
+
+    def test_empty_preset_name_is_refused(self):
+        with self.assertRaises(KeyError):
+            presets.get("")
+        with self.assertRaises(KeyError):
+            presets.get("   ")
+        self.assertEqual(presets.get(None).name, "auto")
 
     def test_get_checked_is_actionable(self):
         from kestrel.engine import KestrelError
@@ -354,6 +363,45 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(studio_url("127.0.0.1", 8765), "http://127.0.0.1:8765/")
         with self.assertRaises(KestrelError):
             serve("127.0.0.1", 99999, Path(tempfile.mkdtemp()), False, None)
+
+    def test_studio_port_zero_announces_the_bound_port(self):
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-port-"))
+        env = dict(os.environ)
+        if ENGINE:
+            env["KESTREL_ENGINE"] = ENGINE
+        if PROBE:
+            env["KESTREL_PROBE"] = PROBE
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "bin" / "kestrel"), "studio",
+             "--port", "0", "--no-open", "--dir", str(directory)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        selector = selectors.DefaultSelector()
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        captured = b""
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if not selector.select(timeout=0.5):
+                    continue
+                chunk = os.read(proc.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                captured += chunk
+                if b"local" in captured:
+                    break
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            selector.close()
+            proc.stdout.close()
+            shutil.rmtree(directory, ignore_errors=True)
+        banner = captured.decode("utf-8", "replace")
+        self.assertIn("local", banner)
+        self.assertRegex(banner, r"http://127\.0\.0\.1:\d+/")
+        self.assertNotIn(":0/", banner)
 
     def test_parallel_submissions_get_distinct_outputs(self):
         from kestrel import studio
