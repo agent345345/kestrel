@@ -54,6 +54,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `compare` now compares the shared window when durations differ and reports
+  the shorter range, instead of returning a misleading score for mismatched
+  timelines.
+- `explain` no longer claims a video filter is ignored when only the audio
+  stream is copied (and vice versa).
 - Concat re-encoding normalises mismatched resolutions, frame rates, pixel
   formats and audio parameters instead of failing at the concat filter; clips
   without audio are filled with silence rather than muting the whole join.

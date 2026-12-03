@@ -1015,6 +1015,22 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         metric = "vmaf" if engine.has_filter("libvmaf") else "ssim"
     if metric == "vmaf" and not engine.has_filter("libvmaf"):
         raise KestrelError("this engine has no libvmaf filter", "use `--metric ssim` or `--metric psnr`")
+
+    # VMAF/SSIM/PSNR compare frame by frame.  Different lengths would either
+    # fail or produce a meaningless score, so compare the shared window and
+    # say so.
+    ref_duration = ref_info.get("duration") or 0.0
+    enc_duration = enc_info.get("duration") or 0.0
+    limit: list[str] = []
+    note = None
+    if ref_duration and enc_duration:
+        shorter, longer = min(ref_duration, enc_duration), max(ref_duration, enc_duration)
+        if longer - shorter > max(0.1, longer * 0.02):
+            limit = ["-t", f"{shorter:.3f}"]
+            note = (f"durations differ ({human_duration(ref_duration)} vs "
+                    f"{human_duration(enc_duration)}); compared the first "
+                    f"{human_duration(shorter)}")
+
     started = time.monotonic()
     log_path = None
     if metric == "vmaf":
@@ -1024,7 +1040,8 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         escaped = str(log_path).replace("\\", "/").replace(":", "\\:")
         lavfi = (f"[0:v]setpts=PTS-STARTPTS[ref];[1:v]setpts=PTS-STARTPTS[dist];"
                  f"[dist][ref]libvmaf=log_fmt=json:log_path={escaped}:n_threads=2")
-        args = ["-i", str(opts.reference), "-i", str(opts.encoded), "-lavfi", lavfi, "-f", "null", "-"]
+        args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),
+                "-lavfi", lavfi, "-f", "null", "-"]
         try:
             result = engine.run(args, progress=False)
             data = json.loads(log_path.read_text(encoding="utf-8"))
@@ -1043,7 +1060,8 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
             except OSError:
                 pass
     elif metric == "ssim":
-        args = ["-i", str(opts.reference), "-i", str(opts.encoded), "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-"]
+        args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),
+                "-lavfi", "[0:v][1:v]ssim", "-f", "null", "-"]
         previous = engine.verbose
         engine.verbose = True
         try:
@@ -1054,7 +1072,8 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         score = float(match.group(1)) if match else None
         frames = None
     elif metric == "psnr":
-        args = ["-i", str(opts.reference), "-i", str(opts.encoded), "-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"]
+        args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),
+                "-lavfi", "[0:v][1:v]psnr", "-f", "null", "-"]
         previous = engine.verbose
         engine.verbose = True
         try:
@@ -1078,12 +1097,16 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         "metric": metric, "score": round(float(score), 4), "frames": frames,
         "seconds": round(time.monotonic() - started, 2), "verdict": verdict,
     }
+    if note:
+        payload["note"] = note
     if opts.json:
         print(json.dumps(payload, indent=2))
     elif not opts.quiet:
         shown = f"{score:.2f}" if metric == "vmaf" else f"{score:.4f}"
         print(f"  {palette.amber(metric.upper())}  {palette.bold(shown)}  {palette.dim(verdict)}")
         print(palette.dim(f"  {opts.reference.name} vs {opts.encoded.name} · {payload['seconds']}s"))
+        if note:
+            print(palette.dim(f"  note: {note}"))
     return 0
 
 

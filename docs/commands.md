@@ -228,7 +228,9 @@ kestrel compare REFERENCE ENCODED [--metric auto|vmaf|ssim|psnr] [--json]
 ```
 
 Requires matching resolution. `auto` uses VMAF when the engine has libvmaf,
-otherwise SSIM. Scores are interpreted as:
+otherwise SSIM. When the durations differ, only the shared window is compared
+and the result says so rather than producing a meaningless score. Scores are
+interpreted as:
 
 | Metric | Transparent | Good | Visible loss |
 |---|---|---|---|

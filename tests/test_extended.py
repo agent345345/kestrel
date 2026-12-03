@@ -710,6 +710,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
         rows = json.loads(bench.stdout)
         self.assertEqual(rows[0]["preset"], "preview")
 
+    def test_compare_limits_to_the_shorter_duration(self):
+        cut = self.tmp / "compare-cut.mp4"
+        made = self.run_kestrel("trim", str(self.sample), "-o", str(cut),
+                                "--duration", "0.4", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        result = self.run_kestrel("compare", str(self.sample), str(cut),
+                                  "--metric", "ssim", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertIn("durations differ", payload.get("note", ""))
+        self.assertGreater(payload["score"], 0.5)
+
     def test_recipe_steps(self):
         cut = self.tmp / "recipe-cut.mp4"
         jpg = self.tmp / "recipe-cover.jpg"

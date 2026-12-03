@@ -69,6 +69,20 @@ class ExplainTests(unittest.TestCase):
         messages = " ".join(w["message"] for w in report["warnings"])
         self.assertIn("Filters are ignored", messages)
 
+    def test_audio_copy_does_not_flag_a_video_filter(self):
+        report = explain.analyse(["-i", "in.mp4", "-c:v", "libx264", "-c:a", "copy",
+                                  "-vf", "scale=640:-2", "out.mp4"])
+        self.assertFalse(any("Filters are ignored" in w["message"] for w in report["warnings"]))
+
+    def test_audio_copy_with_audio_filter_is_flagged(self):
+        report = explain.analyse(["-i", "in.mp4", "-c:a", "copy", "-af", "volume=2", "out.mp4"])
+        self.assertTrue(any("Filters are ignored" in w["message"] for w in report["warnings"]))
+
+    def test_video_copy_does_not_flag_an_audio_filter(self):
+        report = explain.analyse(["-i", "in.mp4", "-c:v", "copy", "-c:a", "aac",
+                                  "-af", "volume=2", "out.mp4"])
+        self.assertFalse(any("Filters are ignored" in w["message"] for w in report["warnings"]))
+
     def test_late_seek_tip(self):
         report = explain.analyse(["-i", "in.mp4", "-ss", "10", "out.mp4"])
         self.assertTrue(any("after -i" in w["message"] for w in report["warnings"]))

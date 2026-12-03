@@ -307,12 +307,15 @@ def analyse(argv: list[str]) -> dict:
     warnings: list[dict[str, str]] = []
     joined = " ".join(parsed.raw)
 
-    copy_any = any(v == "copy" for f, v in parsed.options if f in ("-c", "-c:v", "-c:a", "-vcodec", "-acodec"))
-    if copy_any and (vf or af or last("-filter_complex")):
+    filters = bool(last("-filter_complex"))
+    video_copy = video_codec == "copy"
+    audio_copy = audio_codec == "copy"
+    if (video_copy and (vf or filters)) or (audio_copy and (af or filters)):
         warnings.append({
             "level": "danger",
-            "message": "Filters are ignored when the stream is copied.",
-            "hint": "Remove `-c copy`, or drop the filter. You cannot edit compressed frames without re-encoding.",
+            "message": "Filters are ignored when their stream is copied.",
+            "hint": "Remove the copy flag (for example `-c:v copy`), or drop the filter. "
+                    "You cannot edit compressed frames without re-encoding.",
         })
     if last("-vn") is not None and vf:
         warnings.append({"level": "warning", "message": "-vn drops video but a video filter was requested.",
