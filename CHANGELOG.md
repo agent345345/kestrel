@@ -79,6 +79,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` now explains mixed stream layouts ("some inputs have video and
+  some do not") and refuses still images instead of reporting a misleading
+  codec/resolution mismatch.
 - `concat` now validates the output container before a stream copy: H.264 or
   AAC into WebM and video tracks into audio-only containers are refused with a
   `--reencode` hint instead of failing in the muxer.

@@ -716,12 +716,18 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
     _refuse_input_overwrite(inputs, output)
     infos = [summarize(engine, path) for path in inputs]
+    stills = [path for path, info in zip(inputs, infos) if is_still_image(info)]
+    if stills:
+        raise KestrelError(
+            f"{stills[0].name} is a still image, not a timed clip",
+            "turn stills into video first, or concatenate video/audio files")
     total_duration = sum((info.get("duration") or 0.0) for info in infos)
     total_us = int(total_duration * 1_000_000)
 
     if not opts.reencode:
         first = infos[0].get("video") or {}
         first_audio = infos[0].get("audio") or {}
+        first_has_video = bool(first)
         problem = _stream_copy_problem(infos[0], output.suffix)
         if problem:
             raise KestrelError(
@@ -730,11 +736,18 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 "extension that matches the inputs")
         for info in infos[1:]:
             video = info.get("video") or {}
-            if video.get("codec") != first.get("codec") or video.get("width") != first.get("width") or video.get("height") != first.get("height"):
+            if bool(video) != first_has_video:
+                raise KestrelError(
+                    "some inputs have video and some do not",
+                    "concat needs the same streams in every file; use --reencode "
+                    "for video, or remove audio-only files")
+            if first_has_video and (video.get("codec") != first.get("codec")
+                                    or video.get("width") != first.get("width")
+                                    or video.get("height") != first.get("height")):
                 raise KestrelError("the inputs do not share codec/resolution",
                                   "use `--reencode` to join mismatched files safely")
             first_fps, next_fps = first.get("fps"), video.get("fps")
-            if first_fps and next_fps and abs(float(first_fps) - float(next_fps)) > 0.01:
+            if first_has_video and first_fps and next_fps and abs(float(first_fps) - float(next_fps)) > 0.01:
                 raise KestrelError(
                     "the inputs do not share a frame rate",
                     f"{first_fps:g} fps vs {next_fps:g} fps would distort timing when "

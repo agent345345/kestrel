@@ -1184,6 +1184,31 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("-c copy", good.stdout)
 
+    def test_concat_rejects_mixed_streams_and_stills(self):
+        sound = self.tmp / "concat-layout.m4a"
+        self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o",
+                                          str(sound), "--duration", "0.3",
+                                          "--force").returncode, 0)
+        for inputs in ((self.sample, sound), (sound, self.sample)):
+            result = self.run_kestrel("concat", *(str(path) for path in inputs),
+                                      "-o", str(self.tmp / "mixed-streams.mp4"),
+                                      "--force")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("some inputs have video and some do not",
+                          result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        still = self.tmp / "concat-still.png"
+        made = self.run_kestrel("thumb", str(self.sample), "-o", str(still),
+                                "--at", "0.1", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        for extra in ((), ("--reencode",)):
+            result = self.run_kestrel("concat", str(self.sample), str(still),
+                                      "-o", str(self.tmp / "mixed-still.mp4"),
+                                      "--force", *extra)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("is a still image, not a timed clip", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_concat_stream_copy_checks_frame_rate(self):
         faster = self.tmp / "faster-30.mp4"
         made = self.run_kestrel("convert", str(self.sample), "-o", str(faster),
