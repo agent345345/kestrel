@@ -61,6 +61,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio returns a clean 400 for malformed job and probe payloads (a non-list
+  `paths`, numeric paths, non-string options, or a non-boolean `no_audio`)
+  instead of a 500 error or character-wise path handling.
 - `batch` and `watch` with the default `auto` preset now name audio-only
   outputs `.ogg` instead of writing Opus audio into a `.mp4` file.
 - `concat --reencode` now keeps the first clip's frame rate. Previously a

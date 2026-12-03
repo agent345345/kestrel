@@ -374,6 +374,32 @@ class StudioTests(unittest.TestCase):
             with self.assertRaises(KestrelError):
                 handler._json_body()
 
+    def test_studio_request_validation(self):
+        from kestrel import studio
+        from kestrel.engine import KestrelError
+        for payload, needle in (({"paths": 5}, "list"),
+                                ({"paths": "clip.mp4"}, "list"),
+                                ({"paths": [5]}, "string"),
+                                ({"paths": [""]}, "string"),
+                                ({"paths": []}, "at least one")):
+            with self.assertRaises(KestrelError, msg=payload) as caught:
+                studio.requested_paths(payload)
+            self.assertIn(needle, caught.exception.message, payload)
+        missing = Path(tempfile.gettempdir()) / "kestrel-missing-xyz.mp4"
+        with self.assertRaises(KestrelError) as caught:
+            studio.requested_paths({"paths": [str(missing)]})
+        self.assertIn("no such file", caught.exception.message)
+        for payload in ({"preset": []}, {"preset": 5}, {"quality": "huge"},
+                        {"no_audio": "false"}, {"resolution": 1080}):
+            with self.assertRaises(KestrelError, msg=payload):
+                studio.requested_job(payload)
+        for payload in ({"path": 5}, {"path": "  "}, {}):
+            with self.assertRaises(KestrelError, msg=payload):
+                studio.requested_probe_path(payload)
+        preset, quality, options = studio.requested_job({"preset": "web"})
+        self.assertEqual((preset, quality), ("web", "balanced"))
+        self.assertFalse(options["no_audio"])
+
     def test_studio_port_zero_announces_the_bound_port(self):
         directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-port-"))
         env = dict(os.environ)

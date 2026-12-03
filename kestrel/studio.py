@@ -71,6 +71,65 @@ def request_guard(headers, loopback_only: bool) -> str | None:
     return None
 
 
+def requested_paths(payload: dict) -> list[Path]:
+    """Validate the paths array from a Studio job request."""
+    raw = payload.get("paths")
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list):
+        raise KestrelError("paths must be a list of file paths",
+                          'send {"paths": ["clip.mp4"]}')
+    paths: list[Path] = []
+    for value in raw:
+        if not isinstance(value, str) or not value.strip():
+            raise KestrelError("each path must be a non-empty string",
+                              'send {"paths": ["clip.mp4"]}')
+        path = Path(value).expanduser()
+        if not path.exists():
+            raise KestrelError(f"no such file: {path}", "upload it first or pick another path")
+        if not path.is_file():
+            raise KestrelError(f"not a file: {path}")
+        paths.append(path)
+    if not paths:
+        raise KestrelError("choose at least one file")
+    return paths
+
+
+def requested_probe_path(payload: dict) -> Path:
+    """Validate the single path sent to /api/probe."""
+    value = payload.get("path")
+    if not isinstance(value, str) or not value.strip():
+        raise KestrelError("path must be a file path",
+                          'send {"path": "clip.mp4"}')
+    return Path(value).expanduser()
+
+
+def requested_job(payload: dict) -> tuple[str, str, dict]:
+    """Validate preset, quality and conversion options for a Studio job."""
+    preset = payload.get("preset", "web")
+    if not isinstance(preset, str) or preset not in PRESETS:
+        raise KestrelError(f"unknown preset: {preset}")
+    quality = payload.get("quality", "balanced")
+    if not isinstance(quality, str) or quality not in ("high", "balanced", "small"):
+        raise KestrelError(f"unknown quality: {quality}")
+    options: dict = {}
+    for key in ("resolution", "target_size", "start", "end", "duration", "audio_bitrate"):
+        value = payload.get(key)
+        if value is None:
+            options[key] = None
+            continue
+        if not isinstance(value, str):
+            raise KestrelError(f"{key} must be a string",
+                              'for example "1080p", "25M" or "0:30"')
+        options[key] = value
+    no_audio = payload.get("no_audio", False)
+    if not isinstance(no_audio, bool):
+        raise KestrelError("no_audio must be true or false",
+                          'send {"no_audio": true} to drop sound')
+    options["no_audio"] = no_audio
+    return preset, quality, options
+
+
 ALLOWED_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts",
     ".mpg", ".mpeg", ".ogv", ".3gp", ".mts", ".mxf", ".gif", ".jpg", ".jpeg", ".png",
@@ -386,7 +445,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._create_jobs()
             elif parsed.path == "/api/probe":
                 payload = self._json_body()
-                info = summarize(self.studio.engine, Path(payload.get("path", "")))
+                info = summarize(self.studio.engine, requested_probe_path(payload))
                 self._json(info)
             else:
                 self._error("not found", status=404)
@@ -509,24 +568,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _create_jobs(self) -> None:
         payload = self._json_body()
-        paths: list[Path] = []
-        for value in payload.get("paths") or []:
-            path = Path(str(value)).expanduser()
-            if not path.exists():
-                raise KestrelError(f"no such file: {path}", "upload it first or pick another path")
-            if not path.is_file():
-                raise KestrelError(f"not a file: {path}")
-            paths.append(path)
-        if not paths:
-            raise KestrelError("choose at least one file")
-        preset = payload.get("preset", "web")
-        if preset not in PRESETS:
-            raise KestrelError(f"unknown preset: {preset}")
-        quality = payload.get("quality", "balanced")
-        if quality not in ("high", "balanced", "small"):
-            raise KestrelError(f"unknown quality: {quality}")
-        options = {key: payload.get(key) for key in
-                   ("resolution", "target_size", "start", "end", "duration", "audio_bitrate", "no_audio")}
+        paths = requested_paths(payload)
+        preset, quality, options = requested_job(payload)
         jobs = self.studio.submit(paths, preset, quality, options)
         self._json({"jobs": [job.public() for job in jobs]}, status=202)
 
