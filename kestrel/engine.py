@@ -8,6 +8,7 @@ import platform
 import re
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,6 +164,29 @@ class Engine:
         self._encoders: set[str] | None = None
         self._filters: set[str] | None = None
         self._formats: set[str] | None = None
+        self._active: set[subprocess.Popen] = set()
+        self._active_lock = threading.Lock()
+
+    def _register_process(self, proc: subprocess.Popen) -> None:
+        with self._active_lock:
+            self._active = {item for item in self._active if item.poll() is None}
+            self._active.add(proc)
+
+    def cancel(self) -> int:
+        """Stop every engine process this instance is still running.
+
+        Batch workers run in threads and do not receive Ctrl-C themselves, so
+        the main thread calls this to unblock them instead of waiting for the
+        active encodes to finish.
+        """
+        with self._active_lock:
+            procs = [item for item in self._active if item.poll() is None]
+        for proc in procs:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        return len(procs)
 
     @staticmethod
     def _find(explicit: Path | None) -> Path:
@@ -329,6 +353,7 @@ class Engine:
             except OSError as exc:
                 raise KestrelError(f"could not start the engine: {exc}", "check KESTREL_ENGINE") from exc
 
+            self._register_process(proc)
             update = ProgressUpdate(stage=stage)
             assert proc.stdout is not None
             try:

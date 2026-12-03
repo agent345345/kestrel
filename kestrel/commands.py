@@ -1106,12 +1106,26 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             results.append(result)
             _print_batch_line(result, palette, opts.quiet or opts.json, opts.outdir)
     else:
-        with ThreadPoolExecutor(max_workers=opts.workers) as pool:
-            futures = {pool.submit(work, input_path, output): (input_path, output) for input_path, output in jobs}
+        pool = ThreadPoolExecutor(max_workers=opts.workers)
+        futures: dict = {}
+        try:
+            futures = {pool.submit(work, input_path, output): (input_path, output)
+                       for input_path, output in jobs}
             for future in as_completed(futures):
                 result = future.result()
                 results.append(result)
                 _print_batch_line(result, palette, opts.quiet or opts.json, opts.outdir)
+        except KeyboardInterrupt:
+            # Worker threads do not get Ctrl-C; cancel queued jobs and stop
+            # the engine processes that are already running.
+            for future in futures:
+                future.cancel()
+            engine.cancel()
+            if not opts.quiet:
+                print(palette.dim("\n  interrupted; stopping running jobs"))
+            return 130
+        finally:
+            pool.shutdown(wait=True)
     elapsed = time.monotonic() - started
     ok = sum(1 for result in results if result["status"] in ("done", "skipped"))
     failed = len(results) - ok

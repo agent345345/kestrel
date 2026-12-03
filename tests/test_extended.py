@@ -158,6 +158,30 @@ class BatchResumeTests(unittest.TestCase):
 
 
 class AtomicOutputTests(unittest.TestCase):
+    def test_engine_cancel_kills_only_running_processes(self):
+        import threading
+        from kestrel.engine import Engine
+
+        class FakeProcess:
+            def __init__(self, running):
+                self.returncode = None if running else 0
+                self.killed = False
+
+            def poll(self):
+                return self.returncode
+
+            def kill(self):
+                self.killed = True
+                self.returncode = -9
+
+        running, finished = FakeProcess(True), FakeProcess(False)
+        engine = Engine.__new__(Engine)
+        engine._active = {running, finished}
+        engine._active_lock = threading.Lock()
+        self.assertEqual(engine.cancel(), 1)
+        self.assertTrue(running.killed)
+        self.assertFalse(finished.killed)
+
     def test_interrupt_removes_partial_temp_output(self):
         from kestrel.commands import _atomic_run
         from kestrel.util import Palette

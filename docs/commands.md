@@ -228,7 +228,9 @@ A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
 file independently, which is useful for per-file upload limits. `-j/--workers`
-accepts 1–64 parallel encodes.
+accepts 1–64 parallel encodes. Ctrl-C stops the active encodes, cancels work
+that has not started yet, and exits with status 130; rerun with `--resume` to
+pick up where it stopped.
 
 Inputs from one folder keep plain basenames (`clip.mp4`). Inputs from several
 folders keep their layout relative to the common parent
