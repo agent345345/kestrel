@@ -263,10 +263,30 @@ def probe_candidates(engine: Path, explicit: str | None = None) -> list[Path]:
 def temp_output(final: Path) -> Path:
     """A same-directory, same-extension temp path so the muxer is selected correctly."""
     directory = final.parent
-    directory.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(prefix=f".{final.stem}.kestrel-", suffix=final.suffix, dir=directory)
-    os.close(handle)
-    os.unlink(name)  # ffmpeg wants to create it itself
+    handle = None
+    name = ""
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(
+            prefix=f".{final.stem}.kestrel-", suffix=final.suffix, dir=directory)
+        os.close(handle)
+        handle = None
+        os.unlink(name)  # ffmpeg wants to create it itself
+    except OSError as exc:
+        if handle is not None:
+            try:
+                os.close(handle)
+            except OSError:
+                pass
+        if name:
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
+        from .engine import KestrelError
+        raise KestrelError(
+            f"cannot write to {directory}: {exc.strerror or exc}",
+            "choose a writable output folder or fix its permissions") from None
     return Path(name)
 
 

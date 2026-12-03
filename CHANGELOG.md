@@ -61,6 +61,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A read-only or otherwise unwritable output folder now produces a clear
+  `cannot write to ...` error instead of a `PermissionError` traceback.
 - A batch manifest or watch state path that is a directory (or otherwise
   unwritable) now produces a clear `cannot write ...` error instead of a
   traceback, and leaves the encoded output intact.

@@ -1342,6 +1342,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         rebuilt = json.loads(state_path.read_text())
         self.assertEqual(len(rebuilt["processed"]), 1)
 
+    def test_unwritable_output_folder_is_a_clean_error(self):
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("root can write to a 0500 folder")
+        outdir = self.tmp / "readonly-out"
+        outdir.mkdir()
+        os.chmod(outdir, 0o500)
+        self.addCleanup(os.chmod, outdir, 0o700)
+        result = self.run_kestrel("convert", str(self.sample),
+                                  "-o", str(outdir / "out.mp4"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("cannot write to", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_state_paths_that_are_directories_fail_cleanly(self):
         inbox = self.tmp / "state-dir-in"
         inbox.mkdir()
