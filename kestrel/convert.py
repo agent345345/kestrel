@@ -520,6 +520,16 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)
         if opts.audio_codec:
             codec = opts.audio_codec
+            if (codec in preset_mod.LOSSLESS_AUDIO
+                    and not (opts.audio_bitrate or opts.target_bitrate
+                             or opts.target_size)):
+                bitrate = None
+        allowed = preset_mod.AUDIO_CONTAINER_CODECS.get(suffix)
+        if allowed is not None and codec not in allowed:
+            raise KestrelError(
+                f"{codec} cannot be stored in a {suffix} file",
+                f"choose {', '.join(sorted(allowed))} for {suffix}, or "
+                "another output extension")
         if opts.audio_bitrate:
             bitrate = opts.audio_bitrate
         if opts.target_bitrate:
@@ -533,7 +543,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 "--target-size and --audio-bitrate both set the audio bitrate",
                 "keep one, or drop --audio-bitrate and let the size target "
                 "pick the bitrate")
-        lossless = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+        lossless = preset_mod.LOSSLESS_AUDIO
         if bitrate and codec in lossless:
             raise KestrelError(
                 f"{codec} is lossless and has no bitrate target",
@@ -739,7 +749,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             acodec = opts.audio_codec
         if opts.audio_bitrate:
             abitrate = opts.audio_bitrate
-        if opts.audio_bitrate and acodec in {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}:
+        if opts.audio_bitrate and acodec in preset_mod.LOSSLESS_AUDIO:
             raise KestrelError(
                 f"{acodec} is lossless and has no bitrate target",
                 "drop --audio-bitrate or choose an AAC/Opus audio output")

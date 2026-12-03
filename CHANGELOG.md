@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- The audio preset now refuses codec/container mismatches such as AAC in an
+  MP3 or FLAC in an M4A before encoding, matching `kestrel audio`. `.m4a`
+  accepts lossless ALAC, and lossless codecs no longer inherit a lossy
+  default bitrate that made the command fail.
 - On audio-only output, an explicit `--audio-bitrate` with `--target-size` is
   refused instead of being silently replaced by the bitrate the size budget
   computes.

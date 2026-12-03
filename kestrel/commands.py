@@ -529,20 +529,8 @@ class AudioOptions:
     progress: str = "auto"
 
 
-AUDIO_CODECS = {
-    ".m4a": ("aac", "192k"), ".aac": ("aac", "192k"),
-    ".mp3": ("libmp3lame", "192k"), ".opus": ("libopus", "128k"),
-    ".ogg": ("libopus", "128k"), ".flac": ("flac", None),
-    ".wav": ("pcm_s16le", None),
-}
-
-AUDIO_CONTAINER_CODECS = {
-    ".m4a": {"aac"}, ".aac": {"aac"},
-    ".mp3": {"libmp3lame"},
-    ".opus": {"libopus"}, ".ogg": {"libopus", "libvorbis"},
-    ".flac": {"flac"},
-    ".wav": {"pcm_s16le", "pcm_s24le"},
-}
+AUDIO_CODECS = preset_mod.AUDIO_CODECS
+AUDIO_CONTAINER_CODECS = preset_mod.AUDIO_CONTAINER_CODECS
 
 
 def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
@@ -564,6 +552,8 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
             f"{codec} cannot be stored in a {suffix} file",
             f"choose {', '.join(sorted(allowed))} for {suffix}",
         )
+    if codec in preset_mod.LOSSLESS_AUDIO and opts.bitrate is None:
+        default_bitrate = None
     bitrate = opts.bitrate or default_bitrate
     if opts.bitrate is not None and not isinstance(opts.bitrate, str):
         raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
@@ -574,7 +564,7 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
     if opts.bitrate and not 8 <= _parse_bitrate(opts.bitrate) <= 1536:
         raise KestrelError(f"audio bitrate {opts.bitrate} is outside the usable range",
                           "choose between 8k and 1536k, such as 128k or 320k")
-    if opts.bitrate and codec in {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}:
+    if opts.bitrate and codec in preset_mod.LOSSLESS_AUDIO:
         raise KestrelError(f"{codec} is lossless and has no bitrate target",
                           "drop --bitrate, or choose a lossy .m4a, .mp3, .opus or .ogg output")
     if not _valid_lufs(opts.target_lufs):

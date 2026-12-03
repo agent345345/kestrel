@@ -980,6 +980,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("at ~", ok.stdout)
         self.assertNotIn("64k", ok.stdout)
 
+    def test_audio_preset_refuses_unstorable_codecs_and_supports_alac(self):
+        for suffix, codec, choice in (("mp3", "aac", "libmp3lame"),
+                                      ("flac", "aac", "flac")):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / f"bad-codec.{suffix}"),
+                                      "-p", "audio", "--audio-codec", codec,
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 2, suffix)
+            self.assertIn(f"{codec} cannot be stored in a .{suffix} file",
+                          result.stderr)
+            self.assertIn(f"choose {choice}", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        for name, args, codec_flag, bitrate_flag in (
+            ("convert", ("convert", str(self.sample), "-o",
+                         str(self.tmp / "alac-convert.m4a"), "-p", "audio"),
+             "--audio-codec", "--audio-bitrate"),
+            ("audio", ("audio", str(self.sample), "-o",
+                       str(self.tmp / "alac-audio.m4a")),
+             "--codec", "--bitrate"),
+        ):
+            result = self.run_kestrel(*args, codec_flag, "alac", "--dry-run")
+            self.assertEqual(result.returncode, 0, (name, result.stderr))
+            self.assertIn("-c:a alac", result.stdout, name)
+            self.assertNotIn("-b:a", result.stdout, name)
+            lossy = self.run_kestrel(*args, codec_flag, "alac",
+                                     bitrate_flag, "128k", "--dry-run")
+            self.assertEqual(lossy.returncode, 2, name)
+            self.assertIn("lossless and has no bitrate target", lossy.stderr)
+            self.assertNotIn("Traceback", lossy.stderr)
+
     def test_audio_bitrate_ranges_are_validated(self):
         for bitrate in ("1", "999G"):
             result = self.run_kestrel("audio", str(self.sample), "-o",

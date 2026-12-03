@@ -102,8 +102,10 @@ preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
 a file with no audio track are refused, and `--no-audio` cannot be combined
 with them. Audio output refuses video-only options (`--codec`, `--crf`,
 `--hw`, `--rotate`, `--flip`, `--tonemap`, `--two-pass`, subtitle burning)
-and points at the audio equivalent where one exists. Metadata options do
-apply to audio output. GIF and still outputs refuse audio overrides as well as
+and points at the audio equivalent where one exists. It also refuses an
+audio codec the chosen extension cannot store, such as AAC in an MP3, and
+accepts lossless ALAC in `.m4a` without appending a bitrate. Metadata options
+do apply to audio output. GIF and still outputs refuse audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
 subtitles still apply to stills. `--faststart` is refused for containers
@@ -222,7 +224,8 @@ also turns normalisation on. Unknown output extensions and codecs that cannot
 be stored in the chosen container (for example FLAC in an MP3) are refused up
 front, as are channel counts outside 1–8 and sample rates outside
 8000–192000 Hz. Explicit bitrates must stay within 8k–1536k and are refused
-on lossless FLAC or PCM output. Several inputs need an existing output folder
+on lossless FLAC, ALAC or PCM output; lossless codecs never inherit a lossy
+default bitrate. `.m4a` accepts AAC or ALAC. Several inputs need an existing output folder
 with `-o`; outputs that would share a name are disambiguated with the source
 extension.
 

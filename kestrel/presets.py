@@ -226,6 +226,27 @@ def audio_for_container(preset: Preset, suffix: str) -> tuple[str | None, str | 
     return preset.audio_codec, preset.audio_bitrate
 
 
+AUDIO_CODECS = {
+    ".m4a": ("aac", "192k"), ".aac": ("aac", "192k"),
+    ".mp3": ("libmp3lame", "192k"), ".opus": ("libopus", "128k"),
+    ".ogg": ("libopus", "128k"), ".flac": ("flac", None),
+    ".wav": ("pcm_s16le", None),
+}
+
+# Codecs Kestrel is willing to write into each audio container.  This is a
+# curated set: FFmpeg can sometimes force other combinations, but they are not
+# portable enough to promise.
+AUDIO_CONTAINER_CODECS = {
+    ".m4a": {"aac", "alac"}, ".aac": {"aac"},
+    ".mp3": {"libmp3lame"},
+    ".opus": {"libopus"}, ".ogg": {"libopus", "libvorbis"},
+    ".flac": {"flac"},
+    ".wav": {"pcm_s16le", "pcm_s24le"},
+}
+
+LOSSLESS_AUDIO = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+
+
 CONTAINER_CODECS = {
     ".mp4": {"libx264", "libx265", "libaom-av1", "libsvtav1", "aac", "libmp3lame", "flac", *HARDWARE_CODECS},
     ".m4v": {"libx264", "libx265", "aac", *HARDWARE_CODECS},
