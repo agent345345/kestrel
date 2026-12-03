@@ -57,6 +57,8 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `trim` and `concat` reject non-media outputs such as `.txt` or `.xyz` with
+  a hint, instead of an opaque engine header error.
 - `--start` at or past the end of a clip is refused by `convert`, `trim`,
   `gif` and `audio`; previously it could emit an empty file or return the
   full-length source.

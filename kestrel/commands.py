@@ -218,6 +218,9 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         if not output.suffix:
             raise KestrelError("trim output needs a file extension",
                               "use -o cut.mp4, cut.mkv or another media format")
+        if output.suffix.lower() not in MEDIA_EXTENSIONS:
+            raise KestrelError(f"cannot write {output.suffix} files",
+                              "choose .mp4, .mkv, .webm, .mov, .gif, .jpg or an audio extension")
         _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
         total_us = _duration_us(info, start, duration)
@@ -620,6 +623,10 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     if not output.suffix:
         raise KestrelError("concat output needs a file extension",
                           "use -o joined.mp4 (or .mkv, .webm, .mov)")
+    if output.suffix.lower() not in MEDIA_EXTENSIONS or output.suffix.lower() in {
+            ".gif", ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}:
+        raise KestrelError("concat output needs a video or audio container",
+                          "use -o joined.mp4 (or .mkv, .webm, .mov, .m4a)")
     ensure_dir(output.parent)
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")

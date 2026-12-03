@@ -132,8 +132,9 @@ copy also checks the target container and refuses impossible combinations (for
 example H.264 into WebM, or AAC into MP3) with a hint to re-encode or use
 `gif`/`audio`/`thumb`. With several inputs, `-o` must be an existing folder;
 duplicate names are disambiguated with the source extension instead of
-overwriting. An explicit output filename needs an extension. A `--start` at or
-past the end of the clip is refused rather than producing an empty cut.
+overwriting. An explicit output filename needs a media extension such as
+`.mp4`, `.mkv` or `.webm`. A `--start` at or past the end of the clip is
+refused rather than producing an empty cut.
 
 ## gif
 
@@ -192,8 +193,9 @@ scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to a shared frame rate, pixel format, sample rate and channel
 layout. Clips without audio are filled with silence so the join stays in sync.
 A `.txt` list contains one path per line; `#` starts a comment. Missing output
-folders are created automatically, and the output filename needs an extension.
-The list and every input are checked before encoding starts.
+folders are created automatically, and the output filename needs a video or
+audio container such as `.mp4`, `.mkv`, `.webm`, `.mov` or `.m4a`. The list and
+every input are checked before encoding starts.
 
 ## batch
 

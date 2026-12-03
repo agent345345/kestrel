@@ -448,6 +448,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_non_media_outputs_get_a_hint(self):
+        result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.txt"),
+                                  "--duration", "0.2", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot write .txt files", result.stderr)
+        result = self.run_kestrel("concat", str(self.sample), str(self.sample),
+                                  "-o", str(self.tmp / "joined.xyz"), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("video or audio container", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_start_beyond_end_is_refused(self):
         cases = [
             (("trim", str(self.sample), "-o", str(self.tmp / "late.mp4"),
