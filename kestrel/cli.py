@@ -338,6 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", nargs="?", default="show", choices=("show", "path", "init", "get", "set"))
     p.add_argument("key", nargs="?")
     p.add_argument("value", nargs="?")
+    p.add_argument("--json", action="store_true", help="print a machine-readable document")
     p.set_defaults(func=cmd_config)
 
     # ------------------------------------------------------------------ studio
@@ -556,12 +557,17 @@ def cmd_presets(args) -> int:
 
 def cmd_config(args) -> int:
     palette = _palette(args)
+    as_json = bool(getattr(args, "json", False))
     if args.action == "path":
-        print(config_mod.config_path())
+        path = config_mod.config_path()
+        print(json.dumps({"path": str(path)}, indent=2) if as_json else path)
         return 0
     if args.action == "init":
         path = config_mod.save(config_mod.load())
-        print(f"wrote {path}")
+        if as_json:
+            print(json.dumps({"path": str(path), "created": True}, indent=2))
+        else:
+            print(f"wrote {path}")
         return 0
     if args.action == "get":
         values = _config()
@@ -569,7 +575,12 @@ def cmd_config(args) -> int:
             key = config_mod.ALIASES.get(args.key, args.key)
             if key not in values:
                 raise KestrelError(f"unknown config key {key!r}")
-            print(values[key])
+            if as_json:
+                print(json.dumps({"key": key, "value": values[key]}, indent=2))
+            else:
+                print(values[key])
+        elif as_json:
+            print(json.dumps({"config": values}, indent=2))
         else:
             for key, value in values.items():
                 print(f"{key} = {value}")
@@ -581,11 +592,20 @@ def cmd_config(args) -> int:
             path = config_mod.set_value(args.key, args.value)
         except (KeyError, ValueError) as exc:
             raise KestrelError(str(exc)) from None
-        print(f"updated {path}")
+        if as_json:
+            key = config_mod.ALIASES.get(args.key, args.key)
+            values = _config()
+            print(json.dumps({"path": str(path), "key": key,
+                              "value": values.get(key), "config": values}, indent=2))
+        else:
+            print(f"updated {path}")
         return 0
     path = config_mod.config_path()
-    print(palette.amber("Kestrel configuration") + f"  {path}")
     values = _config()
+    if as_json:
+        print(json.dumps({"path": str(path), "config": values}, indent=2))
+        return 0
+    print(palette.amber("Kestrel configuration") + f"  {path}")
     for key, value in values.items():
         print(f"  {key.ljust(14)} {value}")
     return 0

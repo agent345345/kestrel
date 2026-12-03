@@ -321,7 +321,8 @@ command-line flags still win. Keys: `preset`, `quality`, `workers`,
 `overwrite`, `keep_metadata`. Values are checked when set: `workers` must be
 1–64, `studio_port` 1–65535, and `preset`, `quality` and `progress` must name
 supported values. A hand-edited file with an invalid value produces a warning
-and Kestrel continues with safe defaults.
+and Kestrel continues with safe defaults. Add `--json` to `show`, `get`, `set`,
+`path` or `init` for a parseable document.
 
 ## studio
 

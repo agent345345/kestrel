@@ -359,13 +359,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def run_kestrel(self, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
-        env = dict(os.environ)
-        env["KESTREL_ENGINE"] = str(self.engine.path)
-        env["KESTREL_PROBE"] = str(self.engine.probe_path)
-        env["NO_COLOR"] = "1"
+    def run_kestrel(self, *args: str, timeout: int = 120,
+                    env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        merged = dict(os.environ)
+        merged["KESTREL_ENGINE"] = str(self.engine.path)
+        merged["KESTREL_PROBE"] = str(self.engine.probe_path)
+        merged["NO_COLOR"] = "1"
+        if env:
+            merged.update(env)
         return subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), *args],
-                              capture_output=True, text=True, env=env, timeout=timeout)
+                              capture_output=True, text=True, env=merged, timeout=timeout)
 
     def probe(self, path: Path) -> dict:
         result = self.run_kestrel("probe", str(path), "--json")
@@ -383,6 +386,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
         info = json.loads(doctor.stdout)
         self.assertTrue(info["encoders"]["h264"])
         self.assertTrue(info["filters"]["scale"])
+
+    def test_config_json_round_trip(self):
+        config = self.tmp / "kestrel-config.toml"
+        env = {"KESTREL_CONFIG": str(config)}
+        result = self.run_kestrel("config", "set", "quality", "small", "--json", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["key"], "quality")
+        self.assertEqual(payload["value"], "small")
+        shown = self.run_kestrel("config", "show", "--json", env=env)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout)["config"]["quality"], "small")
+        single = self.run_kestrel("config", "get", "quality", "--json", env=env)
+        self.assertEqual(json.loads(single.stdout)["value"], "small")
+        path = self.run_kestrel("config", "path", "--json", env=env)
+        self.assertEqual(json.loads(path.stdout)["path"], str(config))
 
     def test_dry_run_json_is_machine_readable(self):
         sample = str(self.sample)

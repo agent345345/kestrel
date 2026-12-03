@@ -36,6 +36,8 @@ FFmpeg 7.0.2 engine.
 - Watch outputs with the same collision-safe naming and stable ownership across
   rescans.
 - Declarative JSON recipes with variables, per-step inputs and `$work`.
+- `config --json` prints the config path, values and updated keys as a
+  parseable document for scripts and editors.
 - `doctor`, `presets`, `config`, shell completions and a local studio.
 - Brand assets (mark, logo, social preview), man page, docs and examples.
 - Self-contained Linux x86-64 release tarball with the rebranded
