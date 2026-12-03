@@ -57,6 +57,10 @@ omitted. This makes simple chains short.
 
 ## Operations
 
+Each step is an object with an `op` and the fields that operation accepts.
+Unknown fields are refused, so a misspelled option cannot be silently ignored
+and leave the step running with a default.
+
 ### `convert`
 
 Every option from `kestrel convert` that makes sense in a pipeline is

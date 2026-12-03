@@ -870,6 +870,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("unknown op 'bogus'", bad.stderr)
         self.assertNotIn("Traceback", bad.stderr)
 
+        # A misspelled option is refused instead of silently running with the
+        # default, which would look like the recipe worked.
+        recipe = self.tmp / "typo-field.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "convert", "preset": "web", "resoluton": "720p",
+                       "output": str(self.tmp / "typo.mp4")}],
+        }))
+        bad = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unknown convert field 'resoluton'", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+
     def test_recipe_field_types_are_clean_errors(self):
         cases = [
             ("vars", {"vars": [1], "steps": [{"op": "convert"}]}),

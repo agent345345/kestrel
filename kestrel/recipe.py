@@ -16,6 +16,23 @@ from .util import Palette, human_bytes
 
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
+COMMON_STEP_FIELDS = {"op", "input", "output"}
+STEP_FIELDS: dict[str, set[str]] = {
+    "convert": {
+        "preset", "quality", "codec", "crf", "resolution", "fps", "audio_codec",
+        "audio_bitrate", "no_audio", "start", "end", "duration", "target_size",
+        "target_bitrate", "hw", "loudnorm", "loudnorm_target", "burn_subtitles",
+        "subtitle_file", "tonemap", "rotate", "flip", "speed", "metadata",
+        "strip_metadata", "faststart", "two_pass",
+    },
+    "trim": {"start", "end", "duration", "copy", "preset", "quality"},
+    "audio": {"codec", "bitrate", "normalize", "target_lufs", "channels",
+              "sample_rate", "start", "end", "duration"},
+    "gif": {"start", "end", "duration", "fps", "width", "colors", "loop"},
+    "thumb": {"at", "grid", "every", "width", "smart"},
+    "engine": {"args"},
+}
+
 
 def validate_variable_name(name: str, where: str = "variable") -> None:
     if not VARIABLE_NAME.fullmatch(name):
@@ -154,6 +171,12 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             if op not in {"convert", "thumb", "gif", "audio", "trim", "engine"}:
                 raise KestrelError(f"step {index}: unknown op {op!r}",
                                   "use convert, thumb, gif, audio, trim or engine")
+            unknown = sorted(set(step) - COMMON_STEP_FIELDS - STEP_FIELDS[op])
+            if unknown:
+                raise KestrelError(
+                    f"step {index}: unknown {op} field {unknown[0]!r}",
+                    "allowed fields: "
+                    f"{', '.join(sorted(COMMON_STEP_FIELDS | STEP_FIELDS[op]))}")
             step_input = step.get("input") or (str(previous) if previous else None)
             if not step_input:
                 raise KestrelError(f"step {index} has no input",

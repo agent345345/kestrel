@@ -113,6 +113,9 @@ FFmpeg 7.0.2 engine.
   reported a missing extension.
 - Recipe variable names are validated in the recipe and on `--var`, so a typo
   such as `--var bad-name=x` is refused instead of silently unused.
+- Recipe steps now refuse fields the operation does not accept, so a typo such
+  as `"resoluton": "720p"` fails with the allowed field list instead of
+  silently running at the default size.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to
   clear a tag.
