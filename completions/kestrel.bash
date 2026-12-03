@@ -7,7 +7,7 @@ _kestrel() {
     local presets="archive archive-h264 audio auto av1 cinema gif hdr mobile podcast preview social square thumbnail vp9 web web-4k"
     local qualities="high balanced small"
     local actions="show path init get set"
-    local keys="host keep_metadata output output_dir overwrite port preset progress quality studio_dir studio_host studio_port theme workers"
+    local keys="host output output_dir port preset progress quality studio_dir studio_host studio_port workers"
     local shells="bash zsh fish"
     COMPREPLY=()
     if [[ $cword -eq 1 ]]; then

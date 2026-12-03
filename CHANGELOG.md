@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Configuration no longer advertises `theme`, `overwrite` or `keep_metadata`.
+  Those keys were stored but never affected any command; `config set` now
+  refuses them and `config show` lists only settings that change behaviour.
 - `watch --once` exits 1 when a file fails to convert, matching `batch`, so
   cron and CI jobs no longer report success after an error. A continuous
   watch keeps running and reports each failure.

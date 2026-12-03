@@ -24,9 +24,6 @@ DEFAULTS: dict[str, Any] = {
     "studio_port": 8765,
     "studio_host": "127.0.0.1",
     "progress": "auto",
-    "theme": "dark",
-    "overwrite": False,
-    "keep_metadata": True,
 }
 
 ALIASES = {

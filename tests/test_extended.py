@@ -262,6 +262,12 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             config.set_value("nonsense", "1")
 
+    def test_only_settings_that_change_behaviour_are_stored(self):
+        for key in ("theme", "overwrite", "keep_metadata"):
+            self.assertNotIn(key, config.DEFAULTS, key)
+            with self.assertRaises(KeyError, msg=key):
+                config.set_value(key, "true")
+
     def test_invalid_integer(self):
         with self.assertRaises(ValueError):
             config.set_value("workers", "many")
