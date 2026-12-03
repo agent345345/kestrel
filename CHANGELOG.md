@@ -89,6 +89,8 @@ FFmpeg 7.0.2 engine.
 - The `thumbnail` preset now re-encodes a still image directly instead of
   seeking into it and producing an empty file; `--at` is refused for a
   still-image input.
+- `kestrel thumb` resizes a still image directly instead of failing with an
+  empty output. `--at` and contact-sheet options are refused for stills.
 - An `-o` path ending in `/` now means a folder for `convert`, `trim`, `gif`,
   `thumb`, `audio` and `concat`, and is created if missing. `concat` writes
   `concat.mp4` inside it. Before, the trailing slash was lost and the command

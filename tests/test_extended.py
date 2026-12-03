@@ -1251,6 +1251,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_thumb_resizes_a_still_image(self):
+        photo = self.tmp / "still-source.jpg"
+        self.assertEqual(self.run_kestrel("thumb", str(self.sample), "-o",
+                                          str(photo)).returncode, 0)
+        resized = self.tmp / "still-resized.jpg"
+        result = self.run_kestrel("thumb", str(photo), "-o", str(resized),
+                                  "--width", "160")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("resized still image", result.stdout)
+        self.assertEqual(self.probe(resized)["video"]["width"], 160)
+        for args, needle in (
+            (("--grid", "3x3"), "contact sheets need a timed clip"),
+            (("--every", "1"), "contact sheets need a timed clip"),
+            (("--smart",), "contact sheets need a timed clip"),
+            (("--at", "0.1"), "--at does not apply to a still image"),
+        ):
+            result = self.run_kestrel("thumb", str(photo), "-o",
+                                      str(self.tmp / "nope.jpg"), *args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn(needle, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
     def test_smart_thumbnails_explain_static_clips(self):
         static = self.tmp / "static.mp4"
         subprocess.run([

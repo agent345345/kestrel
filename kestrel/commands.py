@@ -453,6 +453,14 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "thumbnails need a video stream; try `kestrel audio` for sound")
+    still = is_still_image(info)
+    if still and (opts.grid or opts.every or opts.smart):
+        raise KestrelError(
+            "contact sheets need a timed clip",
+            "a still image has only one frame; drop --grid, --every and --smart")
+    if still and opts.at:
+        raise KestrelError("--at does not apply to a still image",
+                          "the image has only one frame; drop --at")
     duration = info.get("duration") or 0.0
     contact_sheet = bool(opts.grid or opts.every)
     output = _output_path(opts.input, opts.output, ".jpg",
@@ -498,6 +506,11 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-frames:v", "1", "-q:v", "3", str(output)]
         label = "scene-aware contact sheet"
+    elif still:
+        args = ["-i", str(opts.input), "-map", "0:v:0", "-an",
+                "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",
+                "-q:v", "2", str(output)]
+        label = "resized still image"
     else:
         at = parse_time(opts.at) if opts.at else (duration * 0.1 if duration else 0)
         at = min(at, max(0.0, duration - 0.05)) if duration else at

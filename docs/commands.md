@@ -227,7 +227,9 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
   no scene changes reports that clearly and suggests `--grid` or `--at`.
 - `--width` must be between 16 and 3840 pixels. An explicit `-o` needs an
   image extension such as `.jpg`, `.png` or `.webp`. The input must have a
-  video track; sound-only files belong to `audio`.
+  video track; sound-only files belong to `audio`. A still-image input is
+  resized directly; `--at` and the contact-sheet options (`--grid`, `--every`,
+  `--smart`) are refused because the image has only one frame.
 
 ## audio
 
