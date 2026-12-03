@@ -1623,6 +1623,12 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                    "--audio-bitrate", "128k", "--dry-run")
         self.assertEqual(archive.returncode, 2)
         self.assertIn("lossless", archive.stderr)
+        for extension in ("gif", "jpg"):
+            ignored = self.run_kestrel("convert", str(self.sample),
+                                       "-o", str(self.tmp / f"bitrate.{extension}"),
+                                       "--target-bitrate", "1M", "--dry-run")
+            self.assertEqual(ignored.returncode, 2, extension)
+            self.assertIn("does not apply", ignored.stderr, extension)
 
     def test_recipe_steps(self):
         cut = self.tmp / "recipe-cut.mp4"

@@ -80,7 +80,8 @@ FFmpeg 7.0.2 engine.
   audio-only outputs (it sets the audio bitrate) and refused for lossless
   audio, instead of being silently ignored. A bitrate on lossless audio inside
   a video container (for example `-p archive --audio-bitrate 128k`) is also
-  refused instead of being passed to FLAC and ignored.
+  refused instead of being passed to FLAC and ignored. A `--target-bitrate` on
+  GIF or still output is refused rather than silently dropped.
 - `bench --presets auto` now resolves the input against the `auto` rules before
   encoding, so an audio-only file benchmarks `audio` (and reports its Opus
   codec) instead of failing with "has no video track". The JSON row records

@@ -507,6 +507,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         raise KestrelError(f"--target-size does not apply to {preset.kind} output",
                           "use --resolution or --fps for GIFs, or the preset's quality "
                           "for stills")
+    if opts.target_bitrate and preset.kind in ("gif", "thumbnail"):
+        raise KestrelError(f"--target-bitrate does not apply to {preset.kind} output",
+                          "use --resolution or --fps for GIFs, or the preset's quality "
+                          "for stills")
     if preset.kind == "thumbnail":
         if not video:
             raise KestrelError(f"{input_path.name} has no video track", "thumbnails need a video stream")

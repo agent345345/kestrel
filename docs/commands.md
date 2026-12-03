@@ -117,6 +117,7 @@ kestrel convert takes/a/clip.mp4 takes/b/clip.mp4 --outdir encoded -p web
 
 A size target works for video and lossy audio. Lossless audio, GIF and still
 outputs refuse the option with an explanation instead of silently ignoring it.
+A bitrate target is likewise refused for GIFs and stills.
 
 When several inputs would produce the same name in `--outdir`, Kestrel keeps
 the first and disambiguates later ones with their source extension
