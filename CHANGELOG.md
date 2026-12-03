@@ -82,6 +82,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A broken config file now produces one warning per run instead of the same
+  warning twice while parsing defaults and then showing the values.
+- `batch` now refuses an output folder that is also a source folder even when
+  the extensions differ, so a second run cannot pick up its own outputs as new
+  sources. This matches `watch` and the documented safety rule.
+- `convert -o FILE` with no extension now explains that a media extension is
+  required and points at `--outdir`, instead of reporting a blank format.
 - `batch` and `watch` now treat a manifest or state file that is not UTF-8 as
   damaged and rebuild it with a warning, instead of aborting the run.
 - `recipe` reports a non-UTF-8 recipe cleanly, and a recipe saved with a UTF-8

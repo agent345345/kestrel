@@ -43,11 +43,17 @@ from .recipe import run_recipe
 from .util import Palette, human_bytes, json_print
 
 
+_CONFIG_WARNINGS: set[str] = set()
+
+
 def _config() -> dict:
     try:
         return config_mod.load()
     except ValueError as exc:
-        print(f"kestrel: warning: {exc}", file=sys.stderr)
+        message = str(exc)
+        if message not in _CONFIG_WARNINGS:
+            print(f"kestrel: warning: {message}", file=sys.stderr)
+            _CONFIG_WARNINGS.add(message)
         return dict(config_mod.DEFAULTS)
 
 

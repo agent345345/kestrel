@@ -96,7 +96,9 @@ Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
 are refused instead of being quietly replaced with H.264.
 `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`
-cannot be combined. Contradictory options are refused: `--at` outside the
+cannot be combined. An output filename needs a media extension (use
+`--outdir DIR` for a folder), and a missing extension is refused with that
+hint instead of a blank format error. Contradictory options are refused: `--at` outside the
 thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
 preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
 a file with no audio track are refused, and `--no-audio` cannot be combined

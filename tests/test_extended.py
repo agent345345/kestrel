@@ -652,6 +652,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         shown = self.run_kestrel("config", "show", env=env)
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn("cannot read", shown.stderr)
+        self.assertEqual(shown.stderr.count("cannot read"), 1, shown.stderr)
         self.assertNotIn("Traceback", shown.stderr)
         for action in (("config", "set", "preset", "web"),
                        ("config", "init")):
@@ -1457,6 +1458,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(source.read_bytes(), before)
         self.assertFalse((folder / "kestrel-batch.json").exists())
+        mixed = self.tmp / "batch-in-mixed"
+        mixed.mkdir()
+        shutil.copy2(self.sample, mixed / "clip.mov")
+        result = self.run_kestrel("batch", str(mixed), "-o", str(mixed),
+                                  "-p", "mobile", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("would overwrite the source files", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse((mixed / "clip.mp4").exists())
 
     def test_trim_stream_copy_checks_container(self):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.webm"),
@@ -1510,6 +1520,8 @@ class ExtendedEndToEndTests(unittest.TestCase):
 
     def test_extensionless_outputs_get_a_hint(self):
         cases = [
+            (("convert", str(self.sample), "-o", str(self.tmp / "movie"),
+              "--force"), "file extension"),
             (("trim", str(self.sample), "-o", str(self.tmp / "cut"),
               "--duration", "0.2", "--force"), "file extension"),
             (("concat", str(self.sample), str(self.sample),

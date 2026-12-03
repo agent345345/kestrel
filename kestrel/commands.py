@@ -1109,6 +1109,10 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     for input_path in opts.inputs:
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the glob or path")
+    if opts.outdir.resolve() in {path.resolve().parent for path in opts.inputs}:
+        raise KestrelError(
+            "output folder would overwrite the source files",
+            "choose a separate -o folder such as ./converted")
     if preset.name == "auto":
         suffixes = [_output_suffix(engine, path, preset) for path in opts.inputs]
     else:

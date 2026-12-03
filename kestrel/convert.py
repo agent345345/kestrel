@@ -433,6 +433,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                           "pass --subtitle-file FILE to burn an external subtitle")
     output = _output_for(input_path, preset, opts)
     suffix = output.suffix.lower()
+    if not suffix:
+        raise KestrelError(
+            f"output needs a file extension: {output}",
+            "use -o clip.mp4, or --outdir DIR to choose a folder")
     if opts.faststart is True and suffix not in (".mp4", ".mov", ".m4a"):
         raise KestrelError(
             f"--faststart only applies to MP4, MOV and M4A output, not {suffix}",
