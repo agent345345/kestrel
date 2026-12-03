@@ -119,6 +119,10 @@ FFmpeg 7.0.2 engine.
 - Studio jobs accept a target bitrate, so the web UI can match
   `batch --target-bitrate`. Size and bitrate targets are mutually exclusive,
   just as they are on the command line.
+- Recipe `trim` steps pass `quality` through when `copy` is false instead of
+  silently encoding at the balanced default.
+- `thumb` now accepts the same `--progress` modes as the other media
+  commands, so a long contact sheet can report progress.
 - The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to

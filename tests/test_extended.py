@@ -358,6 +358,31 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn("sudo", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_installed_launcher_loads_the_installed_package(self):
+        shutil.rmtree(self.release / "kestrel")
+        shutil.copytree(ROOT / "kestrel", self.release / "kestrel",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(ROOT / "bin" / "kestrel", self.release / "bin" / "kestrel")
+        (self.release / "bin" / "kestrel").chmod(0o755)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        env = os.environ.copy()
+        for key in ("KESTREL_ENGINE", "KESTREL_PROBE", "PYTHONPATH"):
+            env.pop(key, None)
+        installed = self.prefix / "bin" / "kestrel"
+        version = subprocess.run([str(installed), "version", "--json"], text=True,
+                                 capture_output=True, env=env, cwd=self.tmp)
+        self.assertEqual(version.returncode, 0, version.stderr)
+        payload = json.loads(version.stdout)
+        self.assertEqual((payload["name"], payload["version"]), ("Kestrel", "2.0.0"))
+        self.assertIsNone(payload["engine"])
+
+        catalogue = subprocess.run([str(installed), "presets", "--json"], text=True,
+                                   capture_output=True, env=env, cwd=self.tmp)
+        self.assertEqual(catalogue.returncode, 0, catalogue.stderr)
+        self.assertEqual(len(json.loads(catalogue.stdout)), 17)
+
     def test_reinstall_does_not_nest_document_folders(self):
         for attempt in (1, 2):
             result = self.install()
@@ -1359,6 +1384,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         finally:
             studio.pool.shutdown()
 
+    def test_recipe_trim_passes_quality_through(self):
+        from kestrel import recipe as recipe_mod
+        from kestrel.util import Palette
+        recipe = self.tmp / "trim-quality.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "trim", "copy": False, "preset": "web",
+                       "quality": "small",
+                       "output": str(self.tmp / "trim-quality.mp4")}],
+        }))
+        captured = {}
+
+        def fake_trim(engine, opts, palette):
+            captured.update(opts.__dict__)
+            return 0
+
+        with mock.patch.object(recipe_mod.commands, "trim", fake_trim):
+            code = recipe_mod.run_recipe(self.engine, recipe, {}, Palette(enabled=False),
+                                         quiet=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(captured["quality"], "small")
+        self.assertFalse(captured["copy"])
+
     def test_studio_job_honors_target_bitrate(self):
         from kestrel.studio import Job, Studio
         studio = Studio(self.engine, self.tmp / "studio-bitrate")
@@ -1374,6 +1422,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertTrue(self.probe(Path(job.output)).get("video"))
         finally:
             studio.pool.shutdown()
+
+    def test_thumb_honors_progress_mode(self):
+        output = self.tmp / "thumb-progress.jpg"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(output),
+                                  "--progress", "json", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        events = [json.loads(line) for line in result.stderr.splitlines()
+                  if line.startswith("{")]
+        self.assertTrue(any(event.get("event") == "start" for event in events),
+                        result.stderr)
+        self.assertEqual(events[-1].get("event"), "end")
 
     def test_thumb_resizes_a_still_image(self):
         photo = self.tmp / "still-source.jpg"

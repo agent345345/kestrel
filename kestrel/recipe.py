@@ -288,6 +288,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                    end=step.get("end"), duration=step.get("duration"),
                                    copy=_step_bool(step, index, "copy", True),
                                    preset=step.get("preset", "auto"),
+                                   quality=step.get("quality", "balanced"),
                                    force=True, dry_run=dry_run, json=False,
                                    quiet=True, progress="none")
                 commands.trim(engine, opts, palette)

@@ -114,6 +114,11 @@ class ExplainTests(unittest.TestCase):
         report = explain.analyse(['ffmpeg -i "my clip.mov" -c:v libx264 out.mp4'])
         self.assertIn("my clip.mov", report["inputs"])
 
+    def test_flag_docs_are_complete(self):
+        for flag, (description, category) in explain.FLAG_DOCS.items():
+            self.assertTrue(description.strip(), flag)
+            self.assertIn(category, explain.CATEGORY_ORDER, flag)
+
 
 class PresetTests(unittest.TestCase):
     def test_every_preset_has_a_container_and_summary(self):

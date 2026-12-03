@@ -238,6 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")
     p.add_argument("--quiet", action="store_true")
+    p.add_argument("--progress", default="auto", choices=MODES)
     p.set_defaults(func=cmd_thumb)
 
     # ------------------------------------------------------------------ audio
@@ -460,7 +461,7 @@ def cmd_thumb(args) -> int:
         output_is_dir=_is_output_dir(args.output),
         at=args.at, grid=args.grid, every=args.every, width=args.width,
         smart=args.smart, force=args.force, dry_run=args.dry_run,
-        json=args.json, quiet=args.quiet,
+        json=args.json, quiet=args.quiet, progress=args.progress,
     ), _palette(args))
 
 

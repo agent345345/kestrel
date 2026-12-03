@@ -408,6 +408,7 @@ class ThumbOptions:
     dry_run: bool = False
     json: bool = False
     quiet: bool = False
+    progress: str = "auto"
 
 
 def _parse_grid(value: str | int | None, duration: float) -> tuple[int, int]:
@@ -527,9 +528,10 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
         if opts.json:
             print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
         return 0
+    progress = "none" if opts.quiet or opts.json else opts.progress
     if opts.smart:
         try:
-            _atomic_run(engine, args, output, total_us, palette, opts.force, "none")
+            _atomic_run(engine, args, output, total_us, palette, opts.force, progress)
         except KestrelError as exc:
             if exc.message == "the engine produced no output":
                 raise KestrelError(
@@ -537,7 +539,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
                     "use --grid for a fixed contact sheet, or --at for one frame") from exc
             raise
     else:
-        _atomic_run(engine, args, output, total_us, palette, opts.force, "none")
+        _atomic_run(engine, args, output, total_us, palette, opts.force, progress)
     result = {"input": str(opts.input), "output": str(output), "size": output.stat().st_size,
               "size_human": human_bytes(output.stat().st_size), "description": label}
     if opts.json:
