@@ -135,13 +135,18 @@ def validate_value(key: str, value: Any) -> Any:
         if key == "studio_port" and not 1 <= number <= 65535:
             raise ValueError("studio_port must be between 1 and 65535")
         return number
-    text = str(value)
+    # A shell value pasted with an accidental leading or trailing space should
+    # not create a folder that differs only by invisible whitespace, and the
+    # enumerated values are case-insensitive like the CLI's own choices.
+    text = str(value).strip()
+    if key in ("preset", "quality", "progress"):
+        text = text.lower()
     if key == "preset":
         from .presets import ALIASES as PRESET_ALIASES, PRESETS
-        name = text.lower().strip()
-        text = PRESET_ALIASES.get(name, name)
-        if text not in PRESETS:
+        name = PRESET_ALIASES.get(text, text)
+        if name not in PRESETS:
             raise ValueError(f"unknown preset {text!r}; run `kestrel presets`")
+        text = name
     elif key == "quality":
         from .presets import QUALITY_CHOICES
         if text not in QUALITY_CHOICES:
@@ -149,6 +154,11 @@ def validate_value(key: str, value: Any) -> Any:
     elif key == "progress":
         if text not in ("auto", "bar", "plain", "json", "none"):
             raise ValueError("progress must be auto, bar, plain, json or none")
+    elif key == "studio_host":
+        if not text:
+            raise ValueError("studio_host cannot be empty; use 127.0.0.1 for local-only access")
+        if any(char.isspace() for char in text):
+            raise ValueError("studio_host cannot contain whitespace")
     return text
 
 

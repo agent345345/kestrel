@@ -309,6 +309,31 @@ class ConfigTests(unittest.TestCase):
         config.set_value("preset", "mp3")
         self.assertEqual(config.load()["preset"], "podcast")
 
+    def test_surrounding_whitespace_is_ignored(self):
+        config.set_value("preset", "  WEB  ")
+        config.set_value("quality", " SMALL ")
+        config.set_value("progress", " JSON ")
+        config.set_value("output", " /tmp/out ")
+        config.set_value("studio_dir", " /tmp/studio ")
+        values = config.load()
+        self.assertEqual(values["preset"], "web")
+        self.assertEqual(values["quality"], "small")
+        self.assertEqual(values["progress"], "json")
+        self.assertEqual(values["output_dir"], "/tmp/out")
+        self.assertEqual(values["studio_dir"], "/tmp/studio")
+        self.path.write_text('output_dir = " /tmp/hand "\nquality = " SMALL "\n',
+                             encoding="utf-8")
+        values = config.load()
+        self.assertEqual(values["output_dir"], "/tmp/hand")
+        self.assertEqual(values["quality"], "small")
+
+    def test_studio_host_must_be_usable(self):
+        for value in ("", "   ", "local host"):
+            with self.assertRaises(ValueError, msg=repr(value)):
+                config.set_value("studio_host", value)
+        config.set_value("studio_host", " 0.0.0.0 ")
+        self.assertEqual(config.load()["studio_host"], "0.0.0.0")
+
     def test_unknown_key(self):
         with self.assertRaises(KeyError):
             config.set_value("nonsense", "1")

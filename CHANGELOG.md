@@ -148,6 +148,11 @@ FFmpeg 7.0.2 engine.
   relative path.
 - `--end` and `--duration` are refused together on `convert`, `trim`, `gif`
   and `audio`, so a contradictory time window cannot silently prefer one.
+- `config set` now ignores surrounding whitespace and accepts enumerated
+  values case-insensitively, consistently with its documented preset handling.
+  A whitespace-only or empty `studio_host` is refused instead of silently
+  binding the studio to every interface, and pasted paths are stored without
+  accidental leading or trailing spaces.
 - Studio's media endpoint now honours suffix byte ranges, clamps oversized end
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.
