@@ -116,6 +116,10 @@ FFmpeg 7.0.2 engine.
 - Recipe steps now refuse fields the operation does not accept, so a typo such
   as `"resoluton": "720p"` fails with the allowed field list instead of
   silently running at the default size.
+- Studio jobs accept a target bitrate, so the web UI can match
+  `batch --target-bitrate`. Size and bitrate targets are mutually exclusive,
+  just as they are on the command line.
+- The `explain` table no longer contains an empty placeholder flag entry.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to
   clear a tag.

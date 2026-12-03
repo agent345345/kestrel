@@ -472,7 +472,8 @@ Starts the local drag-and-drop studio. Binds to localhost by default; uploads
 and outputs stay in `--dir`. The `auto` preset resolves per uploaded file,
 just as it does in `batch` and `watch`: audio-only files stay audio, still
 images stay images and ignore a video size target, and video is sized to its
-shape. `--port 0` picks a free
+shape. Fine tuning accepts a target size or target bitrate (not both), along
+with resolution, trim points and an audio bitrate. `--port 0` picks a free
 port, and the printed URL shows the real port even when output is redirected
 to a log. The URL is correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends

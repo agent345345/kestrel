@@ -223,6 +223,7 @@
       <summary>Fine tuning</summary>
       <div class="adv-grid">
         <div><label>Target size (e.g. 25M)</label><input type="text" id="target_size" placeholder="off"></div>
+        <div><label>Target bitrate (e.g. 4M)</label><input type="text" id="target_bitrate" placeholder="off"></div>
         <div><label>Audio bitrate (e.g. 192k)</label><input type="text" id="audio_bitrate" placeholder="preset default"></div>
         <div><label>Start (e.g. 1:30)</label><input type="text" id="start" placeholder="beginning"></div>
         <div><label>End / duration</label><input type="text" id="end" placeholder="end"></div>
@@ -393,6 +394,7 @@ async function convert(){
     quality: state.quality,
     resolution: $("#resolution").value,
     target_size: $("#target_size").value.trim(),
+    target_bitrate: $("#target_bitrate").value.trim(),
     audio_bitrate: $("#audio_bitrate").value.trim(),
     start: $("#start").value.trim(),
     end: $("#end").value.trim(),

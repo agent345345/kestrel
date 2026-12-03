@@ -604,6 +604,28 @@ class PlanTests(unittest.TestCase):
             build_plan(self.engine, self.sample, presets.get("web"), opts)
 
 
+class StudioRequestTests(unittest.TestCase):
+    def test_target_bitrate_is_accepted(self):
+        from kestrel.studio import requested_job
+        preset, quality, options = requested_job(
+            {"preset": "web", "target_bitrate": "4M"})
+        self.assertEqual(preset, "web")
+        self.assertEqual(quality, "balanced")
+        self.assertEqual(options["target_bitrate"], "4M")
+
+    def test_target_size_and_bitrate_are_mutually_exclusive(self):
+        from kestrel.studio import requested_job
+        with self.assertRaises(KestrelError) as caught:
+            requested_job({"target_size": "25M", "target_bitrate": "4M"})
+        self.assertIn("mutually exclusive", caught.exception.message)
+
+    def test_target_bitrate_must_be_a_string(self):
+        from kestrel.studio import requested_job
+        with self.assertRaises(KestrelError) as caught:
+            requested_job({"target_bitrate": 4})
+        self.assertIn("target_bitrate must be a string", caught.exception.message)
+
+
 @unittest.skipIf(find_engine() is None, "no media engine available")
 class ExtendedEndToEndTests(unittest.TestCase):
     @classmethod
@@ -1334,6 +1356,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
                 self.assertTrue(Path(job.output).is_file(), job.output)
             self.assertIsNone(self.probe(Path(jobs["song.m4a"].output)).get("video"))
             self.assertFalse(Path(jobs["photo.jpg"].output).name.endswith(".mp4"))
+        finally:
+            studio.pool.shutdown()
+
+    def test_studio_job_honors_target_bitrate(self):
+        from kestrel.studio import Job, Studio
+        studio = Studio(self.engine, self.tmp / "studio-bitrate")
+        try:
+            clip = studio.inbox / "clip.mp4"
+            shutil.copy(self.sample, clip)
+            job = Job(id="bitrate", input=str(clip), name=clip.name,
+                      output=str(studio.unique_output(clip, "web")),
+                      preset="web", quality="balanced")
+            studio._work(job, {"target_bitrate": "200k"})
+            self.assertEqual(job.status, "done", job.error)
+            self.assertTrue(Path(job.output).is_file())
+            self.assertTrue(self.probe(Path(job.output)).get("video"))
         finally:
             studio.pool.shutdown()
 

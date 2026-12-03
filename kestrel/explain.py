@@ -148,7 +148,6 @@ FLAG_DOCS = {
     "-nostats": ("Hide the default progress line.", "ui"),
     "-x264-params": ("Raw x264 options, e.g. keyint=48:min-keyint=48.", "quality"),
     "-x265-params": ("Raw x265 options, e.g. log-level=error.", "quality"),
-    "-movflags_placeholder": ("", ""),
     "-maxrate": ("Cap the instantaneous bitrate (requires -bufsize for best results).", "quality"),
     "-bufsize": ("Decoder buffer size for rate control.", "quality"),
     "-g": ("GOP length: maximum distance between keyframes.", "video"),

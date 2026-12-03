@@ -114,7 +114,8 @@ def requested_job(payload: dict) -> tuple[str, str, dict]:
     if not isinstance(quality, str) or quality not in ("high", "balanced", "small"):
         raise KestrelError(f"unknown quality: {quality}")
     options: dict = {}
-    for key in ("resolution", "target_size", "start", "end", "duration", "audio_bitrate"):
+    for key in ("resolution", "target_size", "target_bitrate", "start", "end", "duration",
+                "audio_bitrate"):
         value = payload.get(key)
         if value is None:
             options[key] = None
@@ -123,6 +124,9 @@ def requested_job(payload: dict) -> tuple[str, str, dict]:
             raise KestrelError(f"{key} must be a string",
                               'for example "1080p", "25M" or "0:30"')
         options[key] = value
+    if options.get("target_size") and options.get("target_bitrate"):
+        raise KestrelError("target_size and target_bitrate are mutually exclusive",
+                          "keep one budget: size for upload caps, bitrate for streaming")
     no_audio = payload.get("no_audio", False)
     if not isinstance(no_audio, bool):
         raise KestrelError("no_audio must be true or false",
@@ -223,6 +227,7 @@ class Studio:
             quality=job.quality,
             resolution=options.get("resolution") or None,
             target_size=options.get("target_size") or None,
+            target_bitrate=options.get("target_bitrate") or None,
             start=options.get("start") or None,
             end=options.get("end") or None,
             duration=options.get("duration") or None,
