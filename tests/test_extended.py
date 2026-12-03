@@ -448,6 +448,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_start_beyond_end_is_refused(self):
+        cases = [
+            (("trim", str(self.sample), "-o", str(self.tmp / "late.mp4"),
+              "--start", "99", "--duration", "1"), "trim"),
+            (("gif", str(self.sample), "-o", str(self.tmp / "late.gif"),
+              "--start", "99", "--duration", "1"), "gif"),
+            (("audio", str(self.sample), "-o", str(self.tmp / "late.mp3"),
+              "--start", "99", "--duration", "1"), "audio"),
+            (("convert", str(self.sample), "-o", str(self.tmp / "late-conv.mp4"),
+              "--start", "99"), "convert"),
+        ]
+        for args, label in cases:
+            result = self.run_kestrel(*args)
+            self.assertNotEqual(result.returncode, 0, label)
+            self.assertIn("beyond the end", result.stderr, label)
+            self.assertNotIn("Traceback", result.stderr, label)
+
+    def test_target_budget_flags_are_checked(self):
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / "both.mp4"),
+                                  "--target-size", "1M", "--target-bitrate", "2M", "--dry-run")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mutually exclusive", result.stderr)
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / "pass.mp4"),
+                                  "--two-pass", "--dry-run")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs a bitrate or size target", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_engine_passthrough_requires_arguments(self):
         result = self.run_kestrel("engine")
         self.assertNotEqual(result.returncode, 0)

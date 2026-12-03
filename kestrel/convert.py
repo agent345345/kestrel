@@ -360,6 +360,12 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                           "use -16 for podcasts or -14 for streaming")
     if float(opts.loudnorm_target) != -16.0 and not opts.loudnorm:
         opts = replace(opts, loudnorm=True)
+    if opts.target_size and opts.target_bitrate:
+        raise KestrelError("--target-size and --target-bitrate are mutually exclusive",
+                          "keep one budget: size for upload caps, bitrate for streaming")
+    if opts.two_pass and not (opts.target_size or opts.target_bitrate):
+        raise KestrelError("--two-pass needs a bitrate or size target",
+                          "add --target-bitrate 4M or --target-size 25M, or drop --two-pass")
     info = summarize(engine, input_path)
     if opts.burn_subtitles and not opts.subtitle_file and not info.get("subtitles"):
         raise KestrelError(f"{input_path.name} has no subtitle stream",
@@ -368,6 +374,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     suffix = output.suffix.lower()
     start, duration, time_args = _time_window(opts)
     duration_s = info.get("duration") or 0.0
+    if start and duration_s and start >= duration_s:
+        raise KestrelError(
+            f"start {start:g}s is beyond the end of {input_path.name} ({duration_s:g}s)",
+            "choose a start inside the clip or reset it to 0")
     if duration is not None:
         duration_us = int(min(duration, duration_s or duration) * 1_000_000)
     else:

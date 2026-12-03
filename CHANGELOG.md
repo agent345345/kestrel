@@ -57,6 +57,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `--start` at or past the end of a clip is refused by `convert`, `trim`,
+  `gif` and `audio`; previously it could emit an empty file or return the
+  full-length source.
+- `--target-size` together with `--target-bitrate`, and `--two-pass` without
+  either, now fail with a clear hint instead of silently ignoring one flag.
 - `kestrel engine` with no arguments prints a usage hint instead of dumping
   the engine's own help and exiting `1`.
 - Every encoding command now refuses an output path that is one of its own

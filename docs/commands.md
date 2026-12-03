@@ -60,8 +60,8 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--no-audio` | Drop audio |
 | `--start`, `--end`, `--duration` | Trim while converting |
 | `--target-size 25M` | Two-pass video or single-pass lossy-audio budget |
-| `--target-bitrate 4M` | Video bitrate target |
-| `--two-pass` | Force two passes for a bitrate target |
+| `--target-bitrate 4M` | Video bitrate target (not with `--target-size`) |
+| `--two-pass` | Force two passes for a bitrate or size target |
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
 | `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
 | `--burn-subtitles`, `--subtitle-file FILE` | Burn embedded or external subtitles; a file alone implies burn |
@@ -79,6 +79,9 @@ Unknown presets or qualities, CRF values outside the encoder's range,
 malformed bitrates, resolutions outside 16–16384 px and unavailable audio
 encoders are rejected before the engine runs, with a hint rather than an
 FFmpeg error. A loudness target outside -70…-5 LUFS is refused too.
+`--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
+needs one of them, and `--start` beyond the clip's duration is refused
+instead of producing an empty or full-length file.
 
 Examples:
 
@@ -129,7 +132,8 @@ copy also checks the target container and refuses impossible combinations (for
 example H.264 into WebM, or AAC into MP3) with a hint to re-encode or use
 `gif`/`audio`/`thumb`. With several inputs, `-o` must be an existing folder;
 duplicate names are disambiguated with the source extension instead of
-overwriting. An explicit output filename needs an extension.
+overwriting. An explicit output filename needs an extension. A `--start` at or
+past the end of the clip is refused rather than producing an empty cut.
 
 ## gif
 
@@ -140,7 +144,7 @@ kestrel gif INPUT [-o OUTPUT] [--start T] [--duration T] [--fps 12] [--width 720
 Generates a palette from the clip, then dithers with it. `--loop 0` loops
 forever; `--loop 3` plays four times (`-1`…`65535`). Lower `--colors` for
 smaller files. The output must be a `.gif`, and the input must have a video
-track (use `audio` for sound-only files).
+track (use `audio` for sound-only files). A start past the end is refused.
 
 ## thumb
 
@@ -189,6 +193,7 @@ then normalised to a shared frame rate, pixel format, sample rate and channel
 layout. Clips without audio are filled with silence so the join stays in sync.
 A `.txt` list contains one path per line; `#` starts a comment. Missing output
 folders are created automatically, and the output filename needs an extension.
+The list and every input are checked before encoding starts.
 
 ## batch
 

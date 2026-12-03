@@ -105,6 +105,15 @@ def _window(start: str | None, end: str | None, duration: str | None) -> tuple[f
     return start_s, duration_s, args
 
 
+def _check_start(start: float, info: dict, name: str) -> None:
+    """Reject a start past the end instead of emitting an empty or full file."""
+    clip_duration = info.get("duration") or 0.0
+    if start and clip_duration and start >= clip_duration:
+        raise KestrelError(
+            f"start {start:g}s is beyond the end of {name} ({clip_duration:g}s)",
+            "choose a start inside the clip or reset it to 0")
+
+
 def _run_engine(engine: Engine, args: list[str], total_us: int, palette: Palette,
                 mode: str = "auto", label: str = "encode") -> object:
     reporter = Reporter(mode, total_us, label=label, palette=palette)
@@ -202,6 +211,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
             raise KestrelError(f"no such file: {input_path}", "check the path and try again")
         info = summarize(engine, input_path)
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+        _check_start(start, info, input_path.name)
         suffix = input_path.suffix or ".mp4"
         output = _available_output(_output_path(input_path, opts.output, suffix, "-trim"),
                                    input_path, used_outputs)
@@ -293,6 +303,7 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
         raise KestrelError(f"{opts.input.name} has no video track",
                           "GIFs need a video stream; try `kestrel audio` for sound")
     start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+    _check_start(start, info, opts.input.name)
     output = _output_path(opts.input, opts.output, ".gif", "")
     if output.suffix.lower() != ".gif":
         raise KestrelError("GIF output needs a .gif extension",
@@ -530,6 +541,7 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
         _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+        _check_start(start, info, input_path.name)
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
         if bitrate:
             args += ["-b:a", bitrate]
