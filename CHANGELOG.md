@@ -73,6 +73,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `thumb` refuses conflicting frame-picking options instead of silently
+  ignoring one: `--at` cannot be combined with `--grid`, `--every` or
+  `--smart`, and `--smart` cannot be combined with `--grid` or `--every`.
+  A smart contact sheet on a clip with no scene changes now explains that and
+  suggests `--grid` or `--at`, rather than reporting no output.
 - Shell completions now cover every CLI option in bash, zsh and fish. The zsh
   script previously offered no options at all, and all three scripts missed
   flags such as `--rotate`, `--speed`, `--two-pass`, `--workers` and the

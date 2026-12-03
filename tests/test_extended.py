@@ -787,6 +787,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_smart_thumbnails_explain_static_clips(self):
+        static = self.tmp / "static.mp4"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=24", "-t", "1",
+            "-c:v", "libx264", "-preset", "ultrafast", str(static),
+        ], check=True, capture_output=True)
+        result = self.run_kestrel("thumb", str(static),
+                                  "-o", str(self.tmp / "static.jpg"),
+                                  "--smart", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no scene changes", result.stderr)
+        self.assertIn("--grid", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_smart_thumbnails_pick_scene_changes(self):
+        scene = self.tmp / "scene.mp4"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=black:s=160x90:r=24:d=1",
+            "-f", "lavfi", "-i", "color=c=white:s=160x90:r=24:d=1",
+            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
+            "-c:v", "libx264", "-preset", "ultrafast", str(scene),
+        ], check=True, capture_output=True)
+        sheet = self.tmp / "scene.jpg"
+        result = self.run_kestrel("thumb", str(scene), "-o", str(sheet),
+                                  "--smart", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(sheet.stat().st_size, 500)
+
     def test_concat_stream_copy_checks_audio(self):
         aac = self.tmp / "aac.m4a"
         mp3 = self.tmp / "mp3.mp3"

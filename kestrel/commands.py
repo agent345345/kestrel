@@ -414,6 +414,12 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
         raise KestrelError(f"no such file: {opts.input}", "check the path and try again")
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
+    if opts.at and (opts.grid or opts.every or opts.smart):
+        raise KestrelError("--at does not apply to a contact sheet",
+                          "drop --at, or use one frame without --grid/--every/--smart")
+    if opts.smart and (opts.grid or opts.every):
+        raise KestrelError("--smart cannot be combined with --grid or --every",
+                          "use --smart alone for scene picks, or --grid for fixed frames")
     info = summarize(engine, opts.input)
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
@@ -428,9 +434,6 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
     args: list[str]
     total_us = 0
 
-    if opts.every and opts.smart and not opts.grid:
-        raise KestrelError("--every cannot be combined with --smart",
-                          "choose a fixed interval or scene detection")
     if contact_sheet:
         cols, rows = _parse_grid(opts.grid or "3x3", duration)
         cells = cols * rows
@@ -477,7 +480,17 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
         if opts.json:
             print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
         return 0
-    _atomic_run(engine, args, output, total_us, palette, opts.force, "none")
+    if opts.smart:
+        try:
+            _atomic_run(engine, args, output, total_us, palette, opts.force, "none")
+        except KestrelError as exc:
+            if exc.message == "the engine produced no output":
+                raise KestrelError(
+                    f"no scene changes were found in {opts.input.name}",
+                    "use --grid for a fixed contact sheet, or --at for one frame") from exc
+            raise
+    else:
+        _atomic_run(engine, args, output, total_us, palette, opts.force, "none")
     result = {"input": str(opts.input), "output": str(output), "size": output.stat().st_size,
               "size_human": human_bytes(output.stat().st_size), "description": label}
     if opts.json:

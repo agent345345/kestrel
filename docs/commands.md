@@ -174,13 +174,16 @@ A still image becomes a static GIF held for `--duration` seconds (default 1);
 kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [--every T]
 ```
 
-- default: one frame at 10% of the duration, or `--at`.
+- default: one frame at 10% of the duration, or `--at`. `--at` cannot be
+  combined with `--grid`, `--every` or `--smart`; those build contact sheets.
 - `--grid 3x3` or `--grid 9`: evenly spaced contact sheet. A tile count
   fills the nearest rectangle (`6` becomes 3×2); up to 100 tiles.
 - `--every T`: place a frame every T seconds on a contact sheet; implies
   `--grid 3x3` when no grid is given. Cannot be combined with `--smart`.
   An interval that would yield no frames is refused with a hint.
-- `--smart`: picks scene changes (up to six frames).
+- `--smart`: picks scene changes (up to six frames). Cannot be combined with
+  `--grid` or `--every`, which choose frames on a fixed schedule. A clip with
+  no scene changes reports that clearly and suggests `--grid` or `--at`.
 - `--width` must be between 16 and 3840 pixels. An explicit `-o` needs an
   image extension such as `.jpg`, `.png` or `.webp`. The input must have a
   video track; sound-only files belong to `audio`.

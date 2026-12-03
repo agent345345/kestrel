@@ -280,6 +280,21 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("transpose=1", result.stdout)
         self.assertIn("hflip", result.stdout)
 
+    def test_thumb_contact_sheet_flags_do_not_conflict(self):
+        for options, needle in (
+            (("--at", "0.2", "--grid", "2x2"), "--at does not apply"),
+            (("--at", "0.2", "--every", "1"), "--at does not apply"),
+            (("--at", "0.2", "--smart"), "--at does not apply"),
+            (("--smart", "--grid", "2x2"), "--smart cannot be combined"),
+            (("--smart", "--every", "1"), "--smart cannot be combined"),
+        ):
+            result = self.run_kestrel("thumb", str(self.sample),
+                                      "-o", str(self.tmp / "sheet.jpg"),
+                                      *options, "--dry-run", "--force")
+            self.assertEqual(result.returncode, 2, options)
+            self.assertIn(needle, result.stderr, options)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_gif_honours_geometry_and_speed(self):
         result = self.run_kestrel("convert", str(self.sample),
                                   "-o", str(self.tmp / "geometry.gif"),
