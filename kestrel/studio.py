@@ -318,9 +318,13 @@ class Handler(BaseHTTPRequestHandler):
     def _json_body(self) -> dict:
         raw = self._body()
         try:
-            return json.loads(raw or b"{}")
+            payload = json.loads(raw or b"{}")
         except json.JSONDecodeError:
             raise KestrelError("invalid JSON request") from None
+        if not isinstance(payload, dict):
+            raise KestrelError("JSON request must be an object",
+                              'send a named object such as {"paths": [...]}') from None
+        return payload
 
     # ---------------------------------------------------------------- routing
     def do_GET(self) -> None:  # noqa: N802

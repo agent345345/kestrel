@@ -59,6 +59,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A recipe step with an unknown `op` is reported by name instead of a
+  misleading "has no input" message.
+- The studio rejects a JSON request body that is not an object with a clear
+  `400` message instead of a generic server error.
 - An explicitly empty preset name is now refused instead of silently meaning
   `auto`, so `bench --presets ''` and `convert -p ''` fail with a hint.
 - `studio` flushes its startup banner, so `--port 0` reports the chosen port

@@ -364,6 +364,16 @@ class StudioTests(unittest.TestCase):
         with self.assertRaises(KestrelError):
             serve("127.0.0.1", 99999, Path(tempfile.mkdtemp()), False, None)
 
+    def test_studio_json_body_rejects_non_objects(self):
+        from kestrel import studio
+        from kestrel.engine import KestrelError
+        handler = object.__new__(studio.Handler)
+        for body in (b"[1, 2]", b'"text"', b"12"):
+            handler.headers = {"Content-Length": str(len(body))}
+            handler.rfile = io.BytesIO(body)
+            with self.assertRaises(KestrelError):
+                handler._json_body()
+
     def test_studio_port_zero_announces_the_bound_port(self):
         directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-port-"))
         env = dict(os.environ)

@@ -461,6 +461,12 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("unknown quality", bad.stderr)
         self.assertNotIn("Traceback", bad.stderr)
+        recipe = self.tmp / "bad-op.json"
+        recipe.write_text(json.dumps({"steps": [{"op": "bogus"}]}))
+        bad = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("unknown op 'bogus'", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
 
     def test_trim_copy(self):
         out = self.tmp / "cut.mp4"

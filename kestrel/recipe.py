@@ -78,6 +78,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             if not isinstance(step, dict):
                 raise KestrelError(f"step {index} is not an object")
             op = str(step.get("op", "convert")).lower()
+            if op not in {"convert", "thumb", "gif", "audio", "trim", "engine"}:
+                raise KestrelError(f"step {index}: unknown op {op!r}",
+                                  "use convert, thumb, gif, audio, trim or engine")
             step_input = step.get("input") or (str(previous) if previous else None)
             if not step_input:
                 raise KestrelError(f"step {index} has no input",
