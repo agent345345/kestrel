@@ -448,6 +448,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_bench_failures_set_the_exit_code(self):
+        sound = self.tmp / "bench-sound.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                  "--duration", "0.3", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_kestrel("bench", str(sound), "--presets", "web", "--seconds", "1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no video track", result.stdout)
+        self.assertIn("1 of 1 presets failed", result.stdout)
+
     def test_non_media_outputs_get_a_hint(self):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.txt"),
                                   "--duration", "0.2", "--force")

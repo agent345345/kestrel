@@ -1346,4 +1346,7 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
             print(f"  {row['preset']:<10}  {row['seconds']:6.2f}s  "
                   f"{(row.get('speed') or 0):5.2f}×  {row.get('size_human') or '?':>8}  "
                   f"{row.get('codec') or '?'}")
-    return 0
+        failed = sum(1 for row in results if row.get("error"))
+        if failed:
+            print(palette.red(f"  {failed} of {len(results)} presets failed"))
+    return 0 if all(not row.get("error") for row in results) else 1

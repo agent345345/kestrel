@@ -57,6 +57,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `bench` now exits `1` when any selected preset fails (for example an
+  audio-only input or an invalid resolution) instead of reporting failure
+  with a success exit code.
 - `trim` and `concat` reject non-media outputs such as `.txt` or `.xyz` with
   a hint, instead of an opaque engine header error.
 - `--start` at or past the end of a clip is refused by `convert`, `trim`,

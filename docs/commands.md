@@ -279,7 +279,9 @@ kestrel bench INPUT [--presets preview web archive] [--seconds 3] [--resolution 
 
 Encodes a short sample with each preset and reports wall time, realtime speed,
 size and codec. Temporary outputs are discarded. `--seconds` must be greater
-than zero, and unknown preset names fail before any encoding starts.
+than zero, and unknown preset names fail before any encoding starts. A preset
+that cannot encode the input is reported as `failed`; the exit code is `1` if
+any selected preset failed.
 
 ## doctor
 

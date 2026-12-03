@@ -116,8 +116,11 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     faststart=step.get("faststart"), two_pass=bool(step.get("two_pass")),
                     force=True, dry_run=dry_run, quiet=True, progress="none",
                 )
-                from .presets import get_checked
-                preset = get_checked(opts.preset)
+                from .presets import get
+                try:
+                    preset = get(opts.preset)
+                except KeyError as exc:
+                    raise KestrelError(exc.args[0], "run `kestrel presets` to list recipes") from None
                 if preset.name == "auto":
                     from .convert import resolve_auto
                     preset = resolve_auto(engine, input_path, opts)
