@@ -157,6 +157,57 @@ class BatchResumeTests(unittest.TestCase):
             {"preset": "web", "quality": "small", "target_size": "25M"}))
 
 
+class AtomicOutputTests(unittest.TestCase):
+    def test_interrupt_removes_partial_temp_output(self):
+        from kestrel.commands import _atomic_run
+        from kestrel.util import Palette
+
+        tmp = Path(tempfile.mkdtemp(prefix="kestrel-atomic-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        output = tmp / "interrupted.mp4"
+
+        class InterruptingEngine:
+            def build_command(self, args, progress=True):
+                return ["true", *args]
+
+            def run(self, args, **kwargs):
+                Path(args[-1]).write_bytes(b"partial encode")
+                raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            _atomic_run(InterruptingEngine(), ["-i", "clip.mp4", str(output)],
+                        output, 0, Palette(enabled=False), True, "none")
+        self.assertFalse(output.exists())
+        self.assertEqual(list(tmp.glob(".interrupted.kestrel-*")), [])
+
+    def test_convert_interrupt_removes_partial_temp_output(self):
+        from kestrel.convert import ConvertOptions, Plan, _execute
+        from kestrel.util import Palette
+
+        tmp = Path(tempfile.mkdtemp(prefix="kestrel-convert-atomic-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        source = tmp / "clip.mp4"
+        source.write_bytes(b"source")
+        output = tmp / "rendered.mp4"
+        plan = Plan([[ "true", "-i", str(source), str(output)]], [1.0],
+                    output, 0, "test encode")
+        opts = ConvertOptions(inputs=[source], output=output, force=True,
+                              quiet=True, progress="none")
+
+        class InterruptingEngine:
+            def build_command(self, args, progress=True):
+                return ["true", *args]
+
+            def run(self, args, **kwargs):
+                Path(args[-1]).write_bytes(b"partial encode")
+                raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            _execute(InterruptingEngine(), plan, opts, Palette(enabled=False))
+        self.assertFalse(output.exists())
+        self.assertEqual(list(tmp.glob(".rendered.kestrel-*")), [])
+
+
 class ConfigTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="kestrel-config-"))

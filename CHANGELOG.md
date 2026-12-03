@@ -61,6 +61,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Ctrl-C during an encode now removes the partial `.kestrel-*` temporary file
+  instead of leaving it next to the destination. The same cleanup covers
+  interrupted GIF, thumbnail, trim, audio and batch/watch jobs.
 - Reinstalling or upgrading with `install.sh` no longer nests `docs/docs`,
   `brand/brand`, `examples/examples` or `engine/engine` under the installed
   documentation folder; old copies are replaced cleanly.

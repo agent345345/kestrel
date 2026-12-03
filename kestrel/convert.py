@@ -812,7 +812,8 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
                               "the input may be empty; try `kestrel probe`")
         tmp.replace(output)
         reporter.finish(True)
-    except Exception:
+    except BaseException:
+        # Also covers Ctrl-C: never leave a partial .kestrel-*.mp4 behind.
         reporter.finish(False)
         try:
             if tmp.exists():

@@ -142,7 +142,8 @@ def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
             raise KestrelError("the engine produced no output", "check the input with `kestrel probe`")
         tmp.replace(output)
         return result
-    except Exception:
+    except BaseException:
+        # Also covers Ctrl-C: never leave a partial .kestrel-*.mp4 behind.
         try:
             tmp.unlink()
         except OSError:

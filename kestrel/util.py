@@ -322,7 +322,8 @@ def atomic_write_text(path: Path, text: str) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(tmp, path)
-    except Exception:
+    except BaseException:
+        # Also covers Ctrl-C during a large config or manifest write.
         try:
             os.unlink(tmp)
         except OSError:
