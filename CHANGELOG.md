@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `install.sh` turns a permission failure into a short error with the writable
+  `--prefix` and `sudo` options, instead of a raw `install: cannot create
+  directory` message.
 - `batch` and `watch` validate `--target-size` before scanning or creating the
   output folder. A typo or zero size is a single usage error instead of a
   per-file failure, and `watch` no longer accepts it silently on an empty

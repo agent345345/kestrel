@@ -324,10 +324,25 @@ class InstallScriptTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def install(self, *extra):
+    def install(self, *extra, prefix=None):
         return subprocess.run(["bash", str(self.release / "install.sh"),
-                               "--prefix", str(self.prefix), *extra],
+                               "--prefix", str(prefix or self.prefix), *extra],
                               text=True, capture_output=True)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_unwritable_prefix_has_a_clear_hint(self):
+        read_only = self.tmp / "read-only"
+        read_only.mkdir()
+        read_only.chmod(0o555)
+        try:
+            result = self.install(prefix=read_only)
+        finally:
+            read_only.chmod(0o755)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("cannot create the installation folders", result.stderr)
+        self.assertIn("writable prefix", result.stderr)
+        self.assertIn("sudo", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_reinstall_does_not_nest_document_folders(self):
         for attempt in (1, 2):

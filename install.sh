@@ -63,7 +63,12 @@ if [[ ! -x "$ROOT/bin/kestrel-core" ]]; then
   echo "warning: no bundled engine at bin/kestrel-core; set KESTREL_ENGINE before use" >&2
 fi
 
-install -d "$BIN" "$LIB" "$MAN" "$DOC"
+if ! install -d "$BIN" "$LIB" "$MAN" "$DOC" 2>/dev/null; then
+  echo "error: cannot create the installation folders under $PREFIX" >&2
+  echo "  hint: choose a writable prefix such as \"$HOME/.local\"," >&2
+  echo "        or run with sudo for /usr/local" >&2
+  exit 2
+fi
 install -m 0755 "$ROOT/bin/kestrel" "$BIN/kestrel"
 rm -rf "$LIB/kestrel" "$LIB/bin"
 cp -R "$ROOT/kestrel" "$LIB/kestrel"
