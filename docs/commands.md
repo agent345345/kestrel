@@ -198,8 +198,10 @@ kestrel concat A.mp4 B.mp4 ... -o joined.mp4 [--reencode] [-p web]
 kestrel concat list.txt -o joined.mp4
 ```
 
-Stream copy requires matching codecs and resolutions and is refused otherwise.
-It also requires every input to agree on audio presence, codec, sample rate and
+Stream copy requires matching codecs, resolutions and frame rates and is
+refused otherwise; mismatched frame rates would distort timing, so use
+`--reencode` to normalise them. It also requires every input to agree on audio
+presence, codec, sample rate and
 channel count; mixing AAC with MP3 (or a silent clip with an audible one) is
 refused rather than producing a corrupt file. `--reencode` joins mismatched
 inputs through a concat filter: every clip is

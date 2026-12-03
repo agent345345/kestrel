@@ -49,6 +49,9 @@ FFmpeg 7.0.2 engine.
 
 ### Changed
 
+- `concat` stream-copy now refuses inputs with different frame rates instead of
+  writing a file with stretched timestamps. `--reencode` still joins them by
+  normalising every clip to the first clip's frame rate.
 - `compare` now scales a same-aspect encode at a different size (a 1080p
   delivery against a 4K master, for example) back to the reference size and
   records the resize in the result, instead of refusing to compare. Cropped or

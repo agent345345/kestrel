@@ -703,6 +703,12 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             if video.get("codec") != first.get("codec") or video.get("width") != first.get("width") or video.get("height") != first.get("height"):
                 raise KestrelError("the inputs do not share codec/resolution",
                                   "use `--reencode` to join mismatched files safely")
+            first_fps, next_fps = first.get("fps"), video.get("fps")
+            if first_fps and next_fps and abs(float(first_fps) - float(next_fps)) > 0.01:
+                raise KestrelError(
+                    "the inputs do not share a frame rate",
+                    f"{first_fps:g} fps vs {next_fps:g} fps would distort timing when "
+                    "stream-copied; use `--reencode` to normalise the frame rate")
             audio = info.get("audio") or {}
             if bool(audio) != bool(first_audio):
                 raise KestrelError("some inputs have audio and some do not",

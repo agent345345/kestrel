@@ -751,6 +751,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_stream_copy_checks_frame_rate(self):
+        faster = self.tmp / "faster-30.mp4"
+        made = self.run_kestrel("convert", str(self.sample), "-o", str(faster),
+                                "--fps", "30", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        result = self.run_kestrel("concat", str(self.sample), str(faster),
+                                  "-o", str(self.tmp / "mixed-fps.mp4"), "--force")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("share a frame rate", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        joined = self.tmp / "mixed-fps-reencoded.mp4"
+        result = self.run_kestrel("concat", str(self.sample), str(faster),
+                                  "-o", str(joined), "--reencode", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertAlmostEqual(float(info["video"]["fps"]), 24.0, delta=0.1)
+        self.assertAlmostEqual(info["duration"], 2.0, delta=0.3)
+
     def test_concat_reencode_keeps_first_frame_rate(self):
         first = self.tmp / "first-30.mp4"
         second = self.tmp / "second-15.mp4"
