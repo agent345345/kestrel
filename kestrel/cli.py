@@ -608,6 +608,9 @@ def cmd_engine(args) -> int:
     tokens = list(args.args)
     if tokens and tokens[0] == "--":
         tokens = tokens[1:]
+    if not tokens:
+        raise KestrelError("no engine arguments",
+                          "try: kestrel engine -- -version")
     command = [str(engine.path), *tokens]
     try:
         return subprocess.call(command)

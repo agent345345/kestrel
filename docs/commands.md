@@ -6,6 +6,9 @@ Every command accepts `--no-color`, `--verbose`, `--engine PATH` and
 Exit codes: `0` success, `2` invalid usage or refused operation, `127` engine
 not found, `130` interrupted. A batch returns `1` if any job failed.
 
+No command will replace one of its own input files with an output, even when
+`--force` is given; choose another output name or folder.
+
 - [convert / compress](#convert--compress)
 - [probe](#probe)
 - [trim](#trim)

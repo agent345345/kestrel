@@ -72,6 +72,23 @@ def _validate_multi_output(inputs: list[Path], output: Path | None) -> None:
                           "pass an existing folder to -o, or run one file at a time")
 
 
+def _same_file(left: Path, right: Path) -> bool:
+    try:
+        if left.exists() and right.exists() and os.path.samefile(left, right):
+            return True
+    except OSError:
+        pass
+    return left.resolve() == right.resolve()
+
+
+def _refuse_input_overwrite(inputs: list[Path], output: Path) -> None:
+    """Never let an output replace one of its sources, even with --force."""
+    for source in inputs:
+        if _same_file(Path(source), output):
+            raise KestrelError("input and output are the same file",
+                              "pick another output name or folder")
+
+
 def _window(start: str | None, end: str | None, duration: str | None) -> tuple[float, float | None, list[str]]:
     start_s = parse_time(start) if start else 0.0
     duration_s = parse_time(duration) if duration else None
@@ -191,6 +208,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         if not output.suffix:
             raise KestrelError("trim output needs a file extension",
                               "use -o cut.mp4, cut.mkv or another media format")
+        _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
         total_us = _duration_us(info, start, duration)
 
@@ -279,6 +297,7 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette) -> int:
     if output.suffix.lower() != ".gif":
         raise KestrelError("GIF output needs a .gif extension",
                           "use -o animation.gif")
+    _refuse_input_overwrite([opts.input], output)
     vf = (
         f"fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
         f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
@@ -366,6 +385,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette) -> int:
     if output.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
         raise KestrelError("thumbnail output needs an image extension",
                           "use .jpg, .png or .webp")
+    _refuse_input_overwrite([opts.input], output)
     args: list[str]
     total_us = 0
 
@@ -507,6 +527,7 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette) -> int:
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
         output = _available_output(_output_path(input_path, opts.output, suffix, ""),
                                    input_path, used_outputs)
+        _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(output.resolve()))
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
@@ -590,6 +611,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     ensure_dir(output.parent)
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
+    _refuse_input_overwrite(inputs, output)
     infos = [summarize(engine, path) for path in inputs]
     total_duration = sum((info.get("duration") or 0.0) for info in infos)
     total_us = int(total_duration * 1_000_000)

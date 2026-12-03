@@ -448,6 +448,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_engine_passthrough_requires_arguments(self):
+        result = self.run_kestrel("engine")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no engine arguments", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("engine", "--", "-version")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("Kestrel Media Engine", result.stdout)
+
+    def test_commands_refuse_to_overwrite_inputs(self):
+        folder = self.tmp / "guard-in"
+        folder.mkdir()
+        source = folder / self.sample.name
+        shutil.copy2(self.sample, source)
+        before = source.read_bytes()
+        cases = [
+            ("convert", str(source), "-o", str(source), "--force", "--dry-run"),
+            ("trim", str(source), "-o", str(source), "--duration", "0.2", "--force"),
+            ("concat", str(source), str(source), "-o", str(source), "--force"),
+        ]
+        for args in cases:
+            result = self.run_kestrel(*args)
+            self.assertNotEqual(result.returncode, 0, args)
+            self.assertIn("input and output are the same file", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        self.assertEqual(source.read_bytes(), before)
+        sound = self.tmp / "sound.m4a"
+        self.assertEqual(self.run_kestrel("audio", str(source), "-o", str(sound),
+                                          "--duration", "0.3", "--force").returncode, 0)
+        result = self.run_kestrel("audio", str(sound), "-o", str(sound), "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("input and output are the same file", result.stderr)
+
     def test_thumb_and_gif_need_a_video_track(self):
         sound = self.tmp / "sound.m4a"
         result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),

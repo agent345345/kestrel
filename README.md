@@ -296,6 +296,7 @@ $ kestrel probe clip.mp4 --json | jq '.video | {codec, width, height, fps}'
 ## Safety and defaults that matter
 
 - Refuses to overwrite an output unless `--force` is given.
+- Never lets an output replace one of its own inputs, even with `--force`.
 - Writes through `.kestrel-*.tmp` and renames only after a successful mux.
 - Validates codec/container combinations before spending CPU.
 - Chooses `yuv420p` and `+faststart` for web MP4s.

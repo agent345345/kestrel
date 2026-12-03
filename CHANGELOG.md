@@ -57,6 +57,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel engine` with no arguments prints a usage hint instead of dumping
+  the engine's own help and exiting `1`.
+- Every encoding command now refuses an output path that is one of its own
+  inputs, even with `--force`; previously `trim` and `concat` could quietly
+  replace the source file with the new encode.
 - `batch` refuses an output folder that would overwrite its input files,
   before any job runs, instead of partially converting in place.
 - `thumb` and `gif` explain that the input needs a video track when handed an
