@@ -1595,6 +1595,30 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("durations differ", payload.get("note", ""))
         self.assertGreater(payload["score"], 0.5)
 
+    def test_bitrate_targets_are_bounded_and_honoured_for_audio(self):
+        for option, value, needle in (
+            ("--audio-bitrate", "1", "outside the usable range"),
+            ("--audio-bitrate", "999G", "outside the usable range"),
+            ("--target-bitrate", "1", "outside the usable range"),
+            ("--target-bitrate", "999G", "outside the usable range"),
+        ):
+            result = self.run_kestrel("convert", str(self.sample),
+                                      "-o", str(self.tmp / "bitrate.mp4"),
+                                      option, value, "--dry-run")
+            self.assertEqual(result.returncode, 2, f"{option} {value}")
+            self.assertIn(needle, result.stderr, f"{option} {value}")
+            self.assertNotIn("Traceback", result.stderr)
+        audio = self.run_kestrel("convert", str(self.sample),
+                                 "-o", str(self.tmp / "bitrate.ogg"),
+                                 "--target-bitrate", "96k", "--dry-run")
+        self.assertEqual(audio.returncode, 0, audio.stderr)
+        self.assertIn("-b:a 96k", audio.stdout)
+        lossless = self.run_kestrel("convert", str(self.sample),
+                                    "-o", str(self.tmp / "bitrate.flac"),
+                                    "--audio-bitrate", "128k", "--dry-run")
+        self.assertEqual(lossless.returncode, 2)
+        self.assertIn("lossless", lossless.stderr)
+
     def test_recipe_steps(self):
         cut = self.tmp / "recipe-cut.mp4"
         jpg = self.tmp / "recipe-cover.jpg"

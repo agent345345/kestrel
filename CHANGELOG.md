@@ -73,6 +73,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Bitrates outside the usable range are refused before the engine runs:
+  audio must stay within 8k–1536k and video targets within 8k–1000M. Values
+  such as `--audio-bitrate 1` previously reached the encoder and failed with
+  an opaque empty-output error. `--target-bitrate` is now honoured for
+  audio-only outputs (it sets the audio bitrate) and refused for lossless
+  audio, instead of being silently ignored.
 - `bench --presets auto` now resolves the input against the `auto` rules before
   encoding, so an audio-only file benchmarks `audio` (and reports its Opus
   codec) instead of failing with "has no video track". The JSON row records

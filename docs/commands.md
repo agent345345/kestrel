@@ -64,7 +64,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--no-audio` | Drop audio |
 | `--start`, `--end`, `--duration` | Trim while converting |
 | `--target-size 25M` | Two-pass video or single-pass lossy-audio budget |
-| `--target-bitrate 4M` | Video bitrate target (not with `--target-size`) |
+| `--target-bitrate 4M` | Bitrate target; for audio-only output it sets the audio bitrate (not with `--target-size`) |
 | `--two-pass` | Force two passes for a bitrate or size target |
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
 | `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
@@ -82,7 +82,9 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 Unknown presets or qualities, CRF values outside the encoder's range,
 malformed bitrates, resolutions outside 16–16384 px and unavailable audio
 encoders are rejected before the engine runs, with a hint rather than an
-FFmpeg error. A loudness target outside -70…-5 LUFS is refused too.
+FFmpeg error. Audio bitrates must stay within 8k–1536k and video targets
+within 8k–1000M; out-of-range values are refused instead of producing an
+empty file. A loudness target outside -70…-5 LUFS is refused too.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
 needs one of them, and `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. `-o` and `--outdir`

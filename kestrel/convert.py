@@ -392,9 +392,15 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.audio_bitrate and not _valid_bitrate(opts.audio_bitrate):
         raise KestrelError(f"cannot understand audio bitrate {opts.audio_bitrate!r}",
                           "use 128k, 192k or 320k")
+    if opts.audio_bitrate and not 8 <= _parse_bitrate(opts.audio_bitrate) <= 1536:
+        raise KestrelError(f"audio bitrate {opts.audio_bitrate} is outside the usable range",
+                          "choose between 8k and 1536k, such as 128k or 320k")
     if opts.target_bitrate and not _valid_bitrate(opts.target_bitrate):
         raise KestrelError(f"cannot understand bitrate {opts.target_bitrate!r}",
                           "use 800k, 4M or 2.5M")
+    if opts.target_bitrate and not 8 <= _parse_bitrate(opts.target_bitrate) <= 1_000_000:
+        raise KestrelError(f"bitrate {opts.target_bitrate} is outside the usable range",
+                          "choose between 8k and 1000M, such as 800k, 4M or 20M")
     if not _valid_lufs(opts.loudnorm_target):
         raise KestrelError("loudness target must be between -70 and -5 LUFS",
                           "use -16 for podcasts or -14 for streaming")
@@ -451,9 +457,19 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             codec = opts.audio_codec
         if opts.audio_bitrate:
             bitrate = opts.audio_bitrate
+        if opts.target_bitrate:
+            if opts.audio_bitrate:
+                raise KestrelError(
+                    "--target-bitrate and --audio-bitrate both set the audio bitrate",
+                    "keep one, or use --target-size for a file-size budget")
+            bitrate = opts.target_bitrate
+        lossless = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+        if bitrate and codec in lossless:
+            raise KestrelError(
+                f"{codec} is lossless and has no bitrate target",
+                "choose a lossy .m4a, .mp3, .opus or .ogg output, or drop the bitrate")
         target_bytes = parse_size(opts.target_size) if opts.target_size else None
         if target_bytes is not None:
-            lossless = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
             if codec in lossless:
                 raise KestrelError(
                     f"{codec} is lossless and cannot hit a size target",
