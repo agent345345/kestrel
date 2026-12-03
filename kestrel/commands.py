@@ -918,6 +918,7 @@ class BatchOptions:
     preset: str = "auto"
     quality: str = "balanced"
     target_size: str | None = None
+    target_bitrate: str | None = None
     workers: int = 2
     resume: bool = False
     force: bool = False
@@ -1007,6 +1008,16 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str | list[str]
     return outputs
 
 
+def _settings_match(recorded: dict, current: dict) -> bool:
+    """True when a stored settings document matches the current one.
+
+    Fields added to the settings schema default to None, so an older manifest
+    or watch state that predates a field keeps its resume behaviour instead of
+    re-encoding the whole folder after an upgrade.
+    """
+    return all(recorded.get(key) == value for key, value in current.items())
+
+
 def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
                          settings: dict | None = None) -> bool:
     """True when a previous successful job still matches the source and settings.
@@ -1020,7 +1031,7 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
         return False
     if settings is not None:
         recorded = previous.get("settings")
-        if recorded is not None and recorded != settings:
+        if isinstance(recorded, dict) and not _settings_match(recorded, settings):
             return False
     try:
         stat = input_path.stat()
@@ -1047,6 +1058,26 @@ def _validate_target_size(value: str | None) -> None:
                           "use a size such as 25M or 700MB")
 
 
+def _validate_target_bitrate(value: str | None) -> None:
+    if not value:
+        return
+    if not _valid_bitrate(value):
+        raise KestrelError(f"cannot understand bitrate {value!r}",
+                          "use 800k, 4M or 2.5M")
+    if not 8 <= _parse_bitrate(value) <= 1_000_000:
+        raise KestrelError(f"bitrate {value} is outside the usable range",
+                          "choose between 8k and 1000M, such as 800k or 4M")
+
+
+def _validate_targets(size: str | None, bitrate: str | None) -> None:
+    _validate_target_size(size)
+    _validate_target_bitrate(bitrate)
+    if size and bitrate:
+        raise KestrelError(
+            "--target-size and --target-bitrate are mutually exclusive",
+            "keep one budget: size for upload caps, bitrate for streaming")
+
+
 def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not opts.inputs:
         raise KestrelError("no media files found",
@@ -1054,7 +1085,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if not 1 <= opts.workers <= 64:
         raise KestrelError("--workers must be between 1 and 64",
                           "use 1 to encode one at a time, or 4 for a typical machine")
-    _validate_target_size(opts.target_size)
+    _validate_targets(opts.target_size, opts.target_bitrate)
     ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
     for input_path in opts.inputs:
@@ -1082,7 +1113,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
 
     manifest_path = opts.outdir / "kestrel-batch.json"
     manifest: dict = {"version": 1, "started": time.time(),
-                      "target_size": opts.target_size, "jobs": {}}
+                      "target_size": opts.target_size,
+                      "target_bitrate": opts.target_bitrate, "jobs": {}}
     rebuilt = False
     if manifest_path.exists():
         try:
@@ -1107,7 +1139,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     lock = threading.Lock()
     results: list[dict] = []
     settings = {"preset": opts.preset, "quality": opts.quality,
-                "target_size": opts.target_size}
+                "target_size": opts.target_size,
+                "target_bitrate": opts.target_bitrate}
 
     def work(input_path: Path, output: Path) -> dict:
         key = str(input_path.resolve())
@@ -1136,7 +1169,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         ensure_dir(output.parent)
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
-            target_size=opts.target_size,
+            target_size=opts.target_size, target_bitrate=opts.target_bitrate,
             force=opts.force or reencode_owned,
             quiet=True, json=True, progress="none",
         )
@@ -1236,6 +1269,7 @@ class WatchOptions:
     preset: str = "auto"
     quality: str = "balanced"
     target_size: str | None = None
+    target_bitrate: str | None = None
     interval: float = 2.0
     settle: float = 2.0
     once: bool = False
@@ -1264,7 +1298,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                           "add --once to preview a single scan and exit")
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
-    _validate_target_size(opts.target_size)
+    _validate_targets(opts.target_size, opts.target_bitrate)
     if opts.outdir.resolve() == opts.input_dir.resolve():
         raise KestrelError("the output folder is the same as the watched folder",
                           "choose a separate output folder so new encodes are not watched again")
@@ -1335,7 +1369,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
         return cached
 
     settings = {"preset": opts.preset, "quality": opts.quality,
-                "target_size": opts.target_size}
+                "target_size": opts.target_size,
+                "target_bitrate": opts.target_bitrate}
     # One force generation per process.  --force redoes every file once, then
     # normal mtime tracking takes over again on the next scan.
     state["generation"] = generation
@@ -1368,8 +1403,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 owns_output = (bool(entry.get("output"))
                                and entry.get("status") in ("done", "error"))
                 recorded_settings = entry.get("settings")
-                stale = (owns_output and recorded_settings is not None
-                         and recorded_settings != settings)
+                stale = (owns_output and isinstance(recorded_settings, dict)
+                         and not _settings_match(recorded_settings, settings))
                 forced = bool(opts.force and entry.get("generation") != generation)
                 missing = bool(entry.get("output")) and not Path(entry["output"]).exists()
                 if not changed and not stale and not forced and not missing:
@@ -1416,6 +1451,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 ensure_dir(output.parent)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
                                       quality=opts.quality, target_size=opts.target_size,
+                                      target_bitrate=opts.target_bitrate,
                                       force=True, quiet=True,
                                       json=True, progress="none")
                 try:

@@ -142,7 +142,8 @@ class BatchResumeTests(unittest.TestCase):
                                      "target_size": None}
         self.assertTrue(batch_job_is_current(
             self.previous, self.source, self.output,
-            {"preset": "mobile", "quality": "balanced", "target_size": None}))
+            {"preset": "mobile", "quality": "balanced", "target_size": None,
+             "target_bitrate": None}))
 
     def test_changed_settings_are_not_current(self):
         self.previous["settings"] = {"preset": "mobile", "quality": "balanced",
@@ -1785,6 +1786,55 @@ class ExtendedEndToEndTests(unittest.TestCase):
         outputs = list(outdir.glob("*.mp4"))
         self.assertEqual(len(outputs), 1)
         self.assertLessEqual(outputs[0].stat().st_size, 130 * 1024)
+
+    def test_batch_and_watch_target_bitrate(self):
+        inbox = self.tmp / "bitrate-in"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        rates = {}
+        for rate in ("200k", "800k"):
+            outdir = self.tmp / f"batch-bitrate-{rate}"
+            result = self.run_kestrel("batch", str(inbox / "clip.mp4"), "-o",
+                                      str(outdir), "--target-bitrate", rate,
+                                      "-p", "web", "-j", "1", "--force", "--quiet")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rates[rate] = self.probe(outdir / "clip.mp4")["bitrate"]
+        self.assertGreater(rates["800k"], rates["200k"] * 1.5)
+        watch_out = self.tmp / "watch-bitrate"
+        watched = self.run_kestrel("watch", str(inbox), "-o", str(watch_out),
+                                   "--once", "--target-bitrate", "400k",
+                                   "-p", "web")
+        self.assertEqual(watched.returncode, 0, watched.stderr)
+        self.assertGreater(self.probe(watch_out / "clip.mp4")["bitrate"], 0)
+
+    def test_batch_and_watch_reject_invalid_target_bitrates(self):
+        empty = self.tmp / "empty-target-bitrate"
+        empty.mkdir()
+        for rate, needle in (("nope", "cannot understand bitrate"),
+                             ("1", "outside the usable range")):
+            watch_out = self.tmp / f"watch-target-rate-{rate}"
+            result = self.run_kestrel("watch", str(empty), "-o",
+                                      str(watch_out), "--once",
+                                      "--target-bitrate", rate, "--quiet")
+            self.assertEqual(result.returncode, 2, rate)
+            self.assertIn(needle, result.stderr, rate)
+            self.assertFalse(watch_out.exists(), rate)
+            batch_out = self.tmp / f"batch-target-rate-{rate}"
+            result = self.run_kestrel("batch", str(self.sample), "-o",
+                                      str(batch_out), "--target-bitrate", rate,
+                                      "--quiet")
+            self.assertEqual(result.returncode, 2, rate)
+            self.assertIn(needle, result.stderr, rate)
+            self.assertFalse(batch_out.exists(), rate)
+            self.assertNotIn("Traceback", result.stderr, rate)
+        for command in (("watch", str(empty), "-o",
+                         str(self.tmp / "watch-both-targets"), "--once"),
+                        ("batch", str(self.sample), "-o",
+                         str(self.tmp / "batch-both-targets"))):
+            result = self.run_kestrel(*command, "--target-size", "1M",
+                                      "--target-bitrate", "2M", "--quiet")
+            self.assertEqual(result.returncode, 2, command[0])
+            self.assertIn("mutually exclusive", result.stderr, command[0])
 
     def test_batch_preserves_same_stem_inputs(self):
         inbox = self.tmp / "same-stem"

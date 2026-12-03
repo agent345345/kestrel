@@ -273,6 +273,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-j", "--workers", type=int, default=int(conf.get("workers", 2)))
     p.add_argument("--target-size", metavar="SIZE",
                    help="cap each output at a size, e.g. 25M (two passes per file)")
+    p.add_argument("--target-bitrate", metavar="RATE",
+                   help="encode each output at a bitrate, e.g. 4M")
     p.add_argument("--resume", action="store_true", help="skip outputs already recorded as done")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -288,6 +290,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("--target-size", metavar="SIZE",
                    help="cap each converted file at a size, e.g. 25M (two passes per file)")
+    p.add_argument("--target-bitrate", metavar="RATE",
+                   help="encode each converted file at a bitrate, e.g. 4M")
     p.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds")
     p.add_argument("--settle", type=float, default=2.0,
                    help="wait this long after a file changes (continuous watch only)")
@@ -472,7 +476,7 @@ def cmd_batch(args) -> int:
     return batch(_engine(args), BatchOptions(
         inputs=_expand_inputs(args.inputs, expand_dirs=True), outdir=Path(args.outdir).expanduser(),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
-        workers=args.workers,
+        target_bitrate=args.target_bitrate, workers=args.workers,
         resume=args.resume, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet,
     ), _palette(args))
@@ -482,6 +486,7 @@ def cmd_watch(args) -> int:
     return watch_media(_engine(args), WatchOptions(
         input_dir=Path(args.input_dir).expanduser(), outdir=Path(args.outdir).expanduser(),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
+        target_bitrate=args.target_bitrate,
         interval=args.interval, settle=args.settle, once=args.once,
         recursive=args.recursive, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet,

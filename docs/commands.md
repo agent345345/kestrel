@@ -268,7 +268,7 @@ every input are checked before encoding starts.
 ## batch
 
 ```sh
-kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M] [--resume] [--dry-run]
+kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M | --target-bitrate 4M] [--resume] [--dry-run]
 ```
 
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
@@ -276,15 +276,17 @@ and with `--resume` skips jobs already recorded as done. Inputs may be files,
 quoted globs, or a folder, which expands to the media files directly inside it
 (subfolders need a glob such as `'clips/**/*.mov'`). Resume is make-like:
 the output must still exist, the source's size and modification time must
-match the recorded run, and the preset, quality and size target must still be
-the same, so edited files or changed settings are encoded again. `--force`
+match the recorded run, and the preset, quality and size/bitrate target must
+still be the same, so edited files or changed settings are encoded again. `--force`
 overrides `--resume` and redoes every job. If the manifest is damaged or
 contains invalid entries, Kestrel warns and rebuilds it instead of failing.
 A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. `--target-size` applies the two-pass size budget to every
-file independently, which is useful for per-file upload limits; an invalid
-size is refused before the folder is scanned. `-j/--workers`
+file independently, which is useful for per-file upload limits, while
+`--target-bitrate` gives every file a fixed rate for streaming ladders. They
+are mutually exclusive, and an invalid value is refused before the folder is
+scanned. `-j/--workers`
 accepts 1–64 parallel encodes. Ctrl-C stops the active encodes, cancels work
 that has not started yet, and exits with status 130; rerun with `--resume` to
 pick up where it stopped.
@@ -301,14 +303,14 @@ With the default `auto` preset, audio-only sources keep an audio name such as
 ## watch
 
 ```sh
-kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M] [--recursive] [--interval 2] [--settle 2] [--once [--dry-run]]
+kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M | --target-bitrate 4M] [--recursive] [--interval 2] [--settle 2] [--once [--dry-run]]
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
 `.kestrel-watch.json` in the output folder. A damaged state file is rebuilt
 with a warning instead of stopping the watch. Edited sources are re-encoded even
 though an output already exists, as are outputs deleted on disk. Changing the
-preset, quality or size target re-encodes files this watch produced; `--force`
+preset, quality or size/bitrate target re-encodes files this watch produced; `--force`
 redoes them once even when nothing changed. Outputs Kestrel did not create are
 left alone unless `--force` is given. `--once` performs a single scan, which is
 useful in cron. `--interval` must be greater than zero (up to an hour) and
@@ -320,8 +322,10 @@ disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 `clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
 With the default `auto` preset, audio-only sources keep an audio name such as
 `song.ogg`.
-`--target-size` applies the same per-file two-pass cap as `kestrel batch`.
-A malformed or zero size fails at startup, even when the folder is empty.
+`--target-size` applies the same per-file two-pass cap as `kestrel batch`, and
+`--target-bitrate` applies the same fixed per-file rate; they are mutually
+exclusive. A malformed or zero target fails at startup, even when the folder is
+empty.
 A continuous watch waits `--settle` seconds (default 2) after the last write
 before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.

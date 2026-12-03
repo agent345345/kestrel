@@ -11,6 +11,9 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `batch` and `watch` accept `--target-bitrate`, matching `convert` for
+  streaming ladders and other fixed-rate jobs. It is mutually exclusive with
+  `--target-size` and validated before any folder is scanned.
 - `watch --once --dry-run` previews which files would be converted without
   encoding or changing watch state, and the JSON stream now includes
   `planned` events and a `planned` summary count.
