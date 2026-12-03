@@ -99,14 +99,61 @@ def load() -> dict[str, Any]:
                 data[key] = value
     merged = dict(DEFAULTS)
     merged.update({key: value for key, value in data.items() if key in DEFAULTS})
+    for key, value in list(merged.items()):
+        try:
+            merged[key] = validate_value(key, value)
+        except ValueError as exc:
+            raise ValueError(f"invalid config value {key!r}: {exc}") from None
     return merged
+
+
+def validate_value(key: str, value: Any) -> Any:
+    """Coerce and range-check a configuration value, or raise ValueError."""
+    key = ALIASES.get(key, key)
+    if key not in DEFAULTS:
+        raise KeyError(f"unknown config key {key!r} (choose from {', '.join(sorted(DEFAULTS))})")
+    default = DEFAULTS[key]
+    if isinstance(default, bool):
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return True
+        if text in ("false", "0", "no", "off"):
+            return False
+        raise ValueError(f"{key} expects true or false")
+    if isinstance(default, int):
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{key} expects an integer") from None
+        if key == "workers" and not 1 <= number <= 64:
+            raise ValueError("workers must be between 1 and 64")
+        if key == "studio_port" and not 1 <= number <= 65535:
+            raise ValueError("studio_port must be between 1 and 65535")
+        return number
+    text = str(value)
+    if key == "preset":
+        from .presets import PRESETS
+        if text not in PRESETS:
+            raise ValueError(f"unknown preset {text!r}; run `kestrel presets`")
+    elif key == "quality":
+        from .presets import QUALITY_CHOICES
+        if text not in QUALITY_CHOICES:
+            raise ValueError(f"quality must be one of {', '.join(QUALITY_CHOICES)}")
+    elif key == "progress":
+        if text not in ("auto", "bar", "plain", "json", "none"):
+            raise ValueError("progress must be auto, bar, plain, json or none")
+    return text
 
 
 def save(values: dict[str, Any]) -> Path:
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     clean = dict(DEFAULTS)
-    clean.update({key: value for key, value in values.items() if key in DEFAULTS})
+    for key, value in values.items():
+        if key in DEFAULTS:
+            clean[key] = validate_value(key, value)
     lines = ["# Kestrel configuration", "# Run `kestrel config get` to inspect values.", ""]
     for key, value in clean.items():
         if isinstance(value, bool):
@@ -125,16 +172,5 @@ def set_value(key: str, value: str) -> Path:
     if key not in DEFAULTS:
         raise KeyError(f"unknown config key {key!r} (choose from {', '.join(sorted(DEFAULTS))})")
     values = load()
-    default = DEFAULTS[key]
-    if isinstance(default, bool):
-        if value.lower() not in ("true", "false", "1", "0", "yes", "no", "on", "off"):
-            raise ValueError(f"{key} expects true or false")
-        values[key] = value.lower() in ("true", "1", "yes", "on")
-    elif isinstance(default, int):
-        try:
-            values[key] = int(value)
-        except ValueError as exc:
-            raise ValueError(f"{key} expects an integer") from exc
-    else:
-        values[key] = value
+    values[key] = validate_value(key, value)
     return save(values)

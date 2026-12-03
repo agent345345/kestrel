@@ -219,7 +219,8 @@ though an output already exists, as are outputs deleted on disk. Changing the
 preset, quality or size target re-encodes files this watch produced; `--force`
 redoes them once even when nothing changed. Outputs Kestrel did not create are
 left alone unless `--force` is given. `--once` performs a single scan, which is
-useful in cron.
+useful in cron. `--interval` must be greater than zero (up to an hour) and
+`--settle` cannot be negative.
 
 Recursive watches preserve the input layout (`a/clip.mp4` becomes
 `out/a/clip.mp4`), and sources that would otherwise share an output name are
@@ -262,7 +263,8 @@ kestrel bench INPUT [--presets preview web archive] [--seconds 3] [--resolution 
 ```
 
 Encodes a short sample with each preset and reports wall time, realtime speed,
-size and codec. Temporary outputs are discarded.
+size and codec. Temporary outputs are discarded. `--seconds` must be greater
+than zero, and unknown preset names fail before any encoding starts.
 
 ## doctor
 
@@ -293,7 +295,10 @@ kestrel config [show|path|init|get KEY|set KEY VALUE]
 Reads and writes `~/.config/kestrel/config.toml`. Environment variables and
 command-line flags still win. Keys: `preset`, `quality`, `workers`,
 `output_dir`, `studio_dir`, `studio_port`, `studio_host`, `progress`, `theme`,
-`overwrite`, `keep_metadata`.
+`overwrite`, `keep_metadata`. Values are checked when set: `workers` must be
+1–64, `studio_port` 1–65535, and `preset`, `quality` and `progress` must name
+supported values. A hand-edited file with an invalid value produces a warning
+and Kestrel continues with safe defaults.
 
 ## studio
 
@@ -302,7 +307,8 @@ kestrel studio [--port 8765] [--host 127.0.0.1] [--dir DIR] [--no-open]
 ```
 
 Starts the local drag-and-drop studio. Binds to localhost by default; uploads
-and outputs stay in `--dir`. The server checks Host and Origin headers so a
+and outputs stay in `--dir`. `--port 0` picks a free port, and the printed
+URL is correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends
 clickjacking/CSP headers. If you point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. Interrupted

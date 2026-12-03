@@ -175,6 +175,22 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.set_value("workers", "many")
 
+    def test_rejects_out_of_range_and_unknown_values(self):
+        for key, value in (("workers", "0"), ("workers", "999"),
+                           ("studio_port", "0"), ("studio_port", "70000"),
+                           ("quality", "nope"), ("progress", "nope"),
+                           ("preset", "nope")):
+            with self.assertRaises(ValueError, msg=f"{key}={value}"):
+                config.set_value(key, value)
+
+    def test_hand_edited_values_are_validated(self):
+        self.path.write_text('workers = 0\nquality = "balanced"\n', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            config.load()
+        self.path.write_text('quality = "nope"\n', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            config.load()
+
 
 class CompletionTests(unittest.TestCase):
     def test_all_shells_mention_core_commands(self):
@@ -465,6 +481,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, value)
             self.assertIn("between -1 and 65535", result.stderr, value)
             self.assertNotIn("Traceback", result.stderr, value)
+
+    def test_watch_and_bench_reject_bad_intervals(self):
+        result = self.run_kestrel("watch", str(self.tmp), "--once", "--interval", "0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--interval", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("watch", str(self.tmp), "--once", "--settle", "-2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--settle", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        result = self.run_kestrel("bench", str(self.sample), "--seconds", "0",
+                                  "--presets", "web")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--seconds", result.stderr)
+        result = self.run_kestrel("bench", str(self.sample), "--presets", "nope")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown preset", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_audio_normalisation(self):
         out = self.tmp / "audio.m4a"

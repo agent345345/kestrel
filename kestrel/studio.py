@@ -35,6 +35,13 @@ MAX_UPLOAD = 8 * 1024**3  # 8 GiB safety cap
 LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
 
 
+def studio_url(host: str, port: int) -> str:
+    """Build a browsable URL, bracketing bare IPv6 addresses."""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{port}/"
+
+
 def header_hostname(value: str | None) -> str:
     """Extract the host from a Host header, handling IPv6 brackets and ports."""
     host = (value or "").strip().lower()
@@ -521,6 +528,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Engine) -> int:
+    if not 0 <= port <= 65535:
+        raise KestrelError("--port must be between 0 and 65535",
+                          "use 8765, or 0 to pick a free port")
     directory = directory.expanduser().resolve()
     try:
         ensure_dir(directory, "studio folder")
@@ -534,9 +544,9 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
         httpd = ThreadingHTTPServer((host, port), handler)
     except OSError as exc:
         raise KestrelError(f"cannot listen on {host}:{port}: {exc}",
-                          "choose another port with --port") from exc
+                          "choose another port with --port, or check the --host address") from exc
     httpd.daemon_threads = True
-    url = f"http://{host}:{port}/"
+    url = studio_url(host, httpd.server_address[1])
     p = Palette()
     print(p.amber("\n  KESTREL"))
     print(p.dim("  media, mastered.\n"))

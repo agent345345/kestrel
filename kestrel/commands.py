@@ -8,6 +8,7 @@ JSON-friendly result.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -968,6 +969,12 @@ def _media_files(root: Path, recursive: bool) -> list[Path]:
 
 
 def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
+    if not math.isfinite(opts.interval) or not 0 < opts.interval <= 3600:
+        raise KestrelError("--interval must be greater than zero and at most 3600 seconds",
+                          "use 1 or 2 seconds")
+    if not math.isfinite(opts.settle) or opts.settle < 0:
+        raise KestrelError("--settle cannot be negative",
+                          "use 0 to encode immediately, or 2 for a short quiet period")
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
     if opts.outdir.resolve() == opts.input_dir.resolve():
@@ -1227,10 +1234,13 @@ class BenchOptions:
 def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
     if not opts.input.exists():
         raise KestrelError(f"no such file: {opts.input}", "check the path")
+    if not math.isfinite(opts.seconds) or not 0 < opts.seconds <= 3600:
+        raise KestrelError("--seconds must be greater than zero and at most 3600",
+                          "use 3 for a quick sample or 10 for a steadier one")
+    selected = [get_checked(name) for name in opts.presets]
     results = []
     with tempfile.TemporaryDirectory(prefix="kestrel-bench-") as tmp:
-        for name in opts.presets:
-            preset = get_checked(name)
+        for preset in selected:
             output = Path(tmp) / f"{preset.name}{preset.container}"
             conv = ConvertOptions(
                 inputs=[opts.input], output=output, preset=preset.name,

@@ -57,6 +57,15 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `config set` validates ranges and choices (`workers` 1–64, `studio_port`
+  1–65535, `preset`, `quality`, `progress`), and a hand-edited invalid config
+  warns and falls back to defaults instead of breaking a later command.
+- `watch` rejects a zero/negative `--interval` or negative `--settle` instead
+  of busy-looping or crashing inside `time.sleep`.
+- `bench` rejects unknown presets and non-positive `--seconds` before starting
+  an encode.
+- `studio` rejects out-of-range ports cleanly, prints the actual ephemeral port
+  when `--port 0` is used, and brackets IPv6 URLs correctly.
 - Output paths that exist as regular files now fail with a clear "not a
   folder" message in `convert`, `batch`, `watch` and `studio` instead of a
   `FileExistsError` traceback; missing or unreadable recipes report a clean

@@ -346,6 +346,14 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_studio_url_brackets_ipv6_and_ports_are_checked(self):
+        from kestrel.studio import serve, studio_url
+        from kestrel.engine import KestrelError
+        self.assertEqual(studio_url("::1", 8765), "http://[::1]:8765/")
+        self.assertEqual(studio_url("127.0.0.1", 8765), "http://127.0.0.1:8765/")
+        with self.assertRaises(KestrelError):
+            serve("127.0.0.1", 99999, Path(tempfile.mkdtemp()), False, None)
+
     def test_parallel_submissions_get_distinct_outputs(self):
         from kestrel import studio
         directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-output-"))
