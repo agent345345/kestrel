@@ -254,6 +254,35 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("-c:v", result.stdout)
 
 
+    def test_invalid_engine_and_probe_paths_fail_loudly(self):
+        env = dict(os.environ, NO_COLOR="1")
+        env["KESTREL_ENGINE"] = str(self.tmp / "missing-engine")
+        env["KESTREL_PROBE"] = str(self.engine.probe_path)
+        result = subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), "doctor"],
+                                capture_output=True, text=True, env=env, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("engine not found", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        env["KESTREL_ENGINE"] = str(self.engine.path)
+        env["KESTREL_PROBE"] = str(self.tmp / "missing-probe")
+        result = subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), "probe", str(self.sample)],
+                                capture_output=True, text=True, env=env, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("probe not found", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_doctor_rejects_an_unusable_engine(self):
+        fake = self.tmp / "fake-engine"
+        fake.write_text("#!/bin/sh\nexit 1\n")
+        fake.chmod(0o755)
+        env = dict(os.environ, NO_COLOR="1", KESTREL_ENGINE=str(fake),
+                   KESTREL_PROBE=str(fake))
+        result = subprocess.run([sys.executable, str(ROOT / "bin" / "kestrel"), "doctor"],
+                                capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not usable", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_rejects_invalid_encode_values(self):
         out = self.tmp / "never-invalid.mp4"
         cases = [

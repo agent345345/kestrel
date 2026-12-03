@@ -263,7 +263,8 @@ kestrel doctor [--json]
 
 Reports the engine and probe paths and versions, branding status, encoder and
 filter availability, hardware encoder detection, and anything optional that is
-missing. This is the first command to run when something looks wrong.
+missing. This is the first command to run when something looks wrong. It exits
+`1` when the engine reports no version or no encoders.
 
 ## presets
 

@@ -151,12 +151,30 @@ class Engine:
 
     @staticmethod
     def _find(explicit: Path | None) -> Path:
+        requested = str(explicit) if explicit else os.environ.get("KESTREL_ENGINE")
+        if requested:
+            candidate = Path(requested).expanduser()
+            if not candidate.exists():
+                raise KestrelError(f"engine not found: {candidate}",
+                                  "check --engine or unset KESTREL_ENGINE to use the bundled build")
+            if not candidate.is_file() or not os.access(candidate, os.X_OK):
+                raise KestrelError(f"engine is not executable: {candidate}",
+                                  "fix its permissions or choose another binary")
         for candidate in engine_candidates(str(explicit) if explicit else None):
             if candidate.exists() and os.access(candidate, os.X_OK):
                 return candidate
         raise EngineNotFound()
 
     def _find_probe(self, explicit: Path | None) -> Path:
+        requested = str(explicit) if explicit else os.environ.get("KESTREL_PROBE")
+        if requested:
+            candidate = Path(requested).expanduser()
+            if not candidate.exists():
+                raise KestrelError(f"probe not found: {candidate}",
+                                  "check --probe or unset KESTREL_PROBE to use the bundled probe")
+            if not candidate.is_file() or not os.access(candidate, os.X_OK):
+                raise KestrelError(f"probe is not executable: {candidate}",
+                                  "fix its permissions or choose another binary")
         for candidate in probe_candidates(self.path, str(explicit) if explicit else None):
             if candidate.exists() and os.access(candidate, os.X_OK):
                 return candidate
@@ -362,10 +380,12 @@ class Engine:
     def capabilities(self) -> dict:
         encoders = self.encoder_names()
         filters = self.filter_names()
+        version = self.version()
         return {
             "engine": str(self.path),
             "probe": str(self.probe_path),
-            "version": self.version(),
+            "version": version,
+            "usable": bool(encoders) and version != "unknown engine",
             "branded": self.is_branded(),
             "python": platform.python_version(),
             "platform": platform.platform(),

@@ -503,10 +503,14 @@ def cmd_doctor(args) -> int:
     info = engine.capabilities()
     if args.json:
         print(json.dumps(info, indent=2))
-        return 0
+        return 0 if info.get("usable", True) else 1
     print(engine.describe(info))
     missing = [name for group in ("encoders", "filters") for name, ok in info[group].items() if not ok]
     print()
+    if not info.get("usable", True):
+        print(_palette(args).red("  ✗ this engine is not usable: it reported no version or no encoders."))
+        print(_palette(args).dim("    reinstall Kestrel, or point KESTREL_ENGINE at a working binary."))
+        return 1
     if missing:
         print(_palette(args).amber(f"  {len(missing)} optional feature(s) missing; presets that need them fail cleanly."))
     else:

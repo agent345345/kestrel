@@ -56,6 +56,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Explicitly configured engine/probe paths (`--engine`, `--probe`,
+  `KESTREL_ENGINE`, `KESTREL_PROBE`) must exist and be executable; Kestrel
+  fails with a clear error instead of silently falling back to the bundled
+  binary. `doctor` exits `1` for an unusable engine.
 - Conversion rejects CRF values outside the encoder's range, malformed
   bitrates and unavailable audio encoders before the engine runs.
 - Thumbnail grids validate `--grid` (and reject impossible widths) with an

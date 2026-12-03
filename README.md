@@ -114,7 +114,9 @@ kestrel doctor
 ```
 
 Lookup order: `$KESTREL_ENGINE`, `bin/kestrel-core`, `vendor/kestrel-core`,
-`kestrel-core` on `PATH`.
+`kestrel-core` on `PATH`. An explicitly set engine or probe path must exist
+and be executable; Kestrel fails early rather than silently using a different
+binary.
 
 ## Quick start
 
