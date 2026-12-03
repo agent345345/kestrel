@@ -57,6 +57,15 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `trim` stream copy now checks that the target container can actually hold
+  the source codecs (H.264 cannot go into WebM, AAC cannot go into MP3) and
+  suggests `--reencode`, `gif`, `audio` or `thumb` instead of failing inside
+  FFmpeg.
+- The default `auto` preset now really inspects the output extension, as
+  documented: `.webm` becomes VP9/Opus, `.mkv` an archival HEVC/FLAC file,
+  `.mp3`/`.m4a`/`.wav`/`.flac` audio only, `.gif` an animation and image
+  extensions a still. Before, every `auto` output tried H.264 and common
+  targets such as WebM failed.
 - `config set` validates ranges and choices (`workers` 1–64, `studio_port`
   1–65535, `preset`, `quality`, `progress`), and a hand-edited invalid config
   warns and falls back to defaults instead of breaking a later command.

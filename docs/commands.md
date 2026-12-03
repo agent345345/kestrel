@@ -121,10 +121,12 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 ```
 
 Stream copy by default: fast and lossless, but cuts seek to the nearest
-keyframe. `--reencode` gives frame-accurate cuts and applies a preset. With
-several inputs, `-o` must be an existing folder; duplicate names are
-disambiguated with the source extension instead of overwriting. An explicit
-output filename needs an extension.
+keyframe. `--reencode` gives frame-accurate cuts and applies a preset. Stream
+copy also checks the target container and refuses impossible combinations (for
+example H.264 into WebM, or AAC into MP3) with a hint to re-encode or use
+`gif`/`audio`/`thumb`. With several inputs, `-o` must be an existing folder;
+duplicate names are disambiguated with the source extension instead of
+overwriting. An explicit output filename needs an extension.
 
 ## gif
 

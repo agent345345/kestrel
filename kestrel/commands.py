@@ -152,6 +152,30 @@ class TrimOptions:
     progress: str = "auto"
 
 
+def _stream_copy_problem(info: dict, suffix: str) -> str | None:
+    """Explain why a stream copy cannot target this container, before FFmpeg fails."""
+    suffix = suffix.lower()
+    video = (info.get("video") or {}).get("codec")
+    audio = (info.get("audio") or {}).get("codec")
+    if suffix in {".gif", ".jpg", ".jpeg", ".png", ".webp"}:
+        if not video:
+            return f"stream copy cannot make a {suffix} file without a video track"
+        return f"stream copy cannot turn a {video} video into a {suffix} file"
+    if suffix in {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"}:
+        if video:
+            return f"stream copy cannot put a video track in a {suffix} file"
+        allowed = {
+            ".mp3": {"mp3"}, ".m4a": {"aac", "alac"}, ".aac": {"aac"},
+            ".flac": {"flac"}, ".wav": {"pcm_s16le", "pcm_s24le", "pcm_s32le"},
+            ".ogg": {"opus", "vorbis"}, ".opus": {"opus"},
+        }[suffix]
+        if audio and audio not in allowed:
+            return f"stream copy cannot put {audio} audio in a {suffix} file"
+    if suffix == ".webm" and video and video not in ("vp9", "av1"):
+        return f"WebM stream copy needs VP9 or AV1 video, not {video}"
+    return None
+
+
 def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
     _validate_multi_output(opts.inputs, opts.output)
     results = []
@@ -171,6 +195,10 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
         total_us = _duration_us(info, start, duration)
 
         if opts.copy:
+            problem = _stream_copy_problem(info, output.suffix)
+            if problem:
+                raise KestrelError(problem,
+                                  "use --reencode, or `kestrel gif`/`kestrel audio`/`kestrel thumb`")
             args = [*time_args, "-i", str(input_path), "-map", "0", "-c", "copy",
                     "-avoid_negative_ts", "make_zero", str(output)]
             if opts.dry_run:
@@ -188,7 +216,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette) -> int:
                 progress="none" if opts.quiet or opts.json else opts.progress,
             )
             preset = get_checked(opts.preset)
-            if preset.kind == "auto":
+            if preset.name == "auto":
                 preset = resolve_auto(engine, input_path, conv)
                 conv.preset = preset.name
             plan = build_plan(engine, input_path, preset, conv)
@@ -813,7 +841,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
                           "pass files, a folder, or a quoted glob such as `clips/*.mov`")
     ensure_dir(opts.outdir)
     preset = get_checked(opts.preset)
-    suffix = preset.container if preset.kind != "auto" else ".mp4"
+    suffix = preset.container if preset.name != "auto" else ".mp4"
     jobs: list[tuple[Path, Path]] = []
     for input_path, output in zip(opts.inputs, batch_output_paths(opts.inputs, opts.outdir, suffix)):
         if not input_path.exists():
@@ -874,7 +902,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         )
         try:
             chosen = preset
-            if chosen.kind == "auto":
+            if chosen.name == "auto":
                 chosen = resolve_auto(engine, input_path, conv)
                 conv.preset = chosen.name
             plan = build_plan(engine, input_path, chosen, conv)
@@ -992,7 +1020,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     owners = {str(Path(meta["output"]).resolve()): key
               for key, meta in processed.items() if meta.get("output")}
     preset = get_checked(opts.preset)
-    suffix = preset.container if preset.kind != "auto" else ".mp4"
+    suffix = preset.container if preset.name != "auto" else ".mp4"
     outdir_resolved = opts.outdir.resolve()
     settings = {"preset": opts.preset, "quality": opts.quality,
                 "target_size": opts.target_size}
@@ -1057,7 +1085,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                       json=True, progress="none")
                 try:
                     chosen = preset
-                    if chosen.kind == "auto":
+                    if chosen.name == "auto":
                         chosen = resolve_auto(engine, path, conv)
                         conv.preset = chosen.name
                     plan = build_plan(engine, path, chosen, conv)

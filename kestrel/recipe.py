@@ -118,7 +118,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 )
                 from .presets import get_checked
                 preset = get_checked(opts.preset)
-                if preset.kind == "auto":
+                if preset.name == "auto":
                     from .convert import resolve_auto
                     preset = resolve_auto(engine, input_path, opts)
                     opts.preset = preset.name

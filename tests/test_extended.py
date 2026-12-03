@@ -448,6 +448,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_trim_stream_copy_checks_container(self):
+        result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.webm"),
+                                  "--duration", "0.2", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("WebM stream copy needs VP9", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        sound = self.tmp / "sound.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),
+                                  "--duration", "0.2", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_kestrel("trim", str(sound), "-o", str(self.tmp / "cut.mp3"),
+                                  "--duration", "0.1", "--force")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("aac audio in a .mp3", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_auto_preset_follows_output_extension(self):
+        cases = [
+            ("out.webm", "libvpx-vp9"),
+            ("out.mkv", "libx265"),
+            ("out.mp3", "-c:a libmp3lame"),
+            ("out.gif", "palettegen"),
+        ]
+        for name, needle in cases:
+            result = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / name),
+                                      "--dry-run")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(needle, result.stdout, name)
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(self.tmp / "explicit.webm"),
+                                  "--preset", "auto", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("libvpx-vp9", result.stdout)
+
     def test_extensionless_outputs_get_a_hint(self):
         cases = [
             (("trim", str(self.sample), "-o", str(self.tmp / "cut"),

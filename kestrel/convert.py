@@ -283,6 +283,8 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions) -> Pres
         ".webm": "vp9", ".mkv": "archive", ".mov": "web", ".gif": "gif",
         ".mp3": "podcast", ".wav": "audio", ".flac": "audio", ".ogg": "audio",
         ".opus": "audio", ".m4a": "podcast",
+        ".jpg": "thumbnail", ".jpeg": "thumbnail", ".png": "thumbnail",
+        ".webp": "thumbnail",
     }
     if suffix in by_suffix:
         return preset_mod.get(by_suffix[suffix])
@@ -337,7 +339,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         normalised["fps"] = fps
     if normalised:
         opts = replace(opts, **normalised)
-    if preset.kind == "auto":
+    if preset.name == "auto":
         preset = resolve_auto(engine, input_path, opts)
     if opts.crf is not None:
         limit = 63 if preset.video_codec in ("libaom-av1", "libsvtav1", "libvpx-vp9") else 51
@@ -836,7 +838,7 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
         except KeyError as exc:
             raise KestrelError(exc.args[0],
                               f"available presets: {', '.join(preset_mod.names())}") from None
-        if preset.kind == "auto":
+        if preset.name == "auto":
             preset = resolve_auto(engine, input_path, opts)
         provisional = _output_for(input_path, preset, opts)
         chosen = _available_output(provisional, input_path, used_outputs)
