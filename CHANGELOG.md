@@ -11,6 +11,9 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `watch --json` emits stable newline-delimited events (`converted`, `failed`,
+  `skipped`) plus a final `summary` for one-shot scans, so cron and CI can
+  consume watch results without parsing human output.
 - 17 presets across delivery, archive, cinema, HDR, AV1/VP9, audio and stills,
   with `high` / `balanced` / `small` quality variants.
 - Exact-aspect `social` (9:16) and `square` (1:1) crops that fill the frame.

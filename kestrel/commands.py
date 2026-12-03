@@ -12,6 +12,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -1214,6 +1215,7 @@ class WatchOptions:
     once: bool = False
     recursive: bool = False
     force: bool = False
+    json: bool = False
     quiet: bool = False
 
 
@@ -1277,7 +1279,9 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
         generation = 1
         rebuilt = True
     if rebuilt and not opts.quiet:
-        print(palette.amber("  warning: ignoring unreadable watch state; rebuilding it"))
+        stream = sys.stderr if opts.json else sys.stdout
+        print(palette.amber("  warning: ignoring unreadable watch state; rebuilding it"),
+              file=stream)
     owners = {str(Path(meta["output"]).resolve()): key
               for key, meta in processed.items() if meta.get("output")}
     preset = get_checked(opts.preset)
@@ -1305,9 +1309,11 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     # One force generation per process.  --force redoes every file once, then
     # normal mtime tracking takes over again on the next scan.
     state["generation"] = generation
-    if not opts.quiet:
+    if not opts.quiet and not opts.json:
         print(palette.amber(f"  watching {opts.input_dir}") + palette.dim(f"  ->  {opts.outdir}  ·  Ctrl-C to stop"))
     failures = 0
+    converted = 0
+    skipped = 0
     try:
         while True:
             found = [path for path in _media_files(opts.input_dir, opts.recursive)
@@ -1320,6 +1326,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 try:
                     stamp = path.stat().st_mtime
                 except OSError:
+                    skipped += 1
                     continue
                 # A continuous watch waits for copies to settle; a one-shot
                 # scan (cron, tests, CI) processes what is already there.
@@ -1335,6 +1342,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 forced = bool(opts.force and entry.get("generation") != generation)
                 missing = bool(entry.get("output")) and not Path(entry["output"]).exists()
                 if not changed and not stale and not forced and not missing:
+                    skipped += 1
                     continue
                 stored = entry.get("output")
                 if stored:
@@ -1357,6 +1365,12 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     processed[key] = {"mtime": stamp, "status": "exists",
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation}
+                    skipped += 1
+                    if opts.json:
+                        print(json.dumps({"event": "skipped", "reason": "output exists",
+                                          "input": str(path.resolve()),
+                                          "output": str(output.resolve())},
+                                         ensure_ascii=False))
                     continue
                 ensure_dir(output.parent)
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
@@ -1374,7 +1388,15 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation,
                                       "size": result.get("size")}
-                    if not opts.quiet:
+                    converted += 1
+                    if opts.json:
+                        print(json.dumps({"event": "converted",
+                                          "input": str(path.resolve()),
+                                          "output": str(output.resolve()),
+                                          "size": result.get("size"),
+                                          "size_human": result.get("size_human", "")},
+                                         ensure_ascii=False))
+                    elif not opts.quiet:
                         try:
                             shown_in = path.relative_to(opts.input_dir)
                         except ValueError:
@@ -1390,9 +1412,20 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                       "settings": settings, "generation": generation,
                                       "error": exc.message}
                     failures += 1
-                    print(f"  {palette.red('✗')} {path.name}  {exc.message}")
+                    if opts.json:
+                        print(json.dumps({"event": "failed",
+                                          "input": str(path.resolve()),
+                                          "output": str(output.resolve()),
+                                          "error": exc.message},
+                                         ensure_ascii=False))
+                    else:
+                        print(f"  {palette.red('✗')} {path.name}  {exc.message}")
                 atomic_write_text(state_path, json.dumps(state, indent=2))
             if opts.once:
+                if opts.json:
+                    print(json.dumps({"event": "summary", "scanned": len(found),
+                                      "converted": converted, "failed": failures,
+                                      "skipped": skipped}, ensure_ascii=False))
                 break
             time.sleep(max(0.25, opts.interval))
     except KeyboardInterrupt:

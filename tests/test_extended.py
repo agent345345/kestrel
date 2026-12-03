@@ -1771,6 +1771,45 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue((outdir / "new.mp4").exists())
         self.assertTrue((outdir / ".kestrel-watch.json").exists())
 
+    def test_watch_json_emits_ndjson(self):
+        inbox = self.tmp / "watch-json"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "watch-json-out"
+        first = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "-p", "mobile", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        events = [json.loads(line) for line in first.stdout.splitlines()]
+        self.assertEqual([event["event"] for event in events],
+                         ["converted", "summary"])
+        self.assertEqual(events[0]["input"],
+                         str((inbox / "clip.mp4").resolve()))
+        self.assertEqual(events[0]["output"],
+                         str((outdir / "clip.mp4").resolve()))
+        self.assertGreater(events[0]["size"], 0)
+        self.assertEqual(events[1]["converted"], 1)
+        self.assertEqual(events[1]["failed"], 0)
+        self.assertNotIn("watching", first.stdout)
+
+        second = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile", "--json")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        events = [json.loads(line) for line in second.stdout.splitlines()]
+        self.assertEqual([event["event"] for event in events], ["summary"])
+        self.assertEqual(events[0]["skipped"], 1)
+        self.assertEqual(events[0]["converted"], 0)
+
+        failed = self.run_kestrel("watch", str(inbox), "-o",
+                                  str(self.tmp / "watch-json-fail"),
+                                  "--once", "--target-size", "1k", "--json")
+        self.assertEqual(failed.returncode, 1, failed.stderr)
+        events = [json.loads(line) for line in failed.stdout.splitlines()]
+        self.assertEqual(events[0]["event"], "failed")
+        self.assertIn("too small", events[0]["error"])
+        self.assertEqual(events[-1]["event"], "summary")
+        self.assertEqual(events[-1]["failed"], 1)
+        self.assertNotIn("Traceback", failed.stderr)
+
     def test_watch_once_reports_failure(self):
         inbox = self.tmp / "watch-fail"
         inbox.mkdir()

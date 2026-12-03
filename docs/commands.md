@@ -320,6 +320,10 @@ before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.
 A one-shot scan exits 1 when any file failed to convert, so cron and CI can
 notice errors; a continuous watch keeps running and reports each failure.
+`--json` turns stdout into newline-delimited JSON: one `converted`, `failed`
+or `skipped` object per file, then a `summary` object with `scanned`,
+`converted`, `failed` and `skipped` counts. The human banner is suppressed and
+state-recovery warnings go to stderr, so every stdout line stays parseable.
 
 ## recipe
 
