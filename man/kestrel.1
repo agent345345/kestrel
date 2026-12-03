@@ -149,7 +149,8 @@ Batch manifest written into the output folder.
 Watcher state written into the output folder.
 .SH EXIT STATUS
 0 on success, 2 for invalid usage or a refused operation, 127 when the engine
-is missing, 130 when interrupted. Batch returns 1 if any job failed.
+is missing, 130 when interrupted. Batch returns 1 if any job failed, and so
+does a one-shot watch.
 .SH EXAMPLES
 .nf
 kestrel convert holiday.mov \-o holiday.mp4 \-\-preset web

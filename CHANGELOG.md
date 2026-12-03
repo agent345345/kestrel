@@ -73,6 +73,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- On audio-only output, an explicit `--audio-bitrate` with `--target-size` is
+  refused instead of being silently replaced by the bitrate the size budget
+  computes.
 - `install.sh` turns a permission failure into a short error with the writable
   `--prefix` and `sudo` options, instead of a raw `install: cannot create
   directory` message.

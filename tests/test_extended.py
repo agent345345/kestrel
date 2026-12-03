@@ -964,6 +964,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                       "--dry-run")
             self.assertEqual(result.returncode, 0, (args, result.stderr))
 
+    def test_audio_bitrate_cannot_compete_with_a_size_budget(self):
+        result = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(self.tmp / "audio-size.m4a"), "-p", "audio",
+                                  "--audio-bitrate", "64k", "--target-size", "100k",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--target-size and --audio-bitrate", result.stderr)
+        self.assertIn("keep one", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        ok = self.run_kestrel("convert", str(self.sample), "-o",
+                              str(self.tmp / "audio-size-ok.m4a"), "-p", "audio",
+                              "--target-size", "100k", "--dry-run")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("at ~", ok.stdout)
+        self.assertNotIn("64k", ok.stdout)
+
     def test_audio_bitrate_ranges_are_validated(self):
         for bitrate in ("1", "999G"):
             result = self.run_kestrel("audio", str(self.sample), "-o",

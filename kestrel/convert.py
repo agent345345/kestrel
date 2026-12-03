@@ -526,8 +526,13 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             if opts.audio_bitrate:
                 raise KestrelError(
                     "--target-bitrate and --audio-bitrate both set the audio bitrate",
-                    "keep one, or use --target-size for a file-size budget")
+                    "keep one, or drop --audio-bitrate")
             bitrate = opts.target_bitrate
+        if opts.target_size and opts.audio_bitrate:
+            raise KestrelError(
+                "--target-size and --audio-bitrate both set the audio bitrate",
+                "keep one, or drop --audio-bitrate and let the size target "
+                "pick the bitrate")
         lossless = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
         if bitrate and codec in lossless:
             raise KestrelError(

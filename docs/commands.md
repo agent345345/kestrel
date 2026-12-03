@@ -88,7 +88,10 @@ empty file. A loudness target outside -70…-5 LUFS is refused too. A bitrate
 on lossless audio (FLAC, ALAC or PCM) is refused rather than silently ignored.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
 needs one of them, and an explicit `--crf` cannot be combined with either
-target. A target replaces the preset's quality number with rate control.
+target. On audio output, an explicit `--audio-bitrate` cannot be combined
+with either target: both set the audio bitrate, so Kestrel refuses instead
+of ignoring one. A target replaces the preset's quality number with rate
+control.
 Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
 are refused instead of being quietly replaced with H.264.
 `--start` beyond the clip's duration is refused
