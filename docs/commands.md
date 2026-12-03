@@ -111,7 +111,9 @@ ALAC in MP4 never get a bogus default bitrate. Metadata options do apply to
 audio output. GIF and still outputs refuse audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
-subtitles still apply to stills. `--faststart` is refused for containers
+subtitles still apply to stills. The `gif` preset only writes `.gif`, and the
+`thumbnail` preset only writes `.jpg`, `.png` or `.webp`; a mismatched
+extension is refused instead of letting the muxer choose a different codec. `--faststart` is refused for containers
 other than MP4, MOV and M4A, and places the index first in M4A or MP4 audio
 output. With `auto`, an audio-only
 input written to a video-capable container

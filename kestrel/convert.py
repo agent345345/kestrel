@@ -597,6 +597,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                           "use --resolution or --fps for GIFs, or the preset's quality "
                           "for stills")
     if preset.kind == "thumbnail":
+        if suffix not in (".jpg", ".jpeg", ".png", ".webp"):
+            raise KestrelError(
+                f"the thumbnail preset needs a still-image output, not {suffix}",
+                "choose .jpg, .png or .webp, or use a video preset")
         if not video:
             raise KestrelError(f"{input_path.name} has no video track", "thumbnails need a video stream")
         if opts.start or opts.end or opts.duration:
@@ -624,6 +628,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
 
     # ------------------------------------------------------------------- GIF
     if preset.kind == "gif":
+        if suffix != ".gif":
+            raise KestrelError(
+                f"the gif preset needs a .gif output, not {suffix}",
+                "choose an .gif name, or use a video preset")
         if not video:
             raise KestrelError(f"{input_path.name} has no video track", "GIFs need a video stream")
         fps = opts.fps or preset.gif_fps

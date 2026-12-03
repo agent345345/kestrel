@@ -1065,6 +1065,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(valid.returncode, 0, valid.stderr)
         self.assertIn("-b:a 96k", valid.stdout)
 
+    def test_gif_and_thumbnail_presets_need_matching_extensions(self):
+        for preset, suffix, needle in (
+            ("gif", "mp4", "the gif preset needs a .gif output"),
+            ("gif", "jpg", "the gif preset needs a .gif output"),
+            ("thumbnail", "mp4", "the thumbnail preset needs a still-image output"),
+            ("thumbnail", "gif", "the thumbnail preset needs a still-image output"),
+        ):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / f"wrong-{preset}.{suffix}"),
+                                      "-p", preset, "--dry-run")
+            self.assertEqual(result.returncode, 2, (preset, suffix))
+            self.assertIn(needle, result.stderr, (preset, suffix))
+            self.assertNotIn("Traceback", result.stderr, (preset, suffix))
+        gif = self.run_kestrel("convert", str(self.sample), "-o",
+                               str(self.tmp / "kind.gif"), "-p", "gif",
+                               "--duration", "0.2", "--dry-run")
+        self.assertEqual(gif.returncode, 0, gif.stderr)
+        still = self.run_kestrel("convert", str(self.sample), "-o",
+                                 str(self.tmp / "kind.png"), "-p", "thumbnail",
+                                 "--at", "0.1", "--dry-run")
+        self.assertEqual(still.returncode, 0, still.stderr)
+
     def test_gif_and_contact_sheet(self):
         gif = self.tmp / "anim.gif"
         sheet = self.tmp / "sheet.jpg"

@@ -73,6 +73,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- The `gif` preset now refuses non-`.gif` outputs and the `thumbnail` preset
+  refuses video or GIF extensions. Previously a mismatched name could make
+  the muxer pick a different codec and produce an H.264 "GIF" or a tiny MP4
+  still.
 - Video output validates an explicit `--audio-codec` against the container:
   AAC in WebM is refused with Opus/Vorbis alternatives instead of failing at
   the muxer, and lossless audio overrides no longer inherit a lossy default
