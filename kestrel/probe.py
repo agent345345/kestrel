@@ -11,9 +11,10 @@ from urllib.parse import urlsplit
 from .engine import Engine, KestrelError
 from .util import Palette, human_bitrate, human_bytes, human_duration
 
-# Metadata beyond this magnitude is not a real media property and cannot be
-# converted to a float without risking an OverflowError downstream.
+# Metadata beyond these magnitudes is not a real media property and cannot be
+# used without risking an OverflowError downstream.
 MAX_METADATA_INT = 1 << 63
+MAX_METADATA_SECONDS = 1e9  # over 31 years; far beyond any real clip
 
 
 def _float(value) -> float | None:
@@ -23,7 +24,9 @@ def _float(value) -> float | None:
         result = float(value)
     except (TypeError, ValueError, OverflowError):
         return None
-    return result if math.isfinite(result) else None
+    if not math.isfinite(result) or not 0 <= result <= MAX_METADATA_SECONDS:
+        return None
+    return result
 
 
 def _int(value) -> int | None:

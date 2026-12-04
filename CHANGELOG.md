@@ -123,6 +123,10 @@ FFmpeg 7.0.2 engine.
   the field is too large for a media setting, and non-finite or oversized
   duration, bitrate, size, frame-rate and rotation metadata no longer crashes
   the probe's human-readable output.
+- A probe duration that is finite but impossible, such as `1e308` seconds, is
+  treated as unknown. Turning it into microseconds used to raise
+  `OverflowError` and abort a `convert`, `trim` or `concat` plan with a
+  traceback; the command now proceeds with no duration information.
 - Batch, watch, Studio and recipe outputs are now exact paths. If a folder
   (or a symlink to one) already occupies the computed output name, the job is
   refused instead of silently writing a generated file inside that folder —

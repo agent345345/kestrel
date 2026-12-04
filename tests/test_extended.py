@@ -101,24 +101,27 @@ class ExtendedUtilTests(unittest.TestCase):
 
         self.assertIsNone(probe._float("inf"))
         self.assertIsNone(probe._float("nan"))
+        self.assertIsNone(probe._float("1e308"))
+        self.assertIsNone(probe._float("-1"))
         self.assertIsNone(probe._int(big))
         self.assertIsNone(probe._fps(f"{big}/1"))
         self.assertIsNone(probe._rotation({"side_data_list": [{"rotation": big}]}))
-        raw = {
-            "format": {"duration": "inf", "size": big, "bit_rate": big},
-            "streams": [{"codec_type": "video", "width": big, "height": 1,
-                         "avg_frame_rate": f"{big}/1",
-                         "side_data_list": [{"rotation": big}]}],
-        }
-        sample = ROOT / "tests" / "media" / "sample.mp4"
-        info = probe.summarize(FakeEngine(raw), sample)
-        self.assertIsNone(info["duration"])
-        self.assertIsNone(info["bitrate"])
-        self.assertEqual(info["size"], sample.stat().st_size)
-        self.assertIsNone(info["video"]["width"])
-        self.assertEqual(info["video"]["height"], 1)
-        self.assertIsNone(info["video"]["fps"])
-        self.assertIsNone(info["video"]["rotation"])
+        for duration in ("inf", "nan", "1e308", -1, big):
+            raw = {
+                "format": {"duration": duration, "size": big, "bit_rate": big},
+                "streams": [{"codec_type": "video", "width": big, "height": 1,
+                             "avg_frame_rate": f"{big}/1",
+                             "side_data_list": [{"rotation": big}]}],
+            }
+            sample = ROOT / "tests" / "media" / "sample.mp4"
+            info = probe.summarize(FakeEngine(raw), sample)
+            self.assertIsNone(info["duration"], duration)
+            self.assertIsNone(info["bitrate"], duration)
+            self.assertEqual(info["size"], sample.stat().st_size, duration)
+            self.assertIsNone(info["video"]["width"], duration)
+            self.assertEqual(info["video"]["height"], 1, duration)
+            self.assertIsNone(info["video"]["fps"], duration)
+            self.assertIsNone(info["video"]["rotation"], duration)
 
     def test_parse_size_rejects_oversized_values(self):
         for value in ("9" * 400 + "G", 1 << 60, -5):
@@ -1159,6 +1162,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("Invalid data", result.stderr)
         self.assertIn("not really a media file", result.stderr)
         self.assertNotIn("try `kestrel probe`", result.stderr)
+
+    def test_huge_metadata_duration_does_not_crash_convert(self):
+        probe = self.tmp / "huge-duration-probe"
+        probe.write_text(
+            "#!/bin/sh\n"
+            "cat <<'JSON'\n"
+            '{"format":{"duration":"1e308","size":371292,'
+            '"format_name":"mov,mp4,m4a,3gp,3g2,mj2"},'
+            '"streams":[{"codec_type":"video","codec_name":"h264",'
+            '"width":640,"height":360,"avg_frame_rate":"30/1"}]}\n'
+            "JSON\n")
+        probe.chmod(0o755)
+        output = self.tmp / "huge-duration.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--preset", "web", "--dry-run",
+                                  env={"KESTREL_PROBE": str(probe)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(output.exists())
 
     def test_unreadable_config_location_is_a_clean_error(self):
         directory = self.tmp / "config-is-a-directory"
