@@ -1145,6 +1145,15 @@ def _print_plan(engine: Engine, plan: Plan, palette: Palette, explain: bool = Fa
         print(f"    {palette.amber('-map')} streams      {palette.amber('-map_metadata')} tags/chapters")
 
 
+def _same_path(left: Path, right: Path) -> bool:
+    try:
+        if left.exists() and right.exists() and os.path.samefile(left, right):
+            return True
+    except OSError:
+        pass
+    return left.resolve() == right.resolve()
+
+
 def _available_output(candidate: Path, source: Path, used: set[str]) -> Path:
     """Pick a sibling name when two inputs would produce the same output."""
     if str(candidate.resolve()) not in used:
@@ -1189,6 +1198,18 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
             preset = resolve_auto(engine, input_path, opts)
         provisional = _output_for(input_path, preset, opts)
         chosen = _available_output(provisional, input_path, used_outputs)
+        # A generated name can land on a different input (for example
+        # a.mov and a.mp4 sharing an --outdir). --force must never turn that
+        # into silent data loss. An explicit -o file keeps its own, more
+        # specific same-file check in _execute.
+        explicit_file = bool(opts.output and not opts.output_is_dir
+                             and not opts.output.is_dir())
+        if not explicit_file:
+            for source in opts.inputs:
+                if _same_path(source, chosen):
+                    raise KestrelError(
+                        f"generated output {chosen} would overwrite input {source}",
+                        "choose a separate --outdir, or rename one of the inputs")
         used_outputs.add(str(chosen.resolve()))
         local_opts = replace(opts, inputs=[input_path], output=chosen,
                              output_is_dir=False)

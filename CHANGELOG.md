@@ -50,6 +50,9 @@ FFmpeg 7.0.2 engine.
 - `work` is reserved for the recipe's own temporary folder. Defining it in
   `vars` or with `--var work=...` is refused, so cleanup can no longer delete
   an unrelated folder under `/tmp` that the user pointed it at.
+- Multi-input `convert` now refuses a generated output name that lands on a
+  different input. Before, `convert a.mov a.mp4 --outdir . --force` encoded
+  `a.mov` over the existing `a.mp4`; the guard also follows symlinked inputs.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.

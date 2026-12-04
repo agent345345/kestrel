@@ -2022,6 +2022,33 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertFalse((self.tmp / "one.mp4").exists())
 
+    def test_generated_output_cannot_replace_another_input(self):
+        folder = self.tmp / "collide"
+        folder.mkdir()
+        first = folder / "a.mov"
+        second = folder / "a.mp4"
+        shutil.copy(self.sample, first)
+        shutil.copy(self.sample, second)
+        before = (first.read_bytes(), second.read_bytes())
+        result = self.run_kestrel("convert", str(first), str(second),
+                                  "--outdir", str(folder), "--preset", "web",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite input", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual((first.read_bytes(), second.read_bytes()), before)
+        # A generated name can also land on a symlink to another input.
+        link = folder / "link.mp4"
+        os.symlink(second, link)
+        source = folder / "link.mov"
+        shutil.copy(self.sample, source)
+        result = self.run_kestrel("convert", str(source), str(link),
+                                  "--outdir", str(folder), "--preset", "web",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite input", result.stderr)
+        self.assertEqual(second.read_bytes(), before[1])
+
     def test_non_media_outputs_get_a_hint(self):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.txt"),
                                   "--duration", "0.2", "--force")

@@ -185,7 +185,10 @@ A bitrate target is likewise refused for GIFs and stills.
 
 When several inputs would produce the same name in `--outdir`, Kestrel keeps
 the first and disambiguates later ones with their source extension
-(`clip-kestrel.mp4`, `clip-kestrel-mp4.mp4`) instead of overwriting.
+(`clip-kestrel.mp4`, `clip-kestrel-mp4.mp4`) instead of overwriting. A
+generated name is also checked against every input: if it would land on
+another source (for example `a.mov` and `a.mp4` sharing one `--outdir`), the
+run is refused even with `--force` rather than replacing that source.
 
 ## probe
 
