@@ -149,6 +149,11 @@ def _step_number(step: dict, index: int, key: str, default=None, whole: bool = F
 
 def _step_bool(step: dict, index: int, key: str, default: bool = False) -> bool:
     value = step.get(key, default)
+    if value is None:
+        # An explicit JSON null means "use the default", matching numeric and
+        # string fields; passing None into the command would compare a bool
+        # with None and fail as if the author had written a real value.
+        return default
     if not isinstance(value, bool):
         raise KestrelError(f"step {index}: `{key}` must be true or false",
                           "use true or false without quotes")
@@ -365,8 +370,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                         subtitle_path = safe_resolve(base / subtitle_path)
                     subtitle_file = str(subtitle_path)
                 opts = ConvertOptions(
-                    inputs=[input_path], output=output, preset=step.get("preset", "auto"),
-                    quality=step.get("quality", "balanced"),
+                    inputs=[input_path], output=output,
+                    preset=_step_string(step, index, "preset") or "auto",
+                    quality=_step_string(step, index, "quality") or "balanced",
                     codec=step.get("codec"), crf=_step_number(step, index, "crf", whole=True),
                     resolution=step.get("resolution"), fps=_step_number(step, index, "fps"),
                     audio_codec=step.get("audio_codec"), audio_bitrate=step.get("audio_bitrate"),
@@ -469,8 +475,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 opts = TrimOptions(inputs=[input_path], output=output, start=step.get("start"),
                                    end=step.get("end"), duration=step.get("duration"),
                                    copy=_step_bool(step, index, "copy", True),
-                                   preset=step.get("preset", "auto"),
-                                   quality=step.get("quality", "balanced"),
+                                   preset=_step_string(step, index, "preset") or "auto",
+                                   quality=_step_string(step, index, "quality") or "balanced",
                                    force=True, dry_run=dry_run, json=False,
                                    quiet=step_quiet, progress="none")
                 commands.trim(engine, opts, palette, probe_info=step_info)

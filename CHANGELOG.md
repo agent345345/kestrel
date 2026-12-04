@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Recipe steps now treat JSON `null` as "use the default" for every optional
+  field. `quality: null` previously failed as "unknown quality None" even
+  though `preset: null` and numeric nulls worked, and booleans such as
+  `copy`, `smart` and `no_audio` refused null outright. An explicitly empty
+  string is still refused.
 - Symlink-loop paths no longer crash the front-end on Python 3.9–3.12, where
   `Path.resolve()` raises `OSError`/`RuntimeError`. Path comparisons and
   deduplication now use a loop-safe resolver, so `batch`, `probe`, `convert`,

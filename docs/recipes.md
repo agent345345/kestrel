@@ -81,8 +81,11 @@ Each step is an object with an `op` and the fields that operation accepts.
 Unknown fields are refused, so a misspelled option cannot be silently ignored
 and leave the step running with a default. A field of the wrong JSON type also
 fails with a hint showing the expected shape (`"quote the path as a JSON
-string"`, `"use true or false without quotes"`, or a list example). Numeric
-fields must be finite numbers; an absurdly large value is refused with a clear
+string"`, `"use true or false without quotes"`, or a list example). A JSON
+`null` means the field is absent, so its default applies: this covers strings,
+numbers, booleans and lists (for example `"quality": null` is the normal
+quality, and `"copy": null` keeps trim's stream-copy default). Numeric fields
+must be finite numbers; an absurdly large value is refused with a clear
 message instead of crashing the run. A document nested thousands of levels
 deep is refused as "nested too deeply": the recursive validation walks would
 otherwise exhaust Python's recursion limit and print a traceback.
@@ -123,7 +126,8 @@ Numeric `at` and `every` values are real times, not flags: `at: 0` grabs the
 first frame, and `every: 0` is refused rather than silently replaced by a
 default grid. A JSON `null` for a numeric field means "use the default" (for
 example `"width": null` keeps the normal width); it is not passed to the
-command as a missing number. Fields that must be whole numbers (`crf`,
+command as a missing number, and the same rule applies to every optional
+field as described above. Fields that must be whole numbers (`crf`,
 `width`, `colors`, `loop`, `channels`, `sample_rate`, `rotate`) refuse a
 fraction such as `719.9` instead of silently truncating it.
 

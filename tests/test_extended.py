@@ -5500,6 +5500,63 @@ class ExtendedEndToEndTests(unittest.TestCase):
                 self.assertIn(needle, result.stdout, (op, needle))
             self.assertNotIn("Traceback", result.stderr, op)
 
+    def test_recipe_null_means_default_for_every_optional_field(self):
+        # Null used to work for numbers and preset, but quality failed as
+        # "unknown quality None" and booleans failed type validation.
+        step = {
+            "op": "convert",
+            "output": str(self.tmp / "null-all.mp4"),
+            "preset": None, "quality": None, "codec": None,
+            "resolution": None, "audio_codec": None, "audio_bitrate": None,
+            "start": None, "end": None, "duration": None, "fps": None,
+            "target_size": None, "target_bitrate": None, "hw": None,
+            "no_audio": None, "loudnorm": None, "loudnorm_target": None,
+            "burn_subtitles": None, "subtitle_file": None, "tonemap": None,
+            "rotate": None, "flip": None, "speed": None, "metadata": None,
+            "strip_metadata": None, "faststart": None, "two_pass": None,
+        }
+        recipe = self.tmp / "null-all.json"
+        recipe.write_text(json.dumps({"input": str(self.sample), "steps": [step]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("unknown quality", result.stderr)
+        self.assertNotIn("-an", result.stdout)
+
+        # A boolean whose default is true must stay true when written null.
+        trim = self.tmp / "null-copy.json"
+        trim.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "trim", "start": 0, "end": 0.5, "copy": None,
+                       "output": str(self.tmp / "null-copy.mp4")}],
+        }))
+        copied = self.run_kestrel("recipe", str(trim), "--dry-run")
+        self.assertEqual(copied.returncode, 0, copied.stderr)
+        self.assertIn("-c copy", copied.stdout)
+
+        # Re-encoding trim uses the same preset and quality defaults.
+        reencoded = self.tmp / "null-trim-quality.json"
+        reencoded.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "trim", "start": 0, "end": 0.5, "copy": False,
+                       "preset": None, "quality": None,
+                       "output": str(self.tmp / "null-trim-quality.mp4")}],
+        }))
+        result = self.run_kestrel("recipe", str(reencoded), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("libx264", result.stdout)
+
+        # An explicit empty string is still bad input, not a default.
+        empty = self.tmp / "empty-quality.json"
+        empty.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "convert", "quality": "",
+                       "output": str(self.tmp / "empty-quality.mp4")}],
+        }))
+        refused = self.run_kestrel("recipe", str(empty), "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("`quality` must not be empty", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
     def test_recipe_refuses_fractional_whole_numbers(self):
         cases = [
             ("gif", "width", 719.9, ".gif"),
