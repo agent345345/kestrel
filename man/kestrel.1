@@ -56,6 +56,11 @@ Show container, duration, streams, bitrate and playback compatibility.
 Losslessly cut a clip, or re-encode with
 .BR \-\-reencode .
 .TP
+.B split
+Cut a clip into numbered equal or fixed-length parts; stream copy by default,
+or re-encode with
+.BR \-\-reencode .
+.TP
 .B gif
 Create a palette-optimised GIF.
 .TP
@@ -162,6 +167,7 @@ kestrel convert holiday.mov \-o holiday.mp4 \-\-preset web
 kestrel compress talk.mov \-o talk.mp4 \-\-target\-size 25M
 kestrel convert master.mov \-o short.mp4 \-\-preset social \-\-start 0:12 \-\-duration 0:30
 kestrel trim clip.mp4 \-\-start 0:10 \-\-end 0:20
+kestrel split talk.mov \-o parts \-\-every 10:00
 kestrel gif clip.mp4 \-\-start 2 \-\-duration 4 \-\-width 720
 kestrel compare source.mov encoded.mp4 \-\-metric vmaf
 kestrel batch \(aqclips/*.mov\(aq \-o delivered \-p web \-j 4 \-\-resume

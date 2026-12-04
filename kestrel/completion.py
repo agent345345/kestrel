@@ -6,9 +6,9 @@ from . import config as config_mod
 from . import presets as preset_mod
 
 COMMANDS = [
-    "convert", "compress", "probe", "trim", "gif", "thumb", "audio", "concat",
-    "batch", "watch", "recipe", "compare", "bench", "explain", "doctor",
-    "presets", "config", "studio", "completion", "engine", "version",
+    "convert", "compress", "probe", "trim", "split", "gif", "thumb", "audio",
+    "concat", "batch", "watch", "recipe", "compare", "bench", "explain",
+    "doctor", "presets", "config", "studio", "completion", "engine", "version",
 ]
 # Keep this list in step with the CLI.  CompletionTests compares it against
 # every --option argparse accepts, so a new flag cannot silently go missing.
@@ -20,7 +20,8 @@ OPTIONS = [
     "--host", "--hw", "--interval", "--json", "--keep-work", "--log", "--loop",
     "--loudnorm", "--loudnorm-target", "--metadata", "--metric", "--no-audio",
     "--no-color", "--no-open", "--normalize", "--once", "--outdir", "--output",
-    "--port", "--preset", "--presets", "--probe", "--progress", "--quality",
+    "--parts", "--port", "--preset", "--presets", "--probe", "--progress",
+    "--quality",
     "--quiet", "--recursive", "--reencode", "--resolution", "--resume",
     "--rotate", "--sample-rate", "--seconds", "--settle", "--smart", "--speed",
     "--start", "--strip-metadata", "--subtitle-file", "--summary",
@@ -213,9 +214,9 @@ def fish() -> str:
         "complete -c kestrel -s f -l force -d 'replace an existing output'",
         "complete -c kestrel -s o -l output -r -d 'output file or folder'",
         "complete -c kestrel -l outdir -r -d 'folder for generated outputs'",
-        f"complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim gif thumb audio concat batch watch bench' -s p -l preset -x -a '{_words(PRESETS)}' -d 'conversion preset'",
+        f"complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim split gif thumb audio concat batch watch bench' -s p -l preset -x -a '{_words(PRESETS)}' -d 'conversion preset'",
         f"complete -c kestrel -n '__fish_seen_subcommand_from bench' -l presets -x -a '{_words(PRESETS)}' -d 'presets to benchmark'",
-        f"complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim batch watch concat bench' -s q -l quality -x -a '{_words(QUALITIES)}' -d 'quality target'",
+        f"complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim split batch watch concat bench' -s q -l quality -x -a '{_words(QUALITIES)}' -d 'quality target'",
         "complete -c kestrel -n '__fish_seen_subcommand_from batch' -s j -l workers -r -d 'parallel jobs'",
         f"complete -c kestrel -n '__fish_seen_subcommand_from completion' -a '{_words(SHELLS)}'",
         f"complete -c kestrel -n '__fish_seen_subcommand_from config' -a '{_words(CONFIG_ACTIONS)}'",

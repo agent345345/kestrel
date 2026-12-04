@@ -336,6 +336,7 @@ Environment variables still win for one-off runs. `KESTREL_ENGINE`,
 | `convert`, `compress` | Preset-driven conversion, trimming, filters and size targets |
 | `probe` | Streams, duration, bitrate, playback compatibility |
 | `trim` | Lossless cut, or frame-accurate re-encode |
+| `split` | Numbered parts from one long clip |
 | `gif` | Palette-optimised animation |
 | `thumb` | Still frame or scene-aware contact sheet |
 | `audio` | Extract, convert, normalise loudness |
@@ -372,7 +373,7 @@ available. Hardware quality knobs are mapped to each encoder's own controls.
 kestrel/            Python package: CLI, presets, convert engine, studio
   cli.py            argparse front end and command handlers
   convert.py        planning, filters, two-pass sizing, atomic execution
-  commands.py       trim, gif, thumb, audio, concat, batch, watch, compare, bench
+  commands.py       trim, split, gif, thumb, audio, concat, batch, watch, compare, bench
   recipe.py         declarative pipelines
   explain.py        FFmpeg command translator
   engine.py         engine discovery, capabilities, progress parsing

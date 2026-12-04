@@ -2,8 +2,8 @@
 _kestrel() {
     local cur prev words cword
     _init_completion || return
-    local commands="convert compress probe trim gif thumb audio concat batch watch recipe compare bench explain doctor presets config studio completion engine version"
-    local options="--at --audio-bitrate --audio-codec --bitrate --burn-subtitles --channels --codec --colors --crf --dir --dry-run --duration --end --engine --every --explain --faststart --no-faststart --flip --fps --force --grid --host --hw --interval --json --keep-work --log --loop --loudnorm --loudnorm-target --metadata --metric --no-audio --no-color --no-open --normalize --once --outdir --output --port --preset --presets --probe --progress --quality --quiet --recursive --reencode --resolution --resume --rotate --sample-rate --seconds --settle --smart --speed --start --strip-metadata --subtitle-file --summary --target-bitrate --target-lufs --target-size --tonemap --two-pass --var --verbose --version --width --workers"
+    local commands="convert compress probe trim split gif thumb audio concat batch watch recipe compare bench explain doctor presets config studio completion engine version"
+    local options="--at --audio-bitrate --audio-codec --bitrate --burn-subtitles --channels --codec --colors --crf --dir --dry-run --duration --end --engine --every --explain --faststart --no-faststart --flip --fps --force --grid --host --hw --interval --json --keep-work --log --loop --loudnorm --loudnorm-target --metadata --metric --no-audio --no-color --no-open --normalize --once --outdir --output --parts --port --preset --presets --probe --progress --quality --quiet --recursive --reencode --resolution --resume --rotate --sample-rate --seconds --settle --smart --speed --start --strip-metadata --subtitle-file --summary --target-bitrate --target-lufs --target-size --tonemap --two-pass --var --verbose --version --width --workers"
     local presets="archive archive-h264 audio auto av1 cinema gif hdr mobile podcast preview social square thumbnail vp9 web web-4k"
     local qualities="high balanced small"
     local actions="show path init get set"

@@ -288,7 +288,11 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 raise KestrelError(problem,
                                   "use --reencode, or `kestrel gif`/`kestrel audio`/`kestrel thumb`")
             args = [*time_args, "-i", str(input_path), "-map", "0", "-c", "copy",
-                    "-avoid_negative_ts", "make_zero", str(output)]
+                    str(output)]
+            # Leave timestamp normalisation to the muxer. Forcing `make_zero`
+            # here exposes the keyframe pre-roll after a seek (stretching the
+            # cut into the rest of the clip) and, with `-t` before `-i`, can
+            # drop the first frame even when the cut starts at zero.
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -323,6 +327,214 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             print(f"  {palette.green('✓')} {output.name}  {human_bytes(size)}  {palette.dim('stream copy')}")
     if opts.json:
         print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# split
+# --------------------------------------------------------------------------
+@dataclass
+class SplitOptions:
+    input: Path
+    outdir: Path
+    every: str | None = None
+    parts: int | None = None
+    reencode: bool = False
+    preset: str = "auto"
+    quality: str = "balanced"
+    force: bool = False
+    dry_run: bool = False
+    json: bool = False
+    quiet: bool = False
+    progress: str = "auto"
+
+
+def _split_windows(duration: float, every: str | None,
+                   parts: int | None) -> list[tuple[float, float]]:
+    """Return the ``(start, length)`` window for each part of a split."""
+    if every is None and parts is None:
+        raise KestrelError(
+            "split needs --every or --parts",
+            "use --every 60 for one-minute parts, or --parts 3 for three equal parts")
+    if every is not None and parts is not None:
+        raise KestrelError(
+            "--every and --parts are mutually exclusive",
+            "choose a fixed part length or a number of equal parts")
+    if parts is not None:
+        if isinstance(parts, bool) or not isinstance(parts, int) or not 2 <= parts <= 500:
+            raise KestrelError("--parts must be a whole number between 2 and 500",
+                              "use --parts 3 for three equal parts")
+        length = duration / parts
+        if length < 0.04:
+            raise KestrelError(
+                f"--parts {parts} would make each part shorter than 0.04 seconds",
+                "use fewer parts")
+        return [(index * length, min(length, duration - index * length))
+                for index in range(parts)]
+    try:
+        interval = parse_time(every)
+    except (TypeError, ValueError) as exc:
+        raise KestrelError(f"cannot understand --every {every!r}",
+                          "use seconds or a timestamp such as 30, 0:30 or 5m") from exc
+    if not math.isfinite(interval) or interval <= 0:
+        raise KestrelError("--every must be greater than zero and finite",
+                          "use 30 or 0:30")
+    if interval < 0.04:
+        raise KestrelError("--every must be at least 0.04 seconds",
+                          "use 1 or 0:01")
+    quotient = duration / interval
+    count = math.ceil(quotient)
+    # Binary floating point can report N + 1e-14 for a duration that is an
+    # exact multiple of the interval. Treat that as N parts instead of adding
+    # an empty one, which would then be refused as a tiny tail.
+    epsilon = max(1e-9, abs(quotient) * 1e-15)
+    if count > 1 and quotient - (count - 1) <= epsilon:
+        count -= 1
+    if count < 2:
+        raise KestrelError(
+            f"--every {every} would make only one part from a {duration:g}s clip",
+            "choose a shorter interval, or use --parts 2")
+    if count > 500:
+        raise KestrelError(
+            f"--every {every} would make more than 500 parts from a {duration:g}s clip",
+            "use a longer interval, or --parts N")
+    windows = [(index * interval, min(interval, duration - index * interval))
+               for index in range(count)]
+    # A tiny trailing remainder (a few frames) is not a useful part and often
+    # too short for the container to hold. Refuse before writing any parts.
+    if windows[-1][1] < 0.04:
+        raise KestrelError(
+            f"--every {every} would leave a final part of only "
+            f"{windows[-1][1]:.3g} seconds",
+            "use a slightly shorter interval, or --parts N for equal parts")
+    return windows
+
+
+def _split_args(opts: SplitOptions, output: Path, start: float, length: float) -> list[str]:
+    args: list[str] = []
+    if start:
+        args += ["-ss", f"{start:.6f}"]
+    args += ["-t", f"{length:.6f}", "-i", str(opts.input), "-map", "0",
+             "-c", "copy", str(output)]
+    # As in trim, let the muxer place timestamps: `make_zero` would expose
+    # the keyframe pre-roll and stretch each part past its requested length
+    # (or drop the first frame when `-t` precedes the input).
+    return args
+
+
+def split(engine: Engine, opts: SplitOptions, palette: Palette,
+          probe_info: dict | None = None) -> int:
+    if not opts.reencode and (opts.preset not in (None, "auto")
+                              or opts.quality not in (None, "balanced")):
+        raise KestrelError("--preset and --quality only apply with --reencode",
+                          "add --reencode to transcode each part, or drop the preset")
+    info = _input_info(engine, opts.input, probe_info)
+    if is_still_image(info):
+        raise KestrelError(
+            f"{opts.input.name} is a still image, not a timed clip",
+            "use `kestrel convert` or `kestrel thumb` for still images")
+    duration = info.get("duration") or 0.0
+    if not duration:
+        raise KestrelError(
+            f"{opts.input.name} has no duration",
+            "split needs a timed clip whose length can be read; try `kestrel probe`")
+    suffix = opts.input.suffix.lower()
+    if suffix == ".gif":
+        raise KestrelError(
+            "cannot split a GIF into GIF parts",
+            "convert it to MP4 first, or use `kestrel gif` for a new animation")
+    if suffix not in MEDIA_EXTENSIONS or suffix in {
+            ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}:
+        raise KestrelError(f"cannot split {suffix or 'extensionless'} files",
+                          "use a video or audio file such as clip.mp4 or song.m4a")
+    windows = _split_windows(duration, opts.every, opts.parts)
+    digits = max(3, len(str(len(windows))))
+    outputs: list[tuple[Path, float, float]] = []
+    for index, (start, length) in enumerate(windows, 1):
+        output = opts.outdir / f"{opts.input.stem}-part{index:0{digits}d}{suffix}"
+        _refuse_input_overwrite([opts.input], output)
+        if output.is_dir():
+            raise KestrelError(f"output path is a folder: {output}",
+                              "choose a different output folder")
+        if not opts.dry_run and output.exists() and not opts.force:
+            # Check every part before encoding any of them, so a collision
+            # cannot leave half of the split already written.
+            raise KestrelError(
+                f"{output} already exists",
+                "choose another folder, or pass --force to replace the parts")
+        outputs.append((output, start, length))
+    if not opts.reencode:
+        problem = _stream_copy_problem(info, suffix)
+        if problem:
+            raise KestrelError(problem, "use --reencode to transcode each part")
+    # Only create the destination once the split itself is known to be valid;
+    # a refused request leaves the filesystem untouched.
+    ensure_dir(opts.outdir, "split output folder", create=not opts.dry_run)
+    preset = None
+    if opts.reencode:
+        preset = get_checked(opts.preset)
+        if preset.name == "auto":
+            probe_opts = ConvertOptions(inputs=[opts.input], output=outputs[0][0],
+                                        preset=opts.preset, quality=opts.quality,
+                                        output_is_exact=True)
+            preset = resolve_auto(engine, opts.input, probe_opts, probe_info=info)
+    if opts.dry_run:
+        previews = []
+        for output, start, length in outputs:
+            if opts.reencode:
+                conv = ConvertOptions(
+                    inputs=[opts.input], output=output, preset=preset.name,
+                    quality=opts.quality, start=f"{start:.6f}",
+                    duration=f"{length:.6f}", output_is_exact=True,
+                    force=opts.force, quiet=True, json=True, progress="none")
+                plan = build_plan(engine, opts.input, preset, conv, probe_info=info)
+                commands = [engine.build_command(command) for command in plan.commands]
+            else:
+                commands = [engine.build_command(
+                    _split_args(opts, output, start, length))]
+            previews.append({"output": str(output), "start": start,
+                             "duration": length, "commands": commands})
+        if opts.json:
+            print(json.dumps({"input": str(opts.input), "parts": len(previews),
+                              "dry_run": True, "outputs": previews}, indent=2))
+        elif not opts.quiet:
+            for preview in previews:
+                print("\n".join(preview["commands"]))
+        return 0
+    results = []
+    for index, (output, start, length) in enumerate(outputs, 1):
+        if not opts.json and not opts.quiet:
+            print(f"\n{index}/{len(outputs)}  {output.name}")
+        if opts.reencode:
+            conv = ConvertOptions(
+                inputs=[opts.input], output=output, preset=preset.name,
+                quality=opts.quality, start=f"{start:.6f}",
+                duration=f"{length:.6f}", output_is_exact=True,
+                force=opts.force, quiet=True, json=True,
+                progress="none" if opts.quiet or opts.json else opts.progress)
+            plan = build_plan(engine, opts.input, preset, conv, probe_info=info)
+            result = _execute(engine, plan, conv, palette, silent=True)
+            result.update({"output": str(output), "part": index,
+                           "parts": len(outputs), "start": start,
+                           "duration": length})
+        else:
+            _atomic_run(engine, _split_args(opts, output, start, length), output,
+                        int(length * 1_000_000), palette, opts.force,
+                        "none" if opts.quiet or opts.json else opts.progress)
+            size = output.stat().st_size
+            result = {"input": str(opts.input), "output": str(output),
+                      "part": index, "parts": len(outputs), "start": start,
+                      "duration": length, "size": size,
+                      "size_human": human_bytes(size), "copy": True}
+        results.append(result)
+        if not opts.json and not opts.quiet:
+            print(f"  {palette.green('✓')} {output.name}  {result.get('size_human', '')}"
+                  f"  {palette.dim('stream copy' if not opts.reencode else 're-encoded')}")
+    if opts.json:
+        print(json.dumps({"input": str(opts.input), "parts": len(results),
+                          "outputs": results}, indent=2))
+    elif not opts.quiet:
+        print(f"\n  {palette.amber(f'{len(results)} parts')} {palette.dim('written to')} {opts.outdir}")
     return 0
 
 

@@ -19,7 +19,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from kestrel import completion, config, presets, util  # noqa: E402
-from kestrel.commands import batch_job_is_current, batch_output_paths  # noqa: E402
+from kestrel.commands import (  # noqa: E402
+    _split_windows,
+    batch_job_is_current,
+    batch_output_paths,
+)
 from kestrel.engine import Engine, EngineNotFound, KestrelError  # noqa: E402
 
 ENGINE = os.environ.get("KESTREL_ENGINE")
@@ -151,6 +155,32 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertEqual(_duration_us({"duration": 10}, 8, 5), 2_000_000)
         self.assertEqual(_duration_us({"duration": 10}, 8, None), 2_000_000)
         self.assertEqual(_duration_us({"duration": 0}, 0, 5), 5_000_000)
+
+
+class SplitWindowTests(unittest.TestCase):
+    def test_exact_multiple_does_not_add_an_empty_tail(self):
+        every = 44.59906534367812
+        duration = every * 490
+        windows = _split_windows(duration, repr(every), None)
+        self.assertEqual(len(windows), 490)
+        self.assertAlmostEqual(windows[-1][1], every, places=6)
+
+    def test_tiny_trailing_part_is_refused(self):
+        with self.assertRaises(KestrelError) as caught:
+            _split_windows(10.523, "0.5", None)
+        self.assertIn("final part", str(caught.exception))
+
+    def test_parts_and_every_are_validated(self):
+        for every, parts in ((None, None), ("1", 2), ("0", None),
+                             (None, 1), (None, 501), ("0.01", None)):
+            with self.subTest(every=every, parts=parts):
+                with self.assertRaises(KestrelError):
+                    _split_windows(10, every, parts)
+
+    def test_parts_divide_the_duration_exactly(self):
+        windows = _split_windows(10, None, 4)
+        self.assertEqual([round(length, 6) for _, length in windows],
+                         [2.5, 2.5, 2.5, 2.5])
 
 
 class BatchNamingTests(unittest.TestCase):
@@ -984,6 +1014,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def first_video_fingerprint(self, path: Path) -> str:
+        """Decoded pixels of the first video frame, independent of container."""
+        result = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error",
+            "-i", str(path), "-map", "0:v:0", "-frames:v", "1",
+            "-f", "framemd5", "-",
+        ], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        frames = [line for line in result.stdout.splitlines()
+                  if line and not line.startswith("#")]
+        self.assertTrue(frames, "engine produced no frame fingerprint")
+        return frames[0].rsplit(",", 1)[-1].strip()
+
     def test_version_and_doctor_json(self):
         version = self.run_kestrel("version", "--json")
         self.assertEqual(version.returncode, 0, version.stderr)
@@ -1588,7 +1631,103 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr, name)
             self.assertIn("kestrel: error", result.stderr, name)
 
-    def test_trim_copy(self):
+    def test_trim_copy_with_start_respects_duration(self):
+        out = self.tmp / "cut-start.mp4"
+        result = self.run_kestrel("trim", str(self.sample), "-o", str(out),
+                                  "--start", "0.4", "--duration", "0.3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        duration = self.probe(out)["duration"]
+        # Regression: `make_zero` used to expose the keyframe pre-roll and
+        # stretch a 0.3s cut into most of the remaining clip.
+        self.assertGreater(duration, 0.2)
+        self.assertLess(duration, 0.5)
+
+    def test_trim_copy_without_start_keeps_the_first_frame(self):
+        out = self.tmp / "cut-duration.mp4"
+        result = self.run_kestrel("trim", str(self.sample), "-o", str(out),
+                                  "--duration", "0.5", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Regression: `make_zero` with an input-side `-t` dropped frame zero
+        # and padded the cut to 0.533s for a 0.5s request.
+        self.assertEqual(self.first_video_fingerprint(out),
+                         self.first_video_fingerprint(self.sample))
+        self.assertLess(self.probe(out)["duration"], 0.525)
+
+    def test_split_parts_are_numbered_and_balanced(self):
+        outdir = self.tmp / "split-parts"
+        result = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                  "--parts", "2", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(outdir.glob("sample-part*.mp4"))
+        self.assertEqual([path.name for path in parts],
+                         ["sample-part001.mp4", "sample-part002.mp4"])
+        self.assertEqual(self.first_video_fingerprint(parts[0]),
+                         self.first_video_fingerprint(self.sample))
+        durations = [self.probe(path)["duration"] for path in parts]
+        for value in durations:
+            self.assertGreater(value, 0.4)
+            self.assertLess(value, 0.7)
+        self.assertAlmostEqual(sum(durations), 1.0, delta=0.25)
+
+    def test_split_every_dry_run_writes_nothing(self):
+        outdir = self.tmp / "split-dry"
+        result = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                  "--every", "0.5", "--dry-run", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["parts"], 2)
+        self.assertTrue(all(part["duration"] == 0.5
+                            for part in payload["outputs"]))
+        self.assertFalse(outdir.exists())
+
+    def test_split_refuses_bad_requests_without_writing(self):
+        outdir = self.tmp / "split-bad"
+        cases = [
+            (["--dry-run"], "needs --every or --parts"),
+            (["--parts", "1"], "between 2 and 500"),
+            (["--parts", "2", "--every", "0.5"], "mutually exclusive"),
+            (["--every", "0"], "greater than zero"),
+            (["--every", "0.49"], "final part"),
+            (["--parts", "2", "--preset", "web"], "only apply with --reencode"),
+        ]
+        for extra, expected in cases:
+            with self.subTest(extra=extra):
+                result = self.run_kestrel("split", str(self.sample),
+                                          "-o", str(outdir), *extra)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertFalse(outdir.exists())
+
+    def test_split_refuses_existing_part_before_writing_any(self):
+        outdir = self.tmp / "split-existing"
+        outdir.mkdir()
+        first = outdir / "sample-part001.mp4"
+        first.write_bytes(b"keep me")
+        result = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                  "--parts", "2", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("already exists", result.stderr)
+        self.assertEqual(first.read_bytes(), b"keep me")
+        self.assertFalse((outdir / "sample-part002.mp4").exists())
+
+        forced = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                  "--parts", "2", "--force", "--quiet")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertGreater(first.stat().st_size, len(b"keep me"))
+        self.assertTrue((outdir / "sample-part002.mp4").is_file())
+
+    def test_split_reencode_gives_exact_parts(self):
+        outdir = self.tmp / "split-reencode"
+        result = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                  "--parts", "2", "--reencode", "--preset", "web",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("sample-part001.mp4", "sample-part002.mp4"):
+            duration = self.probe(outdir / name)["duration"]
+            self.assertAlmostEqual(duration, 0.5, delta=0.1)
+        self.assertTrue(self.sample.exists())
+
+
         out = self.tmp / "cut.mp4"
         result = self.run_kestrel("trim", str(self.sample), "-o", str(out),
                                   "--start", "0.2", "--duration", "0.4")

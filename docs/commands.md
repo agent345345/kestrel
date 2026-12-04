@@ -16,6 +16,7 @@ command) forever. `probe` still accepts URLs, which the engine streams.
 - [convert / compress](#convert--compress)
 - [probe](#probe)
 - [trim](#trim)
+- [split](#split)
 - [gif](#gif)
 - [thumb](#thumb)
 - [audio](#audio)
@@ -230,6 +231,28 @@ be an existing folder; duplicate names are disambiguated with the source
 extension instead of overwriting. An explicit output filename needs a media
 extension such as `.mp4`, `.mkv` or `.webm`. A `--start` at or past the end of
 the clip is refused rather than producing an empty cut.
+
+## split
+
+```sh
+kestrel split INPUT -o PARTS/ --parts 3
+kestrel split INPUT -o PARTS/ --every 10:00 [--reencode] [--preset web]
+```
+
+Cuts one timed clip into numbered parts, named after the input
+(`clip-part001.mp4`, `clip-part002.mp4`, …). Choose `--parts N` for N equal
+lengths or `--every T` for fixed-length parts; the two are mutually exclusive.
+Every destination is checked before the first part is written, so an existing
+part refuses the whole split unless `--force` is given, and the output folder
+is not created for a request that is already invalid. The final part always
+has a useful length: a tiny trailing remainder is refused with a hint.
+
+Stream copy is the default: fast and lossless, but each boundary snaps to the
+nearest keyframe. `--reencode` re-encodes each part with `--preset` and
+`--quality` for frame-accurate boundaries. A non-default preset or quality
+without `--reencode` is refused instead of ignored. The input must be a timed
+video or audio clip with a readable duration; GIFs and still images are
+refused with a pointer to `convert`, `gif` or `thumb`.
 
 ## gif
 

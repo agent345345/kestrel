@@ -3,6 +3,7 @@ complete -c kestrel -f -n '__fish_use_subcommand' -a convert
 complete -c kestrel -f -n '__fish_use_subcommand' -a compress
 complete -c kestrel -f -n '__fish_use_subcommand' -a probe
 complete -c kestrel -f -n '__fish_use_subcommand' -a trim
+complete -c kestrel -f -n '__fish_use_subcommand' -a split
 complete -c kestrel -f -n '__fish_use_subcommand' -a gif
 complete -c kestrel -f -n '__fish_use_subcommand' -a thumb
 complete -c kestrel -f -n '__fish_use_subcommand' -a audio
@@ -57,6 +58,7 @@ complete -c kestrel -l no-color
 complete -c kestrel -l no-open
 complete -c kestrel -l normalize
 complete -c kestrel -l once
+complete -c kestrel -l parts
 complete -c kestrel -l port
 complete -c kestrel -l probe
 complete -c kestrel -l progress
@@ -87,9 +89,9 @@ complete -c kestrel -l width
 complete -c kestrel -s f -l force -d 'replace an existing output'
 complete -c kestrel -s o -l output -r -d 'output file or folder'
 complete -c kestrel -l outdir -r -d 'folder for generated outputs'
-complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim gif thumb audio concat batch watch bench' -s p -l preset -x -a 'archive archive-h264 audio auto av1 cinema gif hdr mobile podcast preview social square thumbnail vp9 web web-4k' -d 'conversion preset'
+complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim split gif thumb audio concat batch watch bench' -s p -l preset -x -a 'archive archive-h264 audio auto av1 cinema gif hdr mobile podcast preview social square thumbnail vp9 web web-4k' -d 'conversion preset'
 complete -c kestrel -n '__fish_seen_subcommand_from bench' -l presets -x -a 'archive archive-h264 audio auto av1 cinema gif hdr mobile podcast preview social square thumbnail vp9 web web-4k' -d 'presets to benchmark'
-complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim batch watch concat bench' -s q -l quality -x -a 'high balanced small' -d 'quality target'
+complete -c kestrel -n '__fish_seen_subcommand_from convert compress trim split batch watch concat bench' -s q -l quality -x -a 'high balanced small' -d 'quality target'
 complete -c kestrel -n '__fish_seen_subcommand_from batch' -s j -l workers -r -d 'parallel jobs'
 complete -c kestrel -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
 complete -c kestrel -n '__fish_seen_subcommand_from config' -a 'show path init get set'

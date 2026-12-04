@@ -22,6 +22,7 @@ from .commands import (
     CompareOptions,
     ConcatOptions,
     GifOptions,
+    SplitOptions,
     ThumbOptions,
     TrimOptions,
     WatchOptions,
@@ -31,6 +32,7 @@ from .commands import (
     compare,
     concat,
     gif,
+    split,
     thumb,
     trim,
     watch as watch_media,
@@ -287,6 +289,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--progress", default="auto", choices=MODES)
     p.set_defaults(func=cmd_trim)
 
+    # ------------------------------------------------------------------ split
+    p = add("split", help="cut a clip into equal or fixed-length parts",
+            description="Split a timed clip into numbered parts; stream copy by "
+                        "default, or --reencode for frame-accurate cuts.")
+    p.add_argument("input", metavar="INPUT", type=_path_value)
+    p.add_argument("-o", "--outdir", type=_path_value, default="kestrel-split",
+                   help="folder for the generated parts")
+    p.add_argument("--every", type=_time_value,
+                   help="length of each part, e.g. 30 or 1:00")
+    p.add_argument("--parts", type=int, metavar="N", help="number of equal parts")
+    p.add_argument("--reencode", action="store_true",
+                   help="re-encode each part for exact cuts")
+    p.add_argument("-p", "--preset", default="auto", help="preset for --reencode")
+    p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
+    p.add_argument("-f", "--force", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--quiet", action="store_true")
+    p.add_argument("--progress", default="auto", choices=MODES)
+    p.set_defaults(func=cmd_split)
+
     # -------------------------------------------------------------------- gif
     p = add("gif", help="make a smooth, palette-optimised GIF")
     p.add_argument("input", metavar="INPUT", type=_path_value)
@@ -528,6 +551,17 @@ def cmd_trim(args) -> int:
         start=args.start, end=args.end, duration=args.duration, copy=not args.reencode,
         preset=args.preset, quality=args.quality, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet, progress=args.progress,
+    ), _palette(args))
+
+
+def cmd_split(args) -> int:
+    return split(_engine(args), SplitOptions(
+        input=Path(args.input).expanduser(),
+        outdir=Path(args.outdir).expanduser(),
+        every=args.every, parts=args.parts, reencode=args.reencode,
+        preset=args.preset, quality=args.quality, force=args.force,
+        dry_run=args.dry_run, json=args.json, quiet=args.quiet,
+        progress=args.progress,
     ), _palette(args))
 
 

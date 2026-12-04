@@ -189,8 +189,12 @@ FFmpeg 7.0.2 engine.
   budgeting and a hit/miss report.
 - Atomic output writes, overwrite refusal, dry-run and explain modes.
 - Live progress with ETA, bar/plain/JSON reporters and multi-pass weighting.
-- `trim`, `gif`, `thumb` (single frame, contact sheet, scene picks), `audio`,
-  `concat`, `batch`, `watch`, `compare` (VMAF/SSIM/PSNR) and `bench`.
+- `trim`, `split`, `gif`, `thumb` (single frame, contact sheet, scene picks),
+  `audio`, `concat`, `batch`, `watch`, `compare` (VMAF/SSIM/PSNR) and `bench`.
+- `kestrel split` cuts one clip into numbered equal (`--parts N`) or
+  fixed-length (`--every 30`) parts, checks every destination before writing,
+  and keeps stream copy fast or re-encodes with `--reencode` for exact
+  boundaries.
 - Batch outputs that preserve directory layout and disambiguate duplicate
   stems instead of overwriting one another.
 - Multi-input `convert --outdir` keeps duplicate output names distinct instead
@@ -249,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `trim` stream copy no longer forces `-avoid_negative_ts make_zero`. With a
+  nonzero `--start` that setting exposed the decoder's keyframe pre-roll and
+  could stretch a requested `--duration` into the rest of the clip; with
+  `-t` before the input it could drop the first frame and pad the cut. The
+  muxer keeps its default edit list, so cuts start at the requested frame and
+  respect `--duration`.
 - `--speed` now adjusts size and bitrate targets to the shortened output, and
   a `--duration` longer than the source no longer inflates the budget window.
   An audio target that would need more than 1536 kbit/s is refused. Progress
