@@ -1673,21 +1673,49 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 if not opts.once and opts.settle > 0 and time.time() - stamp < opts.settle:
                     continue
                 entry = processed.get(key, {})
+                stored = entry.get("output")
+                output: Path | None = None
+                if stored:
+                    try:
+                        candidate = Path(stored)
+                        resolved = candidate.resolve()
+                    except (OSError, ValueError):
+                        candidate, resolved = None, None
+                    inside = (resolved is not None
+                              and outdir_resolved in resolved.parents)
+                    duplicated = (resolved is not None
+                                  and owners.get(str(resolved)) not in (None, key))
+                    collides_input = False
+                    if resolved is not None:
+                        for source in found:
+                            try:
+                                if source.resolve() == resolved:
+                                    collides_input = True
+                                    break
+                            except OSError:
+                                continue
+                    if (inside and not duplicated and not collides_input
+                            and candidate is not None and not candidate.is_dir()):
+                        output = candidate
+                    else:
+                        # A state file is ordinary JSON on disk. Never let a
+                        # stale or edited `output` point an encode outside
+                        # this watch's folder or onto one of its inputs.
+                        if resolved is not None and owners.get(str(resolved)) == key:
+                            owners.pop(str(resolved), None)
+                        entry = {}
+                        processed.pop(key, None)
                 changed = entry.get("mtime") != stamp
-                owns_output = (bool(entry.get("output"))
-                               and entry.get("status") in ("done", "error"))
+                owns_output = (bool(output) and entry.get("status") in ("done", "error"))
                 recorded_settings = entry.get("settings")
                 stale = (owns_output and isinstance(recorded_settings, dict)
                          and not _settings_match(recorded_settings, settings))
                 forced = bool(opts.force and entry.get("generation") != generation)
-                missing = bool(entry.get("output")) and not Path(entry["output"]).exists()
+                missing = bool(output) and not output.exists()
                 if not changed and not stale and not forced and not missing:
                     skipped += 1
                     continue
-                stored = entry.get("output")
-                if stored:
-                    output = Path(stored)
-                else:
+                if output is None:
                     output = planned[path]
                     owner = owners.get(str(output.resolve()))
                     if owner not in (None, key):

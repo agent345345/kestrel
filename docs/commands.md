@@ -393,7 +393,10 @@ Polls a folder, converts new or changed media, and keeps state in
 watched folder or one of its parents: either choice would hide every source
 from the scan. A damaged state file (including a
 file that is not UTF-8) is rebuilt
-with a warning instead of stopping the watch. Edited sources are re-encoded even
+with a warning instead of stopping the watch. A recorded output is only reused
+when it resolves inside this output folder and is not one of the watched
+inputs; a stale or edited path is discarded and a safe planned name is chosen.
+Edited sources are re-encoded even
 though an output already exists, as are outputs deleted on disk. Changing the
 preset, quality or size/bitrate target re-encodes files this watch produced; `--force`
 redoes them once even when nothing changed. Outputs Kestrel did not create are

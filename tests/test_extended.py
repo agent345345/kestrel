@@ -3044,6 +3044,43 @@ class ExtendedEndToEndTests(unittest.TestCase):
         recovered = json.loads(state_path.read_text())
         self.assertEqual(len(recovered["processed"]), 1)
 
+    def test_watch_ignores_state_outputs_outside_its_folder(self):
+        inbox = self.tmp / "watch-state-paths"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        other = inbox / "other.mp4"
+        shutil.copy(self.sample, clip)
+        shutil.copy(self.sample, other)
+        precious = self.tmp / "precious.mp4"
+        shutil.copy(self.sample, precious)
+        clip_before = clip.read_bytes()
+        other_before = other.read_bytes()
+        precious_before = precious.read_bytes()
+        outdir = self.tmp / "watch-state-paths-out"
+        outdir.mkdir()
+        settings = {"preset": "mobile", "quality": "balanced",
+                    "target_size": None, "target_bitrate": None}
+        state = {"generation": 1, "processed": {
+            str(clip.resolve()): {
+                "mtime": clip.stat().st_mtime, "status": "done",
+                "output": str(other), "settings": settings},
+            str(other.resolve()): {
+                "mtime": other.stat().st_mtime, "status": "done",
+                "output": str(precious), "settings": settings},
+        }}
+        (outdir / ".kestrel-watch.json").write_text(json.dumps(state))
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile", "--force", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        # State paths are untrusted input: they must not turn a watched source
+        # or an unrelated file into an encode target.
+        self.assertEqual(clip.read_bytes(), clip_before)
+        self.assertEqual(other.read_bytes(), other_before)
+        self.assertEqual(precious.read_bytes(), precious_before)
+        self.assertTrue((outdir / "clip.mp4").exists())
+        self.assertTrue((outdir / "other.mp4").exists())
+
     def test_unwritable_output_folder_is_a_clean_error(self):
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             self.skipTest("root can write to a 0500 folder")
