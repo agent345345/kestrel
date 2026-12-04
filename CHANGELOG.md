@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- If the output path changes while an encode is running (for example another
+  process creates a folder there), the final rename now fails with a clean
+  "cannot write" error and removes the temporary file. It used to leak an
+  `OSError` traceback from `os.replace`.
 - `kestrel studio --dir DIR` now refuses a regular file named `inbox` inside
   DIR with a clean "Studio inbox is not a folder" error. Creating the inbox
   used to raise a bare `FileExistsError` traceback before the server started.

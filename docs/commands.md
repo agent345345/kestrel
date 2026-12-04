@@ -38,6 +38,9 @@ command) forever. `probe` still accepts URLs, which the engine streams.
 ## Global behaviour
 
 - Outputs are written to a sibling temporary file and renamed only on success.
+  If the destination disappears or becomes a folder while a long encode is
+  running, the rename fails with a clean error and the temporary file is
+  removed instead of leaving a traceback.
 - An existing output is refused unless `--force` is passed. `--force` replaces
   ordinary files only: a pipe, socket or device at the output path is refused,
   so a live special file is never silently unlinked.

@@ -187,7 +187,16 @@ def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
         result = _run_engine(engine, command, total_us, palette, mode)
         if not tmp.exists() or tmp.stat().st_size == 0:
             raise KestrelError("the engine produced no output", "check the input with `kestrel probe`")
-        tmp.replace(output)
+        try:
+            tmp.replace(output)
+        except OSError as exc:
+            # Another process can replace the destination with a folder or
+            # remove the folder while a long encode runs. os.replace then
+            # raises a bare OSError; report the changed path instead.
+            raise KestrelError(
+                f"cannot write {output}: {exc.strerror or exc}",
+                "the output path changed during encoding; check the folder and try again",
+            ) from None
         return result
     except BaseException:
         # Also covers Ctrl-C: never leave a partial .kestrel-*.mp4 behind.

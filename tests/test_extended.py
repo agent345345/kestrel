@@ -393,6 +393,51 @@ class AtomicOutputTests(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertEqual(list(tmp.glob(".rendered.kestrel-*")), [])
 
+    def test_replace_failure_is_a_clean_error(self):
+        from kestrel.commands import _atomic_run
+        from kestrel.convert import ConvertOptions, Plan, _execute
+        from kestrel.util import Palette
+
+        tmp = Path(tempfile.mkdtemp(prefix="kestrel-replace-race-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        source = tmp / "clip.mp4"
+        source.write_bytes(b"source")
+
+        class RacingEngine:
+            def __init__(self, destination: Path):
+                self.destination = destination
+
+            def build_command(self, args, progress=True):
+                return ["true", *args]
+
+            def run(self, args, **kwargs):
+                Path(args[-1]).write_bytes(b"encoded")
+                self.destination.mkdir()
+
+        # concat/trim/gif/thumb/audio write through _atomic_run.
+        output = tmp / "atomic.mp4"
+        with self.assertRaises(KestrelError) as caught:
+            _atomic_run(RacingEngine(output), ["-i", str(source), str(output)],
+                        output, 0, Palette(enabled=False), True, "none")
+        self.assertIn("cannot write", caught.exception.message)
+        self.assertIn("changed during encoding", caught.exception.hint)
+        self.assertTrue(output.is_dir())
+        self.assertEqual(list(tmp.glob(".atomic.kestrel-*")), [])
+        output.rmdir()
+
+        # convert writes through _execute's own copy of the rename.
+        output = tmp / "convert.mp4"
+        plan = Plan([["true", "-i", str(source), str(output)]], [1.0],
+                    output, 0, "test encode")
+        opts = ConvertOptions(inputs=[source], output=output, force=True,
+                              quiet=True, progress="none")
+        with self.assertRaises(KestrelError) as caught:
+            _execute(RacingEngine(output), plan, opts, Palette(enabled=False))
+        self.assertIn("cannot write", caught.exception.message)
+        self.assertIn("changed during encoding", caught.exception.hint)
+        self.assertTrue(output.is_dir())
+        self.assertEqual(list(tmp.glob(".convert.kestrel-*")), [])
+
 
 class ConfigTests(unittest.TestCase):
     def setUp(self):

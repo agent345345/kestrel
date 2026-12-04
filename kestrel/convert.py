@@ -1089,7 +1089,15 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         if not tmp.exists() or tmp.stat().st_size == 0:
             raise KestrelError("the engine reported success but produced no output",
                               "the input may be empty; try `kestrel probe`")
-        tmp.replace(output)
+        try:
+            tmp.replace(output)
+        except OSError as exc:
+            # A folder, permission change or removal at the destination while
+            # the encode was running must not escape as a traceback.
+            raise KestrelError(
+                f"cannot write {output}: {exc.strerror or exc}",
+                "the output path changed during encoding; check the folder and try again",
+            ) from None
         reporter.finish(True)
     except BaseException:
         # Also covers Ctrl-C: never leave a partial .kestrel-*.mp4 behind.
