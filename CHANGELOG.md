@@ -49,6 +49,9 @@ FFmpeg 7.0.2 engine.
 - The Studio folder browser skips a broken symlink or a file removed
   mid-listing instead of returning a 500 for the whole folder, and an
   explicitly blank `dir` query is refused instead of listing the home folder.
+- Studio job paths, probe paths, browse folders and upload names that contain a
+  NUL byte are now refused with a 400 and a clear message. Before, the stat or
+  open call raised a raw "embedded null byte" error that escaped as a 500.
 - Studio uploads reserve their file name with an exclusive create, so two
   simultaneous uploads with the same name get `(2)` instead of overwriting
   each other.

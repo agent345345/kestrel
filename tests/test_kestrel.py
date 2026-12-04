@@ -477,6 +477,9 @@ class StudioTests(unittest.TestCase):
             with self.assertRaises(KestrelError) as caught:
                 handler._serve_browse({"dir": ["  "]})
             self.assertIn("must not be empty", caught.exception.message)
+            with self.assertRaises(KestrelError) as caught:
+                handler._serve_browse({"dir": ["bad\x00path"]})
+            self.assertIn("NUL", caught.exception.message)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
@@ -492,6 +495,12 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(second.name, "evil (2).mp4")
             self.assertEqual(first.read_bytes(), b"one")
             self.assertEqual(second.read_bytes(), b"two")
+            from kestrel.engine import KestrelError
+            with self.assertRaises(KestrelError) as caught:
+                app.save_upload("evil\x00.mp4", io.BytesIO(b"x"), 1)
+            self.assertIn("NUL", caught.exception.message)
+            self.assertEqual(sorted(path.name for path in (directory / "inbox").iterdir()),
+                             ["evil (2).mp4", "evil.mp4"])
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 

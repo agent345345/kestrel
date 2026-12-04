@@ -115,6 +115,13 @@ def parse_byte_range(header: str | None, size: int) -> tuple[int, int, int] | No
     return (start, end, 206)
 
 
+def _refuse_nul(value: str, where: str) -> None:
+    """A NUL is not a path byte; refuse it before a stat or open raises."""
+    if "\x00" in value:
+        raise KestrelError(f"{where} contains a NUL character",
+                          "remove the NUL byte and try again")
+
+
 def requested_paths(payload: dict) -> list[Path]:
     """Validate the paths array from a Studio job request."""
     raw = payload.get("paths")
@@ -128,6 +135,7 @@ def requested_paths(payload: dict) -> list[Path]:
         if not isinstance(value, str) or not value.strip():
             raise KestrelError("each path must be a non-empty string",
                               'send {"paths": ["clip.mp4"]}')
+        _refuse_nul(value, "path")
         path = Path(value).expanduser()
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "upload it first or pick another path")
@@ -145,6 +153,7 @@ def requested_probe_path(payload: dict) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise KestrelError("path must be a file path",
                           'send {"path": "clip.mp4"}')
+    _refuse_nul(value, "path")
     return Path(value).expanduser()
 
 
@@ -366,6 +375,7 @@ class Studio:
 
     # --------------------------------------------------------------- uploads
     def save_upload(self, filename: str, stream, length: int) -> Path:
+        _refuse_nul(filename, "upload name")
         name = Path(filename).name
         name = re.sub(r"[^A-Za-z0-9._() \-]+", "_", name).strip() or f"upload-{int(time.time())}"
         stem, suffix = Path(name).stem, Path(name).suffix.lower()
@@ -639,6 +649,7 @@ class Handler(BaseHTTPRequestHandler):
             raise KestrelError("folder path must not be empty",
                               "omit dir to list your home folder")
         requested = (query.get("dir") or [""])[0]
+        _refuse_nul(requested, "folder path")
         base = Path(requested).expanduser() if requested else Path.home()
         if not base.is_dir():
             self._error("not a folder", status=404)

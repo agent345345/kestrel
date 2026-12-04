@@ -859,6 +859,15 @@ class StudioRequestTests(unittest.TestCase):
         self.assertEqual(options["duration"], "0:10")
         self.assertIsNone(options["end"])
 
+    def test_nul_paths_are_refused_cleanly(self):
+        from kestrel.studio import requested_paths, requested_probe_path
+        for call in (lambda: requested_paths({"paths": ["a\x00b.mp4"]}),
+                     lambda: requested_probe_path({"path": "a\x00b.mp4"})):
+            with self.assertRaises(KestrelError) as caught:
+                call()
+            self.assertIn("NUL", caught.exception.message)
+            self.assertTrue(caught.exception.hint)
+
     def test_studio_ui_fields_match_the_script(self):
         text = (ROOT / "kestrel" / "web" / "index.html").read_text(encoding="utf-8")
         ids = set(re.findall(r'id="([A-Za-z0-9_-]+)"', text))
