@@ -689,6 +689,18 @@ def cmd_presets(args) -> int:
 def cmd_config(args) -> int:
     palette = _palette(args)
     as_json = bool(getattr(args, "json", False))
+    # The parser accepts an optional KEY and VALUE for every action so that
+    # `config set KEY VALUE` works. Refuse the combinations that would make
+    # the extra word a silent no-op.
+    if args.action in ("show", "path", "init") and (
+            args.key is not None or args.value is not None):
+        raise KestrelError(
+            f"config {args.action} takes no KEY or VALUE",
+            "use `config get KEY` to inspect one value or `config set KEY VALUE` to change one")
+    if args.action == "get" and args.value is not None:
+        raise KestrelError(
+            "config get takes one KEY",
+            "quote a key without spaces; use `config set KEY VALUE` to change a setting")
     if args.action == "path":
         path = config_mod.config_path()
         print(json.dumps({"path": str(path)}, indent=2) if as_json else path)

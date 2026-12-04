@@ -44,6 +44,10 @@ FFmpeg 7.0.2 engine.
 - `config set studio_host` and `studio --host` reject URLs, paths, `host:port`
   strings and bracketed IPv6 up front instead of storing a value that fails
   when the server tries to bind.
+- `config` actions that take no value refuse a stray word instead of ignoring
+  it: `config show junk`, `config path junk`, `config init junk` and
+  `config get KEY extra` now exit `2`, and a refused `init` does not create
+  the configuration file.
 - `install.sh` requires an absolute `--prefix` and refuses option-like values,
   so a relative prefix such as `..` cannot install outside the intended tree.
 - A NUL character (`\u0000`) in a recipe is refused with a clear message before

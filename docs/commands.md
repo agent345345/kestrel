@@ -509,7 +509,7 @@ audio bitrate and resolution cap.
 ## config
 
 ```sh
-kestrel config [show|path|init|get KEY|set KEY VALUE]
+kestrel config [show|path|init|get [KEY]|set KEY VALUE]
 ```
 
 Reads and writes `~/.config/kestrel/config.toml`. Environment variables and
@@ -531,7 +531,10 @@ defaults; a UTF-8 BOM from a Windows editor is accepted. Only settings that
 change behaviour are stored; unknown keys are
 ignored on load and refused by `config set`. Changes are written atomically,
 so a failed save leaves the previous file intact. Add `--json` to `show`,
-`get`, `set`, `path` or `init` for a parseable document.
+`get`, `set`, `path` or `init` for a parseable document. Actions that take no
+value refuse a stray word instead of ignoring it: `config show junk`,
+`config path junk`, `config init junk` and `config get KEY extra` all exit `2`,
+and a refused `init` does not create the file.
 
 ## studio
 

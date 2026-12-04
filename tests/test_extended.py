@@ -1127,6 +1127,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         path = self.run_kestrel("config", "path", "--json", env=env)
         self.assertEqual(json.loads(path.stdout)["path"], str(config))
 
+    def test_config_actions_refuse_unused_words(self):
+        config = self.tmp / "stray-config.toml"
+        env = {"KESTREL_CONFIG": str(config)}
+        for args in (("config", "show", "junk"),
+                     ("config", "path", "junk"),
+                     ("config", "init", "junk"),
+                     ("config", "get", "quality", "extra")):
+            result = self.run_kestrel(*args, env=env)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("config ", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        # `config init junk` must not create a file before refusing the word.
+        self.assertFalse(config.exists())
+        created = self.run_kestrel("config", "init", env=env)
+        self.assertEqual(created.returncode, 0, created.stderr)
+        self.assertTrue(config.exists())
+
     def test_config_set_unknown_key_has_a_clean_message(self):
         config = self.tmp / "unknown-config.toml"
         result = self.run_kestrel("config", "set", "theme", "dark",
