@@ -179,6 +179,15 @@ class BatchResumeTests(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_unchanged_source_is_current(self):
+        self.previous["output"] = str(self.output)
+        self.assertTrue(batch_job_is_current(self.previous, self.source, self.output))
+
+    def test_output_name_change_is_not_current(self):
+        self.previous["output"] = str(self.output)
+        renamed = self.tmp / "out" / "a" / "clip.mp4"
+        renamed.parent.mkdir()
+        shutil.copy(self.output, renamed)
+        self.assertFalse(batch_job_is_current(self.previous, self.source, renamed))
         self.assertTrue(batch_job_is_current(self.previous, self.source, self.output))
 
     def test_changed_mtime_is_not_current(self):
@@ -2686,6 +2695,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(outputs), 1)
         manifest = json.loads((outdir / "kestrel-batch.json").read_text())
         self.assertEqual(len(manifest["jobs"]), 1)
+
+    def test_batch_resume_reacts_to_output_name_shifts(self):
+        inbox = self.tmp / "batch-shift"
+        (inbox / "a").mkdir(parents=True)
+        clip_a = inbox / "a" / "clip.mp4"
+        shutil.copy(self.sample, clip_a)
+        outdir = self.tmp / "batch-shift-out"
+        first = self.run_kestrel("batch", str(clip_a), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(json.loads(first.stdout)["results"][0]["status"], "done")
+        self.assertTrue((outdir / "clip.mp4").exists())
+        # Adding a sibling with the same name changes the layout of every
+        # output. Resume must not skip the first job in its old location.
+        (inbox / "b").mkdir()
+        clip_b = inbox / "b" / "clip.mp4"
+        shutil.copy(self.sample, clip_b)
+        second = self.run_kestrel("batch", str(clip_a), str(clip_b),
+                                  "-o", str(outdir), "-p", "mobile",
+                                  "--resume", "--json", "-j", "1")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        statuses = [item["status"] for item in json.loads(second.stdout)["results"]]
+        self.assertEqual(statuses, ["done", "done"])
+        self.assertTrue((outdir / "a" / "clip.mp4").exists())
+        self.assertTrue((outdir / "b" / "clip.mp4").exists())
+        third = self.run_kestrel("batch", str(clip_a), str(clip_b),
+                                 "-o", str(outdir), "-p", "mobile",
+                                 "--resume", "--json", "-j", "1")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual([item["status"] for item in json.loads(third.stdout)["results"]],
+                         ["skipped", "skipped"])
 
     def test_batch_recovers_from_corrupt_manifest(self):
         inbox = self.tmp / "batch-corrupt"

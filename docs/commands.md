@@ -348,9 +348,11 @@ Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
 and with `--resume` skips jobs already recorded as done. Inputs may be files,
 quoted globs, or a folder, which expands to the media files directly inside it
 (subfolders need a glob such as `'clips/**/*.mov'`). Resume is make-like:
-the output must still exist, the source's size and modification time must
+the output must still exist at the same path, the source's size and
+modification time must
 match the recorded run, and the preset, quality and size/bitrate target must
-still be the same, so edited files or changed settings are encoded again. `--force`
+still be the same, so edited files, changed settings or a shifted generated
+name are encoded again. `--force`
 overrides `--resume` and redoes every job. If the manifest is damaged
 (including a file that is not UTF-8) or contains invalid entries, Kestrel
 warns and rebuilds it instead of failing.

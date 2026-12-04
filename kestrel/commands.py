@@ -1268,6 +1268,19 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
     """
     if not isinstance(previous, dict) or previous.get("status") != "done" or not output.exists():
         return False
+    # The same input can gain a different output name when another source is
+    # added to the run (for example a/ clip.mp4 becoming out/a/clip.mp4).
+    # Skipping then would report success while the expected file is missing.
+    # A very old manifest without an output field keeps its prior behaviour.
+    recorded_output = previous.get("output")
+    if recorded_output is not None:
+        if not isinstance(recorded_output, str) or not recorded_output:
+            return False
+        try:
+            if Path(recorded_output).resolve() != output.resolve():
+                return False
+        except OSError:
+            return False
     if settings is not None:
         recorded = previous.get("settings")
         if isinstance(recorded, dict) and not _settings_match(recorded, settings):

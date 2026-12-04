@@ -63,6 +63,10 @@ FFmpeg 7.0.2 engine.
 - Local inputs must now be regular files. A folder, FIFO or device node is
   refused before probing, so passing a named pipe can no longer block the
   command forever. URLs are still accepted by `probe`.
+- Batch resume now re-encodes when a job's generated output name has changed,
+  for example after a same-named source is added to another folder. It used to
+  skip the job because the old output still existed, leaving the expected new
+  file missing.
 - `convert --log` now checks the destination before encoding: a folder path, a
   path whose parent is a file, or a path that would overwrite an input,
   subtitle file or output is refused before any media is written, instead of
