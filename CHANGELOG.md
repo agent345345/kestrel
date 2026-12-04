@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Stream-copy `concat` now refuses a source whose name contains a newline or
+  carriage return, because FFmpeg's line-based concat list cannot represent it
+  and used to fail with a misleading "corrupt file" hint. The error suggests
+  renaming the file or `--reencode`, which passes names directly.
 - Probe reports with the wrong structure (a top-level list, non-object streams,
   non-object tags, side data or chapters) are refused as malformed metadata
   with a hint to check `KESTREL_PROBE`, instead of crashing with an

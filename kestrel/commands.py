@@ -1092,6 +1092,14 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 f"concat list {opts.inputs[0].name} needs at least two paths",
                 "add another media path to the list, one per line")
         raise KestrelError("concat needs at least two inputs", "pass several files, or a .txt list")
+    if not opts.reencode:
+        for path in inputs:
+            if "\n" in str(path) or "\r" in str(path):
+                raise KestrelError(
+                    "cannot stream-copy a file with a line break in its name: "
+                    f"{path.name!r}",
+                    "rename the file, or use --reencode, which joins without "
+                    "a concat list")
     if opts.output:
         folder = opts.output.expanduser()
         output = folder / "concat.mp4" if opts.output_is_dir else folder

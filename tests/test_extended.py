@@ -3388,6 +3388,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertAlmostEqual(self.probe(out)["duration"], 2.0, delta=0.3)
 
+    def test_concat_stream_copy_refuses_line_breaks_in_names(self):
+        for name in ("line\nbreak.mp4", "carriage\rreturn.mp4"):
+            path = self.tmp / name
+            shutil.copy(self.sample, path)
+            result = self.run_kestrel("concat", str(path), str(path),
+                                      "-o", str(self.tmp / "line-break.mp4"),
+                                      "--force")
+            self.assertEqual(result.returncode, 2, (name, result.stderr))
+            self.assertIn("line break", result.stderr, name)
+            self.assertIn("--reencode", result.stderr, name)
+            self.assertNotIn("Invalid data", result.stderr, name)
+            self.assertNotIn("Traceback", result.stderr, name)
+        # The suggested alternative passes names directly to the filter graph,
+        # so it must actually work for the same file.
+        newline = self.tmp / "line\nbreak.mp4"
+        joined = self.tmp / "line-break-join.mp4"
+        result = self.run_kestrel("concat", str(newline), str(newline),
+                                  "-o", str(joined), "--reencode", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(joined.stat().st_size, 0)
+
     def test_concat_creates_output_folder(self):
         second = self.tmp / "nested-second.mp4"
         shutil.copy(self.sample, second)

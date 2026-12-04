@@ -377,7 +377,10 @@ is accepted. A missing list, a directory
 named like one, or a file that is not UTF-8 text is refused with a clear error
 instead of crashing. An empty or one-entry list says it needs at least two
 paths, a missing entry names the file, and a folder entry is refused as not a
-media file. Missing output
+media file. Stream copy cannot represent a file name containing a newline or
+carriage return because the concat list is line-based; such a name is refused
+with a hint to rename it or use `--reencode`, which passes the names directly.
+Missing output
 folders are created automatically, and the output filename needs a video or
 audio container such as `.mp4`, `.mkv`, `.webm`, `.mov` or `.m4a`. The list and
 every input are checked before encoding starts.
