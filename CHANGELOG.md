@@ -127,6 +127,12 @@ FFmpeg 7.0.2 engine.
   treated as unknown. Turning it into microseconds used to raise
   `OverflowError` and abort a `convert`, `trim` or `concat` plan with a
   traceback; the command now proceeds with no duration information.
+- A hand-edited config with `studio_port = inf`, a huge `1e400`, or another
+  non-finite TOML float no longer prints an `OverflowError` traceback.
+  Integer settings now require a whole number: `true` is no longer silently
+  read as `1`, and `2.9` is no longer truncated to `2`. Such a config produces
+  the usual warning, `config show` falls back to the safe default, and
+  `config set` rewrites a clean file.
 - Batch, watch, Studio and recipe outputs are now exact paths. If a folder
   (or a symlink to one) already occupies the computed output name, the job is
   refused instead of silently writing a generated file inside that folder —

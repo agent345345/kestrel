@@ -517,7 +517,9 @@ Reads and writes `~/.config/kestrel/config.toml`. Environment variables and
 command-line flags still win. Keys: `preset`, `quality`, `workers`,
 `output_dir`, `studio_dir`, `studio_port`, `studio_host`, `progress`. Values
 are checked when set: `workers` must be 1–64, `studio_port` 1–65535, and
-`preset`, `quality` and `progress` must name supported values. Preset aliases
+`preset`, `quality` and `progress` must name supported values. `workers` and
+`studio_port` must be whole numbers; a TOML boolean, fraction or infinity is
+refused instead of being coerced to `1` or truncated. Preset aliases
 such as `webm` or `mp3` are accepted and stored under their canonical name.
 Enumerated values are case-insensitive and surrounding whitespace is ignored,
 so `" WEB "` becomes `web` and a pasted path cannot silently gain a trailing

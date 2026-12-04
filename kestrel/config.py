@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import os
 import re
 import tempfile
@@ -208,9 +209,16 @@ def validate_value(key: str, value: Any) -> Any:
             return False
         raise ValueError(f"{key} expects true or false")
     if isinstance(default, int):
+        # TOML has booleans, floats, infinities and NaN even though these keys
+        # are whole numbers. Refuse them instead of silently turning `true`
+        # into 1 or truncating 2.9 to 2.
+        if isinstance(value, bool):
+            raise ValueError(f"{key} expects a whole number, not true or false")
+        if isinstance(value, float) and (not math.isfinite(value) or not value.is_integer()):
+            raise ValueError(f"{key} expects a whole number")
         try:
             number = int(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"{key} expects an integer") from None
         if key == "workers" and not 1 <= number <= 64:
             raise ValueError("workers must be between 1 and 64")

@@ -503,6 +503,25 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.load()
 
+    def test_whole_number_settings_refuse_floats_and_booleans(self):
+        for body in ('studio_port = inf\n', 'workers = 1e400\n', 'workers = nan\n',
+                     'workers = 2.9\n', 'studio_port = 8765.9\n',
+                     'studio_port = true\n', 'workers = false\n'):
+            self.path.write_text(body, encoding="utf-8")
+            with self.assertRaises(ValueError, msg=body) as caught:
+                config.load()
+            self.assertIn("whole number", str(caught.exception), body)
+            self.assertNotIsInstance(caught.exception, OverflowError, body)
+        self.path.write_text('workers = 3.0\n', encoding="utf-8")
+        self.assertEqual(config.load()["workers"], 3)
+
+    def test_set_repairs_a_config_with_unusable_numbers(self):
+        self.path.write_text('studio_port = inf\nworkers = 2.9\n', encoding="utf-8")
+        config.set_value("workers", "3")
+        values = config.load()
+        self.assertEqual(values["workers"], 3)
+        self.assertEqual(values["studio_port"], config.DEFAULTS["studio_port"])
+
     def test_bom_from_a_windows_editor_is_accepted(self):
         self.path.write_bytes(b'\xef\xbb\xbfworkers = 3\nquality = "small"\n')
         values = config.load()
@@ -1197,6 +1216,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, action)
             self.assertIn("cannot read", result.stderr, action)
             self.assertNotIn("Traceback", result.stderr, action)
+
+    def test_config_with_infinite_number_warns_and_can_be_repaired(self):
+        config = self.tmp / "infinite-config.toml"
+        config.write_text("studio_port = inf\n", encoding="utf-8")
+        env = {"KESTREL_CONFIG": str(config)}
+        shown = self.run_kestrel("config", "show", env=env)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("whole number", shown.stderr)
+        self.assertIn("8765", shown.stdout)
+        self.assertNotIn("Traceback", shown.stderr)
+        repaired = self.run_kestrel("config", "set", "workers", "3", env=env)
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertNotIn("Traceback", repaired.stderr)
+        values = config.read_text(encoding="utf-8")
+        self.assertIn("studio_port = 8765", values)
+        self.assertIn("workers = 3", values)
 
     def test_config_json_round_trip(self):
         config = self.tmp / "kestrel-config.toml"
