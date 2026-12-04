@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Probe text fields with the wrong type (format and codec names, profile, pixel
+  format, colour tags, language and title) are treated as unknown and shown as
+  `?` instead of raising `AttributeError` in the report or compatibility notes.
 - Stream-copy `concat` now refuses a source whose name contains a newline or
   carriage return, because FFmpeg's line-based concat list cannot represent it
   and used to fail with a misleading "corrupt file" hint. The error suggests

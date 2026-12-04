@@ -1417,6 +1417,35 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("KESTREL_PROBE", result.stderr, payload)
             self.assertNotIn("Traceback", result.stderr, payload)
 
+    def test_probe_tolerates_wrong_scalar_types(self):
+        probe = self.tmp / "scalar-probe"
+        probe.write_text("#!/bin/sh\nprintf '%s\\n' \"$FAKE_PROBE_JSON\"\n")
+        probe.chmod(0o755)
+        cases = [
+            ('{"format": {"format_name": ["mp4"]}, "streams": []}',
+             ("format",), None),
+            ('{"format": {"format_long_name": {"x": 1}}, "streams": []}',
+             ("container",), "?"),
+            ('{"format": {}, "streams": [{"codec_type": "video", '
+             '"codec_name": ["h264"]}]}', ("video", "codec"), "?"),
+            ('{"format": {}, "streams": [{"codec_type": "audio", '
+             '"codec_name": ["aac"]}]}', ("audio", "codec"), "?"),
+            ('{"format": {}, "streams": [{"codec_type": "video", '
+             '"codec_name": "h264", "tags": {"language": ["en"]}}]}',
+             ("video", "language"), None),
+        ]
+        for payload, keys, expected in cases:
+            result = self.run_kestrel(
+                "probe", str(self.sample), "--json",
+                env={"KESTREL_PROBE": str(probe),
+                     "FAKE_PROBE_JSON": payload})
+            self.assertEqual(result.returncode, 0, (payload, result.stderr))
+            self.assertNotIn("Traceback", result.stderr, payload)
+            value = json.loads(result.stdout)
+            for key in keys:
+                value = value[key]
+            self.assertEqual(value, expected, payload)
+
     def test_huge_metadata_duration_does_not_crash_convert(self):
         probe = self.tmp / "huge-duration-probe"
         probe.write_text(

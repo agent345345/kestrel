@@ -86,7 +86,13 @@ def _rotation(stream: dict) -> int | None:
         return None
 
 
+def _text(value) -> str | None:
+    """Keep a probe string field only when it really is a string."""
+    return value if isinstance(value, str) else None
+
+
 def _format_name(value: str | None) -> str:
+    value = _text(value)
     if not value:
         return "?"
     aliases = {
@@ -187,8 +193,9 @@ def summarize(engine: Engine, path: Path | str) -> dict:
     result = {
         "path": str(path),
         "name": name,
-        "container": fmt.get("format_long_name") or _format_name(fmt.get("format_name")),
-        "format": fmt.get("format_name"),
+        "container": (_text(fmt.get("format_long_name"))
+                      or _format_name(fmt.get("format_name"))),
+        "format": _text(fmt.get("format_name")),
         "duration": duration,
         "duration_human": human_duration(duration),
         "size": size,
@@ -200,9 +207,9 @@ def summarize(engine: Engine, path: Path | str) -> dict:
         "subtitles": len(subtitles),
         "subtitle_tracks": [
             {
-                "codec": item.get("codec_name") or "?",
-                "language": (item.get("tags") or {}).get("language"),
-                "title": (item.get("tags") or {}).get("title"),
+                "codec": _text(item.get("codec_name")) or "?",
+                "language": _text((item.get("tags") or {}).get("language")),
+                "title": _text((item.get("tags") or {}).get("title")),
             }
             for item in subtitles
         ],
@@ -211,36 +218,36 @@ def summarize(engine: Engine, path: Path | str) -> dict:
     if video:
         tags = video.get("tags") or {}
         result["video"] = {
-            "codec": video.get("codec_name") or "?",
-            "codec_long": video.get("codec_long_name"),
-            "profile": video.get("profile"),
+            "codec": _text(video.get("codec_name")) or "?",
+            "codec_long": _text(video.get("codec_long_name")),
+            "profile": _text(video.get("profile")),
             "width": _int(video.get("width")),
             "height": _int(video.get("height")),
             "fps": _fps(video.get("avg_frame_rate")) or _fps(video.get("r_frame_rate")),
-            "pix_fmt": video.get("pix_fmt"),
+            "pix_fmt": _text(video.get("pix_fmt")),
             "bitrate": _int(video.get("bit_rate")),
             "frames": _int(video.get("nb_frames")),
             "duration": _float(video.get("duration")),
-            "hdr": video.get("color_transfer") in ("smpte2084", "arib-std-b67"),
-            "color_transfer": video.get("color_transfer"),
-            "color_primaries": video.get("color_primaries"),
-            "color_space": video.get("color_space"),
-            "color_range": video.get("color_range"),
+            "hdr": _text(video.get("color_transfer")) in ("smpte2084", "arib-std-b67"),
+            "color_transfer": _text(video.get("color_transfer")),
+            "color_primaries": _text(video.get("color_primaries")),
+            "color_space": _text(video.get("color_space")),
+            "color_range": _text(video.get("color_range")),
             "rotation": _rotation(video),
-            "language": tags.get("language"),
-            "title": tags.get("title"),
+            "language": _text(tags.get("language")),
+            "title": _text(tags.get("title")),
         }
     if audio:
         tags = audio.get("tags") or {}
         result["audio"] = {
-            "codec": audio.get("codec_name") or "?",
-            "codec_long": audio.get("codec_long_name"),
+            "codec": _text(audio.get("codec_name")) or "?",
+            "codec_long": _text(audio.get("codec_long_name")),
             "sample_rate": _sample_rate(audio.get("sample_rate")),
             "channels": _channels(audio.get("channels")),
-            "layout": audio.get("channel_layout"),
+            "layout": _text(audio.get("channel_layout")),
             "bitrate": _int(audio.get("bit_rate")),
-            "language": tags.get("language"),
-            "title": tags.get("title"),
+            "language": _text(tags.get("language")),
+            "title": _text(tags.get("title")),
         }
     result["compatibility"] = compatibility(result)
     return result
@@ -248,11 +255,13 @@ def summarize(engine: Engine, path: Path | str) -> dict:
 
 def compatibility(info: dict) -> dict:
     """A short, opinionated playability note for the 90% case."""
-    video = info.get("video") or {}
-    audio = info.get("audio") or {}
-    container = (info.get("format") or "").lower()
-    codec = (video.get("codec") or "").lower()
-    acodec = (audio.get("codec") or "").lower()
+    video = info.get("video")
+    video = video if isinstance(video, dict) else {}
+    audio = info.get("audio")
+    audio = audio if isinstance(audio, dict) else {}
+    container = str(info.get("format") or "").lower()
+    codec = str(video.get("codec") or "").lower()
+    acodec = str(audio.get("codec") or "").lower()
     suffix = _suffix(str(info.get("path") or ""))
     notes: list[str] = []
     score = 100
