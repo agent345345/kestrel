@@ -47,7 +47,8 @@ No command will replace one of its own input files with an output, even when
   checked the same way. `--grid ""` is refused while a bare `--grid` keeps
   its documented 3x3 default.
 - `--dry-run` describes the planned work and does not encode or create output
-  folders. It still refuses an existing file where a folder is required. With
+  folders. It still refuses an existing file where a folder is required,
+  including an ancestor of a folder that does not exist yet. With
   `--json`, the document is the only thing on stdout so tools can parse it.
 - For every command with a time window, `--end` and `--duration` are two ways
   to set the stop point and cannot be combined; passing both is refused.

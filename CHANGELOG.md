@@ -38,6 +38,8 @@ FFmpeg 7.0.2 engine.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.
+- Dry runs now also refuse a missing output folder whose nearest existing
+  ancestor is a file, matching what the real run would fail on later.
 - `compare --metric psnr` reports an identical pair as `inf` instead of
   failing with "the engine returned no score"; finite PSNR values still parse.
 - An explicitly empty `config get` key or `presets` name is refused instead of

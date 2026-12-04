@@ -51,7 +51,13 @@ def ensure_dir(path: Path, label: str = "output folder", create: bool = True) ->
     filesystem; dry runs use it to catch a file where a folder belongs.
     """
     if not create:
-        if path.exists() and not path.is_dir():
+        # Walk up to the nearest existing ancestor: a missing folder path is
+        # fine for a dry run, but an ancestor that is a file can never become
+        # one, so previewing it must fail just like the real run would.
+        probe = path
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        if probe.exists() and not probe.is_dir():
             raise KestrelError(f"{label} is not a folder: {path}",
                               "remove the file or choose a different path")
         return

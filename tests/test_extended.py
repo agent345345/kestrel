@@ -1058,6 +1058,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("not a folder", result.stderr, args)
             self.assertNotIn("Traceback", result.stderr, args)
 
+        nested = [
+            ("convert", str(self.sample), "-o", str(blocker / "sub" / "out.mp4"),
+             "-p", "web"),
+            ("trim", str(self.sample), "-o", str(blocker / "sub" / "out.mp4"),
+             "--duration", "0.2"),
+            ("gif", str(self.sample), "-o", str(blocker / "sub" / "out.gif"),
+             "--duration", "0.2"),
+            ("thumb", str(self.sample), "-o", str(blocker / "sub" / "out.jpg")),
+            ("audio", str(self.sample), "-o", str(blocker / "sub" / "out.m4a")),
+            ("concat", str(self.sample), str(self.sample),
+             "-o", str(blocker / "sub" / "out.mp4")),
+            ("batch", str(self.sample), "-o", str(blocker / "sub")),
+            ("watch", str(watch_in), "-o", str(blocker / "sub"), "--once"),
+        ]
+        for args in nested:
+            result = self.run_kestrel(*args, "--dry-run")
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("not a folder", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
     def test_trailing_slash_output_creates_a_folder(self):
         root = self.tmp / "slash-output"
         sample = str(self.sample)
