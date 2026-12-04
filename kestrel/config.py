@@ -187,6 +187,8 @@ def validate_value(key: str, value: Any) -> Any:
     # not create a folder that differs only by invisible whitespace, and the
     # enumerated values are case-insensitive like the CLI's own choices.
     text = str(value).strip()
+    if "\x00" in text:
+        raise ValueError(f"{key} must not contain a NUL character")
     if key in ("preset", "quality", "progress"):
         text = text.lower()
     if key == "preset":

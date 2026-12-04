@@ -48,9 +48,11 @@ recipe are resolved against the
 recipe file, not the caller's working directory. Path fields (`input`,
 `output` and per-step paths) and string options such as `hw`, `flip`,
 `subtitle_file` and `grid` must not be blank; omit a field to use its
-default rather than setting it to an empty string. Recipes are UTF-8 JSON; a
-UTF-8 BOM from a Windows editor is accepted, but other encodings are refused
-with a clear error.
+default rather than setting it to an empty string. A NUL character (`\u0000`)
+anywhere in the recipe is refused before any work starts: it cannot appear in
+a file name or a process argument. Recipes are UTF-8 JSON; a UTF-8 BOM from a
+Windows editor is accepted, but other encodings are refused with a clear
+error.
 
 `$work` is a fresh temporary directory, created for the run and removed at the
 end unless `--keep-work` is passed. Intermediate files should go there.

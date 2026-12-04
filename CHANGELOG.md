@@ -35,6 +35,9 @@ FFmpeg 7.0.2 engine.
   when the server tries to bind.
 - `install.sh` requires an absolute `--prefix` and refuses option-like values,
   so a relative prefix such as `..` cannot install outside the intended tree.
+- A NUL character (`\u0000`) in a recipe is refused with a clear message before
+  any step runs, instead of surfacing as `embedded null byte` or an `lstat`
+  error midway through the pipeline. Config values refuse NUL as well.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.

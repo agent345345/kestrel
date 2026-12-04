@@ -503,7 +503,9 @@ are checked when set: `workers` must be 1–64, `studio_port` 1–65535, and
 such as `webm` or `mp3` are accepted and stored under their canonical name.
 Enumerated values are case-insensitive and surrounding whitespace is ignored,
 so `" WEB "` becomes `web` and a pasted path cannot silently gain a trailing
-space. Config key names are trimmed too. `studio_host` must be a bindable name or address: a hostname, an IPv4
+space. Config key names are trimmed too. A NUL character is refused in a
+config value, since it cannot be used in a folder or host name. `studio_host`
+must be a bindable name or address: a hostname, an IPv4
 literal, or an IPv6 literal written without brackets. URLs, paths and
 `host:port` strings are refused, as are blank values. Empty
 `output_dir` and `studio_dir` mean use the built-in default. A hand-edited

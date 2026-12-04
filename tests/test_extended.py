@@ -322,6 +322,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), before)
         self.assertEqual(list(self.tmp.glob(".config.toml.*")), [])
 
+    def test_nul_characters_are_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            config.set_value("output_dir", "a\x00b")
+        self.assertIn("NUL", str(caught.exception))
+        self.path.write_text('output_dir = "a\\u0000b"\n', encoding="utf-8")
+        with self.assertRaises(ValueError) as caught:
+            config.load()
+        self.assertIn("NUL", str(caught.exception))
+        values = config.load(strict=False)
+        self.assertEqual(values["output_dir"], config.DEFAULTS["output_dir"])
+
     def test_set_alias_and_types(self):
         config.set_value("output", "/tmp/out")
         config.set_value("workers", "7")
@@ -3335,6 +3346,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
             result = self.run_kestrel("recipe", str(recipe), "--dry-run")
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn(needle, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_recipe_refuses_nul_characters(self):
+        cases = [
+            {"input": str(self.sample),
+             "steps": [{"op": "engine", "args": ["-i", "{input}", "arg\u0000x"],
+                        "output": str(self.tmp / "nul.mp4")}]},
+            {"input": str(self.sample),
+             "vars": {"name": "out\u0000put"},
+             "steps": [{"op": "convert", "preset": "web",
+                        "output": str(self.tmp / "nul-var.mp4")}]},
+            {"input": str(self.sample),
+             "steps": [{"op": "convert", "preset": "web",
+                        "metadata": ["title=a\u0000b"],
+                        "output": str(self.tmp / "nul-meta.mp4")}]},
+        ]
+        for index, document in enumerate(cases):
+            recipe = self.tmp / f"nul-{index}.json"
+            recipe.write_text(json.dumps(document))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("contains a NUL character", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
     def test_recipe_refuses_blank_path_fields(self):

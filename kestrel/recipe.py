@@ -42,6 +42,22 @@ def validate_variable_name(name: str, where: str = "variable") -> None:
             "start with a letter or underscore and use only letters, digits and underscores")
 
 
+def _reject_nul(value) -> None:
+    """Refuse NUL characters before a path or engine argument can reach execve."""
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise KestrelError(
+                "recipe contains a NUL character",
+                "remove \\u0000 escapes from paths, variables and step arguments")
+    elif isinstance(value, list):
+        for item in value:
+            _reject_nul(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _reject_nul(key)
+            _reject_nul(item)
+
+
 def _expand(value, variables: dict[str, str]):
     if isinstance(value, str):
         def replace(match):
@@ -121,6 +137,8 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
                           "recipes are JSON; see docs/recipes.md") from exc
     if not isinstance(recipe, dict) or "steps" not in recipe:
         raise KestrelError("a recipe needs a `steps` list", "see docs/recipes.md for the format")
+    _reject_nul(recipe)
+    _reject_nul(cli_vars)
     raw_vars = recipe.get("vars") or {}
     if not isinstance(raw_vars, dict):
         raise KestrelError("recipe vars must be an object",
