@@ -1972,7 +1972,7 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
             output = Path(tmp) / f"{preset.name}{preset.container}"
             conv = ConvertOptions(
                 inputs=[opts.input], output=output, preset=preset.name,
-                quality=opts.quality, duration=f"{opts.seconds:g}", resolution=opts.resolution,
+                quality=opts.quality, resolution=opts.resolution,
                 force=True, quiet=True, json=True, progress="none",
             )
             requested = preset.name
@@ -1982,6 +1982,10 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
                     preset = resolve_auto(engine, opts.input, conv)
                     conv.preset = preset.name
                     conv.output = Path(tmp) / f"{preset.name}{preset.container}"
+                # A still-frame preset takes one frame and refuses a time
+                # window; the sample length only applies to timed outputs.
+                if preset.kind != "thumbnail":
+                    conv.duration = f"{opts.seconds:g}"
                 plan = build_plan(engine, opts.input, preset, conv)
                 result = _execute(engine, plan, conv, palette, silent=True)
                 results.append({"preset": preset.name, "requested": requested,

@@ -3112,6 +3112,12 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(bench.returncode, 0, bench.stderr)
         rows = json.loads(bench.stdout)
         self.assertEqual(rows[0]["preset"], "preview")
+        still_bench = self.run_kestrel("bench", str(self.sample), "--presets", "thumbnail",
+                                       "--seconds", "0.4", "--json")
+        self.assertEqual(still_bench.returncode, 0, still_bench.stderr)
+        still_rows = json.loads(still_bench.stdout)
+        self.assertEqual(still_rows[0]["preset"], "thumbnail")
+        self.assertNotIn("error", still_rows[0])
 
     def test_compare_scales_a_same_aspect_delivery_encode(self):
         small = self.tmp / "compare-small.mp4"

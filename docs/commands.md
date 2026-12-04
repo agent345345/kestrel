@@ -463,9 +463,10 @@ input, an empty `--resolution` or a malformed size is refused once up front
 instead of repeating the same failure for every preset. `auto` is
 resolved against the input first, so an audio-only file benchmarks the audio
 preset instead of failing for a missing video track; the JSON row records both
-the requested name (`auto`) and the resolved preset. A preset that cannot
-encode the input is reported as `failed`; the exit code is `1` if any selected
-preset failed.
+the requested name (`auto`) and the resolved preset. The `thumbnail` preset
+benchmarks a single still frame, so the sample length does not apply to it. A
+preset that cannot encode the input is reported as `failed`; the exit code is
+`1` if any selected preset failed.
 
 ## doctor
 

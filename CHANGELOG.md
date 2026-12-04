@@ -44,6 +44,9 @@ FFmpeg 7.0.2 engine.
 - Studio uploads reserve their file name with an exclusive create, so two
   simultaneous uploads with the same name get `(2)` instead of overwriting
   each other.
+- `bench --presets thumbnail` now benchmarks a still frame instead of always
+  failing with "--start/--end/--duration do not apply to a still frame"; the
+  sample length is applied only to timed presets.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.
