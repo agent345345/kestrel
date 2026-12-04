@@ -302,7 +302,9 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
   image extension such as `.jpg`, `.png` or `.webp`. The input must have a
   video track; sound-only files belong to `audio`. A still-image input is
   resized directly; `--at` and the contact-sheet options (`--grid`, `--every`,
-  `--smart`) are refused because the image has only one frame.
+  `--smart`) are refused because the image has only one frame. A tile count
+  must be between 1 and 100; a zero, negative or blank count is refused,
+  including when it comes from a recipe, instead of silently making one frame.
 - `--progress auto|bar|plain|json|none` also works here, which is useful for
   a large contact sheet; a single frame is too short to show a bar.
 

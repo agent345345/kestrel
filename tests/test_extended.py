@@ -4880,6 +4880,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("recipe", str(valid), "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_recipe_refuses_zero_grid_instead_of_single_frame(self):
+        recipe = self.tmp / "zero-grid.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "thumb", "grid": 0,
+                       "output": str(self.tmp / "zero-grid.jpg")}],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("grid must be between 1 and 100", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod
         from kestrel.util import Palette

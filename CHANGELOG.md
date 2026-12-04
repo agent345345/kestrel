@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A recipe contact-sheet step with `grid: 0` (or another invalid tile count)
+  is now refused instead of silently making a single thumbnail. `_parse_grid`
+  only defaults when the grid is absent, so explicit zero, negative and blank
+  counts fail cleanly.
 - Probe text fields with the wrong type (format and codec names, profile, pixel
   format, colour tags, language and title) are treated as unknown and shown as
   `?` instead of raising `AttributeError` in the report or compatibility notes.

@@ -659,7 +659,7 @@ class ThumbOptions:
 
 
 def _parse_grid(value: str | int | None, duration: float) -> tuple[int, int]:
-    if not value:
+    if value is None:
         return 3, 3
     text = str(value).lower().strip()
     if "x" in text:
@@ -696,10 +696,10 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         _time_arg(opts.at, "--at")
     if opts.every is not None:
         _time_arg(opts.every, "--every")
-    if opts.at and (opts.grid or opts.every or opts.smart):
+    if opts.at and (opts.grid is not None or opts.every or opts.smart):
         raise KestrelError("--at does not apply to a contact sheet",
                           "drop --at, or use one frame without --grid/--every/--smart")
-    if opts.smart and (opts.grid or opts.every):
+    if opts.smart and (opts.grid is not None or opts.every):
         raise KestrelError("--smart cannot be combined with --grid or --every",
                           "use --smart alone for scene picks, or --grid for fixed frames")
     info = _input_info(engine, opts.input, probe_info)
@@ -707,7 +707,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         raise KestrelError(f"{opts.input.name} has no video track",
                           "thumbnails need a video stream; try `kestrel audio` for sound")
     still = is_still_image(info)
-    if still and (opts.grid or opts.every or opts.smart):
+    if still and (opts.grid is not None or opts.every or opts.smart):
         raise KestrelError(
             "contact sheets need a timed clip",
             "a still image has only one frame; drop --grid, --every and --smart")
@@ -715,7 +715,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         raise KestrelError("--at does not apply to a still image",
                           "the image has only one frame; drop --at")
     duration = info.get("duration") or 0.0
-    contact_sheet = bool(opts.grid or opts.every)
+    contact_sheet = opts.grid is not None or opts.every is not None
     output = _output_path(opts.input, opts.output, ".jpg",
                           "-contact" if contact_sheet else "-thumb",
                           opts.output_is_dir)
@@ -728,7 +728,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
     total_us = 0
 
     if contact_sheet:
-        cols, rows = _parse_grid(opts.grid or "3x3", duration)
+        cols, rows = _parse_grid(opts.grid, duration)
         cells = cols * rows
         if opts.every:
             try:

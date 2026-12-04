@@ -66,7 +66,7 @@ class CommandValidationTests(unittest.TestCase):
         self.assertEqual(_parse_grid("6", 60), (3, 2))
         self.assertEqual(_parse_grid("3x2", 60), (3, 2))
         self.assertEqual(_parse_grid(None, 60), (3, 3))
-        for bad in ("nope", "3x", "0", "101", "0x2", "3x0"):
+        for bad in ("nope", "3x", "0", "101", "0x2", "3x0", "", 0):
             with self.assertRaises(KestrelError, msg=bad):
                 _parse_grid(bad, 60)
 
