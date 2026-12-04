@@ -4526,6 +4526,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertFalse(batch_out.exists(), size)
             self.assertNotIn("Traceback", result.stderr, size)
 
+    def test_convert_rejects_an_invalid_target_size_with_a_hint(self):
+        for size, needle in (("nope", "cannot understand size"),
+                             ("999999999999999999999999", "too large")):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / "bad-target-size.mp4"),
+                                      "--target-size", size, "--dry-run")
+            self.assertEqual(result.returncode, 2, size)
+            self.assertIn(needle, result.stderr, size)
+            self.assertIn("use a size such as 25M or 700MB", result.stderr, size)
+            self.assertNotIn("Traceback", result.stderr, size)
+            self.assertFalse((self.tmp / "bad-target-size.mp4").exists(), size)
+
     def test_watch_reprocesses_changes_settings_force_and_missing_outputs(self):
         inbox = self.tmp / "watch-reprocess"
         inbox.mkdir()

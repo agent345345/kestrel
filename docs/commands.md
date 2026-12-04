@@ -141,7 +141,10 @@ target. On audio output, an explicit `--audio-bitrate` cannot be combined
 with either target: both set the audio bitrate, so Kestrel refuses instead
 of ignoring one. A target replaces the preset's quality number with rate
 control. Passing a target flag with an empty value is refused rather than
-treated as if the flag were absent.
+treated as if the flag were absent. A malformed target size (for example
+`--target-size nope`) or one above 1 PiB is refused with a size hint before
+planning, including inside Studio jobs, instead of leaking a bare parse
+error.
 Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
 are refused instead of being quietly replaced with H.264. With `--speed`,
 size and rate targets are computed over the shortened output, so a 2× clip

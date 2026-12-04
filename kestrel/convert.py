@@ -470,6 +470,13 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.target_bitrate and not 8 <= _parse_bitrate(opts.target_bitrate) <= 1_000_000:
         raise KestrelError(f"bitrate {opts.target_bitrate} is outside the usable range",
                           "choose between 8k and 1000M, such as 800k, 4M or 20M")
+    if opts.target_size is not None:
+        try:
+            parse_size(opts.target_size)
+        except (TypeError, ValueError) as exc:
+            # parse_size raises ValueError; keep it from escaping as a bare
+            # message from main (and from becoming an opaque Studio job error).
+            raise KestrelError(str(exc), "use a size such as 25M or 700MB") from None
     if not _valid_lufs(opts.loudnorm_target):
         raise KestrelError("loudness target must be between -70 and -5 LUFS",
                           "use -16 for podcasts or -14 for streaming")

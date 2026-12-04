@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A malformed or absurdly large `--target-size` (for example `nope`, or a
+  number above 1 PiB) now gets a clean Kestrel error with a size hint in
+  every caller, including Studio jobs. `convert` used to print the bare
+  `ValueError` text with no hint.
 - `kestrel explain` now refuses an unparseable single-string command (an
   unclosed quote or trailing backslash) with a clean "cannot parse" error and
   a quoting hint. It used to print shlex's bare `No closing quotation` message
