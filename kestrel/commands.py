@@ -1158,6 +1158,13 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                              for key in ("codec", "sample_rate", "channels")):
                 raise KestrelError("the inputs do not share audio format",
                                   "use `--reencode` to normalise codec, sample rate and channels")
+            first_layout, next_layout = first_audio.get("layout"), audio.get("layout")
+            if first_layout and next_layout and first_layout != next_layout:
+                raise KestrelError(
+                    "the inputs do not share a channel layout",
+                    f"{first_layout} vs {next_layout} would relabel one clip's "
+                    "channels and put sound in the wrong speakers; use "
+                    "`--reencode` to normalise the layout")
         # Keep the concat list in the system temp folder.  The entries are
         # absolute paths, and this keeps --dry-run free to run before the
         # output folder exists.

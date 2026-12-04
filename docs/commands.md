@@ -338,8 +338,8 @@ timing, and mixing pixel formats or rotations would corrupt or misorient part
 of the join, so use `--reencode` to normalise them. Passing a non-default
 `--preset` or `--quality`
 without `--reencode` is refused instead of being ignored. It also requires
-every input to agree on audio presence, codec, sample rate and
-channel count; mixing AAC with MP3 (or a silent clip with an audible one) is
+every input to agree on audio presence, codec, sample rate, channel count and
+channel layout; mixing AAC with MP3 (or a silent clip with an audible one) is
 refused rather than producing a corrupt file. Mixing files with and without a
 video track is reported as such, and still images are refused because they are
 not timed clips. Stream copy also checks the

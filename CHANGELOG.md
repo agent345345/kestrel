@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` stream copy now refuses inputs whose audio channel layouts differ.
+  Joining a 5.1 clip with a 5.1(side) clip used to succeed and label the second
+  half with the first clip's layout, so those channels played through the wrong
+  speakers. `--reencode` normalises the layout.
 - `concat` stream copy now refuses inputs whose pixel formats or rotation
   differ. Joining an 8-bit clip with a 10-bit clip used to succeed and write a
   file that played, but decoded the second half incorrectly because the first

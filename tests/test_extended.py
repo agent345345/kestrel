@@ -2406,6 +2406,32 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_stream_copy_checks_channel_layout(self):
+        first = self.tmp / "layout-51.wav"
+        second = self.tmp / "layout-51-side.wav"
+        for path, layout in ((first, "5.1"), (second, "5.1(side)")):
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i",
+                f"anullsrc=channel_layout={layout}:sample_rate=48000",
+                "-t", "0.3", "-c:a", "pcm_s16le", str(path),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            self.assertEqual(self.probe(path)["audio"]["layout"], layout)
+        result = self.run_kestrel("concat", str(first), str(second),
+                                  "-o", str(self.tmp / "mixed-layout.wav"),
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("do not share a channel layout", result.stderr)
+        self.assertIn("5.1(side)", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        joined = self.tmp / "mixed-layout-reencoded.wav"
+        result = self.run_kestrel("concat", str(first), str(second),
+                                  "-o", str(joined), "--reencode", "-p", "audio",
+                                  "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(joined)["audio"]["layout"], "5.1")
+
     def test_concat_reencode_audio_only(self):
         first = self.tmp / "join-audio-a.m4a"
         second = self.tmp / "join-audio-b.mp3"
