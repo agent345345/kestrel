@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A probe frame rate that is a JSON object (or another non-string, non-number
+  value) no longer raises `TypeError` in `Fraction`; booleans and containers
+  are treated as unknown, while ordinary rational strings and numbers still
+  work.
 - A path containing an unknown `~user` (for example `~nosuchuser/clip.mp4`)
   is now refused with a clean error and a hint to check the name, instead of
   leaking pathlib's `RuntimeError` traceback. Every path option, the recipe

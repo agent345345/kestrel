@@ -43,11 +43,12 @@ def _int(value) -> int | None:
 
 
 def _fps(value: str | None) -> float | None:
-    if not value or value in ("0/0", "N/A"):
+    if (not isinstance(value, (str, int, float)) or isinstance(value, bool)
+            or not value or value in ("0/0", "N/A")):
         return None
     try:
         result = float(Fraction(value))
-    except (ValueError, ZeroDivisionError, OverflowError):
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
         return None
     # A frame rate must be positive. Zero or negative values are broken
     # metadata, and feeding them to concat's fps filter produces a bad
