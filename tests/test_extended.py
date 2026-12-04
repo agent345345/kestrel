@@ -3037,6 +3037,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("different shapes", result.stderr)
         self.assertIn("crop or pad", result.stderr)
 
+    def test_compare_refuses_a_video_against_a_still(self):
+        cover = self.tmp / "compare-cover.jpg"
+        made = self.run_kestrel("thumb", str(self.sample), "-o", str(cover),
+                                "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        for reference, encoded in ((self.sample, cover), (cover, self.sample)):
+            result = self.run_kestrel("compare", str(reference), str(encoded),
+                                      "--metric", "ssim")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("not a video and a still", result.stderr)
+            self.assertIn("timed clip", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        two_stills = self.run_kestrel("compare", str(cover), str(cover),
+                                      "--metric", "ssim", "--json")
+        self.assertEqual(two_stills.returncode, 0, two_stills.stderr)
+        self.assertGreater(json.loads(two_stills.stdout)["score"], 0.99)
+
     def test_bench_resolves_auto_for_video_and_audio(self):
         video = self.run_kestrel("bench", str(self.sample), "--presets", "auto",
                                  "--seconds", "0.3", "--json")

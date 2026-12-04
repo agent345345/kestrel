@@ -20,6 +20,8 @@ FFmpeg 7.0.2 engine.
 - Empty output, folder, log and subtitle paths are refused instead of falling
   back to a generated name; a blank Studio host is refused rather than binding
   every network interface.
+- `compare` refuses a still image against a timed clip instead of scoring only
+  the opening frames; still-to-still comparisons still work.
 - `concat` list errors distinguish an empty or one-entry list from a missing
   path, and a folder entry is refused as not a media file.
 - `bench` refuses a folder input, an empty `--resolution` or a malformed size

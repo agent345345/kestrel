@@ -1782,6 +1782,17 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     ev = enc_info.get("video") or {}
     if not rv or not ev:
         raise KestrelError("both files need a video stream", "compare video encodes")
+    ref_still = is_still_image(ref_info)
+    enc_still = is_still_image(enc_info)
+    if ref_still != enc_still:
+        # A one-frame still and a moving clip only share their first frames;
+        # scoring that overlap would call every still a bad encode.
+        raise KestrelError(
+            "compare two videos, or two still images, not a video and a still",
+            f"{opts.reference.name} is a still image; {opts.encoded.name} is a "
+            "timed clip" if ref_still else
+            f"{opts.reference.name} is a timed clip; {opts.encoded.name} is a "
+            "still image")
     ref_w, ref_h = rv.get("width") or 0, rv.get("height") or 0
     enc_w, enc_h = ev.get("width") or 0, ev.get("height") or 0
     if not ref_w or not ref_h or not enc_w or not enc_h:
