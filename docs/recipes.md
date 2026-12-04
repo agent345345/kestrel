@@ -55,7 +55,9 @@ Windows editor is accepted, but other encodings are refused with a clear
 error.
 
 `$work` is a fresh temporary directory, created for the run and removed at the
-end unless `--keep-work` is passed. Intermediate files should go there.
+end unless `--keep-work` is passed. Intermediate files should go there. The
+name is reserved: defining `work` in `vars` or passing `--var work=...` is
+refused, so cleanup can never remove a folder Kestrel did not create.
 
 Each step inherits the previous step's output as its input when `input` is
 omitted. This makes simple chains short.

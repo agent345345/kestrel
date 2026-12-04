@@ -3354,6 +3354,31 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(needle, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_recipe_work_variable_is_reserved(self):
+        keep = self.tmp / "keep-work"
+        keep.mkdir()
+        marker = keep / "important.txt"
+        marker.write_text("keep me")
+        recipe = self.tmp / "override-work.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample), "vars": {"work": str(keep)},
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": "$work/out.mp4"}]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("reserved", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertTrue(marker.exists())
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": "$work/out.mp4"}]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run",
+                                  "--var", f"work={keep}")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("reserved", result.stderr)
+        self.assertTrue(marker.exists())
+
     def test_recipe_refuses_nul_characters(self):
         cases = [
             {"input": str(self.sample),

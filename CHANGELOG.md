@@ -47,6 +47,9 @@ FFmpeg 7.0.2 engine.
 - `bench --presets thumbnail` now benchmarks a still frame instead of always
   failing with "--start/--end/--duration do not apply to a still frame"; the
   sample length is applied only to timed presets.
+- `work` is reserved for the recipe's own temporary folder. Defining it in
+  `vars` or with `--var work=...` is refused, so cleanup can no longer delete
+  an unrelated folder under `/tmp` that the user pointed it at.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.

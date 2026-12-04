@@ -145,6 +145,10 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
                           'use {"name": "value"} pairs')
     for key in raw_vars:
         validate_variable_name(str(key), "recipe variable")
+    if "work" in raw_vars or "work" in cli_vars:
+        raise KestrelError(
+            "`work` is reserved for Kestrel's temporary folder",
+            "use another variable name, or pass --keep-work to keep intermediates")
     variables = {str(key): str(value) for key, value in raw_vars.items()}
     variables.update(cli_vars)
     work = Path(tempfile.mkdtemp(prefix="kestrel-recipe-"))
