@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `convert --log` with several inputs is now refused. Each job wrote the same
+  log path, so only the last run survived and the other records vanished
+  without a word. `batch` still writes a combined manifest, and a single
+  input keeps its log.
 - A hand-edited config file is no longer silently misleading. A misspelled or
   unsupported key now prints a warning naming it and, when possible, the
   closest valid setting (`preste` suggests `preset`). The `output`, `port` and

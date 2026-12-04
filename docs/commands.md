@@ -93,7 +93,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
   would block or swallow the log, and a dangling symlink is refused because
   writing through it would create a file at the link target. A log path that
   names an input, a subtitle file or one of the outputs is refused too,
-  because the log would otherwise replace that file with JSON.
+  because the log would otherwise replace that file with JSON. With several
+  inputs, `--log` is refused: one record cannot describe every output, and
+  writing the same path for each job would leave only the last run. Use
+  `batch` for a combined manifest, or run each input separately.
 - Ctrl-C and SIGTERM stop cleanly: the engine is killed, temporary outputs are
   removed, and the exit status is `130`. Parallel batch and Studio cancel
   queued work as well.

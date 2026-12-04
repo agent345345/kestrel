@@ -1890,6 +1890,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn('error: "', result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_log_with_several_inputs_is_refused(self):
+        first = self.tmp / "log-many-a.mp4"
+        second = self.tmp / "log-many-b.mp4"
+        shutil.copy(self.sample, first)
+        shutil.copy(self.sample, second)
+        log = self.tmp / "log-many.json"
+        outdir = self.tmp / "log-many-out"
+        result = self.run_kestrel(
+            "convert", str(first), str(second), "--outdir", str(outdir),
+            "--log", str(log), "--duration", "0.2", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--log records one run", result.stderr)
+        self.assertIn("kestrel batch", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(log.exists())
+        self.assertFalse(outdir.exists())
+
     def test_log_destination_is_checked_before_encoding(self):
         folder = self.tmp / "log-folder"
         folder.mkdir()

@@ -1287,6 +1287,16 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
                 raise KestrelError(
                     f"log path is the same as the output: {chosen}",
                     "choose another --log path, or drop --log")
+        # A run log describes one output. With several inputs each job would
+        # write the same file and only the last record would survive, so
+        # refuse rather than silently discarding the other runs. Check the
+        # more specific collisions above first, since they name the file at
+        # risk.
+        if len(opts.inputs) > 1:
+            raise KestrelError(
+                "--log records one run, but several inputs were given",
+                "run each input separately, or use `kestrel batch` for a "
+                "combined manifest")
 
     for input_path, preset, chosen in jobs:
         local_opts = replace(opts, inputs=[input_path], output=chosen,
