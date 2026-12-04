@@ -440,7 +440,9 @@ kestrel bench INPUT [--presets preview web archive] [--seconds 3] [--resolution 
 
 Encodes a short sample with each preset and reports wall time, realtime speed,
 size and codec. Temporary outputs are discarded. `--seconds` must be greater
-than zero, and unknown preset names fail before any encoding starts. `auto` is
+than zero, and unknown preset names fail before any encoding starts. A folder
+input, an empty `--resolution` or a malformed size is refused once up front
+instead of repeating the same failure for every preset. `auto` is
 resolved against the input first, so an audio-only file benchmarks the audio
 preset instead of failing for a missing video track; the JSON row records both
 the requested name (`auto`) and the resolved preset. A preset that cannot

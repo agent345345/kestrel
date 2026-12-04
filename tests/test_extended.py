@@ -1901,6 +1901,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no video track", result.stdout)
         self.assertIn("1 of 1 presets failed", result.stdout)
 
+    def test_bench_rejects_folders_and_bad_resolution_up_front(self):
+        result = self.run_kestrel("bench", str(self.tmp), "--seconds", "0.1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not a media file", result.stderr)
+        result = self.run_kestrel("bench", str(self.sample), "--seconds", "0.1",
+                                  "--resolution", "")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("needs a value", result.stderr)
+        result = self.run_kestrel("bench", str(self.sample), "--seconds", "0.1",
+                                  "--resolution", "0x0")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot understand resolution", result.stderr)
+        result = self.run_kestrel("bench", str(self.sample), "--seconds", "0.1",
+                                  "--resolution", "320x180", "--presets", "preview",
+                                  "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)[0]["codec"], "h264")
+
     def test_output_and_outdir_cannot_be_combined(self):
         result = self.run_kestrel("convert", str(self.sample),
                                   "-o", str(self.tmp / "one.mp4"),

@@ -22,6 +22,8 @@ FFmpeg 7.0.2 engine.
   every network interface.
 - `concat` list errors distinguish an empty or one-entry list from a missing
   path, and a folder entry is refused as not a media file.
+- `bench` refuses a folder input, an empty `--resolution` or a malformed size
+  once instead of repeating the same failure in every preset row.
 - `batch` and `watch` accept `--target-bitrate`, matching `convert` for
   streaming ladders and other fixed-rate jobs. It is mutually exclusive with
   `--target-size` and validated before any folder is scanned.

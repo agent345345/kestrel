@@ -26,6 +26,7 @@ from .convert import (
     _available_output,
     _execute,
     _parse_bitrate,
+    _resolution_override,
     _valid_bitrate,
     _valid_lufs,
     build_plan,
@@ -1925,6 +1926,14 @@ class BenchOptions:
 def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
     if not opts.input.exists():
         raise KestrelError(f"no such file: {opts.input}", "check the path")
+    if not opts.input.is_file():
+        raise KestrelError(f"not a media file: {opts.input}",
+                          "pass a video or audio file, not a folder")
+    if opts.resolution is not None:
+        if not opts.resolution.strip():
+            raise KestrelError("--resolution needs a value, such as 1080p",
+                              "give a resolution or drop the flag")
+        _resolution_override(opts.resolution)
     if not math.isfinite(opts.seconds) or not 0 < opts.seconds <= 3600:
         raise KestrelError("--seconds must be greater than zero and at most 3600",
                           "use 3 for a quick sample or 10 for a steadier one")
