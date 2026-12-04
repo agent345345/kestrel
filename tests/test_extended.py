@@ -5716,6 +5716,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("recipe", str(good), "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_recipe_refuses_extremely_deep_json(self):
+        # JSON is untrusted input. Before the depth guard, the recursive NUL
+        # and variable walks hit Python's recursion limit and printed a raw
+        # RecursionError traceback instead of a Kestrel error.
+        deep = self.tmp / "recipe-deep.json"
+        deep.write_text('{"steps": ' + '[' * 2000 + ']' * 2000 + '}',
+                        encoding="utf-8")
+        result = self.run_kestrel("recipe", str(deep), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("nested too deeply", result.stderr)
+        self.assertIn("hint:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("RecursionError", result.stderr)
+
     def test_invalid_recipe_cleans_its_work_directory(self):
         from kestrel import recipe as recipe_mod
         work_root = self.tmp / "recipe-work"

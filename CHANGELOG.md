@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A recipe whose JSON is nested thousands of levels deep is now refused with
+  "recipe is nested too deeply" and a hint, instead of letting the recursive
+  NUL/variable walks exhaust Python's recursion limit and print a raw
+  `RecursionError` traceback.
 - `batch --resume` now re-encodes a job whose output disappears in the gap
   between the resume check and reading its size, instead of raising
   `FileNotFoundError` and losing the whole batch. A mocked deletion in the

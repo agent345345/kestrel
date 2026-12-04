@@ -83,7 +83,9 @@ and leave the step running with a default. A field of the wrong JSON type also
 fails with a hint showing the expected shape (`"quote the path as a JSON
 string"`, `"use true or false without quotes"`, or a list example). Numeric
 fields must be finite numbers; an absurdly large value is refused with a clear
-message instead of crashing the run.
+message instead of crashing the run. A document nested thousands of levels
+deep is refused as "nested too deeply": the recursive validation walks would
+otherwise exhaust Python's recursion limit and print a traceback.
 
 ### `convert`
 

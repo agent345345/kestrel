@@ -44,6 +44,31 @@ def validate_variable_name(name: str, where: str = "variable") -> None:
             "start with a letter or underscore and use only letters, digits and underscores")
 
 
+MAX_RECIPE_DEPTH = 64
+
+
+def _refuse_deep_nesting(value) -> None:
+    """Refuse absurdly nested JSON before recursive validation can overflow.
+
+    JSON is untrusted input. A document nested thousands of levels deep makes
+    the recursive NUL and variable walks hit Python's recursion limit, which
+    used to escape as a raw ``RecursionError`` traceback. Ordinary recipes are
+    only a handful of levels deep, so a hard limit keeps the walk safe and
+    gives the author a useful message.
+    """
+    stack: list[tuple[object, int]] = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > MAX_RECIPE_DEPTH:
+            raise KestrelError(
+                "recipe is nested too deeply",
+                "keep steps, variables and metadata as ordinary JSON objects and lists")
+        if isinstance(item, dict):
+            stack.extend((child, depth + 1) for child in item.values())
+        elif isinstance(item, list):
+            stack.extend((child, depth + 1) for child in item)
+
+
 def _reject_nul(value) -> None:
     """Refuse NUL characters before a path or engine argument can reach execve."""
     if isinstance(value, str):
@@ -159,12 +184,17 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     except json.JSONDecodeError as exc:
         raise KestrelError(f"cannot parse recipe {path.name}: {exc}",
                           "recipes are JSON; see docs/recipes.md") from exc
+    except RecursionError:
+        raise KestrelError(
+            "recipe is nested too deeply",
+            "keep steps, variables and metadata as ordinary JSON objects and lists") from None
     except ValueError as exc:
         raise KestrelError(
             f"recipe {path.name} contains a number that is too large",
             "use an ordinary media setting; absurdly long integers are not valid settings") from exc
     if not isinstance(recipe, dict) or "steps" not in recipe:
         raise KestrelError("a recipe needs a `steps` list", "see docs/recipes.md for the format")
+    _refuse_deep_nesting(recipe)
     _reject_nul(recipe)
     _reject_nul(cli_vars)
     raw_vars = recipe.get("vars")
