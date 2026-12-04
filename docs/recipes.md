@@ -117,7 +117,9 @@ Numeric `at` and `every` values are real times, not flags: `at: 0` grabs the
 first frame, and `every: 0` is refused rather than silently replaced by a
 default grid. A JSON `null` for a numeric field means "use the default" (for
 example `"width": null` keeps the normal width); it is not passed to the
-command as a missing number.
+command as a missing number. Fields that must be whole numbers (`crf`,
+`width`, `colors`, `loop`, `channels`, `sample_rate`, `rotate`) refuse a
+fraction such as `719.9` instead of silently truncating it.
 
 ### `engine`
 

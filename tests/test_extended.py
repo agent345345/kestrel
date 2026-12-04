@@ -4928,6 +4928,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
                 self.assertIn(needle, result.stdout, (op, needle))
             self.assertNotIn("Traceback", result.stderr, op)
 
+    def test_recipe_refuses_fractional_whole_numbers(self):
+        cases = [
+            ("gif", "width", 719.9, ".gif"),
+            ("gif", "colors", "255.5", ".gif"),
+            ("thumb", "width", 480.5, ".jpg"),
+            ("convert", "crf", 22.5, ".mp4"),
+            ("audio", "sample_rate", 48000.5, ".m4a"),
+            ("audio", "channels", 2.5, ".m4a"),
+        ]
+        for index, (op, field, value, suffix) in enumerate(cases):
+            step = {"op": op, field: value,
+                    "output": str(self.tmp / f"fraction-{index}{suffix}")}
+            recipe = self.tmp / f"fraction-{index}.json"
+            recipe.write_text(json.dumps({
+                "input": str(self.sample), "steps": [step]}))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, (op, field, result.stderr))
+            self.assertIn("must be a whole number", result.stderr, (op, field))
+            self.assertIn("not a fraction", result.stderr, (op, field))
+            self.assertNotIn("Traceback", result.stderr, (op, field))
+        # A whole value written with a decimal point is still whole.
+        gif = self.tmp / "whole-decimal.json"
+        gif.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "gif", "width": 719.0,
+                       "output": str(self.tmp / "whole-decimal.gif")}]}))
+        result = self.run_kestrel("recipe", str(gif), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("scale=719", result.stdout)
+
     def test_recipe_refuses_zero_grid_instead_of_single_frame(self):
         recipe = self.tmp / "zero-grid.json"
         recipe.write_text(json.dumps({

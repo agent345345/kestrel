@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import tempfile
@@ -99,7 +100,16 @@ def _step_number(step: dict, index: int, key: str, default=None, whole: bool = F
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise KestrelError(f"step {index}: `{key}` must be {kind}")
     try:
-        return int(value) if whole else float(value)
+        if whole:
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError
+            if number != int(number):
+                raise KestrelError(
+                    f"step {index}: `{key}` must be a whole number",
+                    "use a value such as 3, not a fraction")
+            return int(number)
+        return float(value)
     except OverflowError:
         raise KestrelError(
             f"step {index}: `{key}` is too large for a media setting") from None

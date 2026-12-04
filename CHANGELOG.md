@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Recipe fields that must be whole numbers (`crf`, `width`, `colors`, `loop`,
+  `channels`, `sample_rate`, `rotate`) now refuse a fractional value such as
+  `719.9` instead of silently truncating it to 719. A whole value written as
+  `719.0` is still accepted.
 - A probe frame rate that is a JSON object (or another non-string, non-number
   value) no longer raises `TypeError` in `Fraction`; booleans and containers
   are treated as unknown, while ordinary rational strings and numbers still
