@@ -581,14 +581,17 @@ class GifOptions:
 def gif(engine: Engine, opts: GifOptions, palette: Palette,
         probe_info: dict | None = None) -> int:
     if not (2 <= opts.colors <= 256):
-        raise KestrelError("--colors must be between 2 and 256")
+        raise KestrelError("--colors must be between 2 and 256",
+                          "use at least 2 and at most 256 colours")
     if not (1 <= opts.fps <= 60):
-        raise KestrelError("--fps must be between 1 and 60")
+        raise KestrelError("--fps must be between 1 and 60",
+                          "use a GIF frame rate such as 12 or 24")
     if not -1 <= opts.loop <= 65535:
         raise KestrelError("--loop must be between -1 and 65535",
                           "use 0 to loop forever or a small count such as 3")
     if not (16 <= opts.width <= 3840):
-        raise KestrelError("--width must be between 16 and 3840 pixels")
+        raise KestrelError("--width must be between 16 and 3840 pixels",
+                          "use a width such as 720 or 1280")
     info = _input_info(engine, opts.input, probe_info)
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
@@ -701,7 +704,8 @@ def _parse_grid(value: str | int | None, duration: float) -> tuple[int, int]:
 def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
           probe_info: dict | None = None) -> int:
     if not (16 <= opts.width <= 3840):
-        raise KestrelError("--width must be between 16 and 3840 pixels")
+        raise KestrelError("--width must be between 16 and 3840 pixels",
+                          "use a width such as 720 or 1280")
     if opts.at is not None:
         _time_arg(opts.at, "--at")
     if opts.every is not None:

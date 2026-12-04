@@ -2646,6 +2646,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(sheet.stat().st_size, 500)
 
+    def test_gif_and_thumb_bounds_explain_their_ranges(self):
+        cases = (
+            (("gif", str(self.sample), "-o", str(self.tmp / "bad.gif"),
+              "--colors", "1", "--dry-run"), "at least 2 and at most 256 colours"),
+            (("gif", str(self.sample), "-o", str(self.tmp / "bad.gif"),
+              "--fps", "0", "--dry-run"), "GIF frame rate such as 12 or 24"),
+            (("gif", str(self.sample), "-o", str(self.tmp / "bad.gif"),
+              "--width", "10", "--dry-run"), "width such as 720 or 1280"),
+            (("thumb", str(self.sample), "-o", str(self.tmp / "bad.jpg"),
+              "--width", "10", "--dry-run"), "width such as 720 or 1280"),
+            (("convert", str(self.sample), "-o", str(self.tmp / "bad.mp4"),
+              "--fps", "0", "--dry-run"), "frame rate such as 24 or 29.97"),
+        )
+        for args, hint in cases:
+            result = self.run_kestrel(*args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("hint:", result.stderr, args)
+            self.assertIn(hint, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
     def test_thumb_every_implies_contact_sheet(self):
         result = self.run_kestrel("thumb", str(self.sample), "--every", "0.2", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)

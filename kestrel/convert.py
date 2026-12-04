@@ -107,7 +107,8 @@ def _resolve_dims(width: int, height: int, cap_w: int | None, cap_h: int | None)
 
 def _resolution_override(value: str) -> tuple[int, int] | None:
     if not isinstance(value, str):
-        raise KestrelError("resolution must be text such as 1080p or 1280x720")
+        raise KestrelError("resolution must be text such as 1080p or 1280x720",
+                          "pass a name or pixel size as a string")
     text = value.lower().strip().replace("×", "x")
     if not text:
         raise KestrelError("resolution needs a value, such as 1080p",
@@ -256,13 +257,15 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
         elif opts.rotate == 270:
             parts.append("transpose=2")
         else:
-            raise KestrelError("--rotate must be 90, 180 or 270")
+            raise KestrelError("--rotate must be 90, 180 or 270",
+                              "rotate clockwise by 90, 180 or 270 degrees")
     if opts.flip == "h":
         parts.append("hflip")
     elif opts.flip == "v":
         parts.append("vflip")
     elif opts.flip:
-        raise KestrelError("--flip must be h or v")
+        raise KestrelError("--flip must be h or v",
+                          "use h to mirror horizontally or v to flip vertically")
     if opts.speed and opts.speed != 1.0:
         parts.append(f"setpts=PTS/{opts.speed:g}")
     if opts.burn_subtitles:
@@ -420,7 +423,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             raise KestrelError(f"cannot understand frame rate {opts.fps!r}",
                               "use a number such as 24 or 29.97") from None
         if not 0 < fps <= 240:
-            raise KestrelError("--fps must be greater than 0 and at most 240")
+            raise KestrelError("--fps must be greater than 0 and at most 240",
+                              "use a frame rate such as 24 or 29.97")
         normalised["fps"] = fps
     if normalised:
         opts = replace(opts, **normalised)

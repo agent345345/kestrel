@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- GIF colours, GIF frame rate and GIF/thumbnail width rejections now carry a
+  hint naming the usable range or an example value. `--rotate`, `--flip` and
+  a conversion `--fps` rejection do the same when reached through recipes or
+  the Studio API. A regression covers the CLI-visible cases.
 - `config set` rejections and `config get` with an unknown key now include a
   concrete hint (the usable range, the preset list, or the command that lists
   every key). They previously printed only the constraint and exited `2`.
