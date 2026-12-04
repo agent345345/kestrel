@@ -992,6 +992,60 @@ class StudioRequestTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=5)
 
+    def test_malformed_request_targets_are_bad_requests(self):
+        import socket
+        from http.server import ThreadingHTTPServer
+        from kestrel.studio import Handler
+
+        unhandled = []
+
+        class RecordingServer(ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                unhandled.append(sys.exc_info()[1])
+
+        handler = type("BoundHandler", (Handler,),
+                       {"studio": object(), "loopback_only": True})
+        server = RecordingServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host = f"127.0.0.1:{server.server_port}"
+
+        def ask(target: str, method: str = "GET",
+                headers: tuple[str, ...] = ()) -> tuple[bytes, bytes]:
+            connection = socket.create_connection(("127.0.0.1", server.server_port),
+                                                  timeout=10)
+            try:
+                lines = [f"{method} {target} HTTP/1.1", f"Host: {host}",
+                         "Connection: close", *headers]
+                connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+                data = b""
+                while True:
+                    chunk = connection.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+            finally:
+                connection.close()
+            return tuple(data.split(b"\r\n\r\n", 1))  # type: ignore[return-value]
+
+        try:
+            for method in ("GET", "POST", "DELETE"):
+                status, body = ask("http://[::1", method)
+                self.assertTrue(status.startswith(b"HTTP/1.1 400"),
+                                (method, status))
+                self.assertIn("invalid request URL", json.loads(body)["error"])
+            status, body = ask("/api/info", headers=("Origin: http://[::1",))
+            self.assertTrue(status.startswith(b"HTTP/1.1 403"), status)
+            self.assertIn("invalid Origin header", json.loads(body)["error"])
+            # urlparse used to raise ValueError outside the handler's try
+            # block, which socketserver printed as a traceback and answered
+            # with a dropped connection instead of a clean JSON error.
+            self.assertEqual(unhandled, [])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_media_endpoint_refuses_a_replaced_folder(self):
         import urllib.error
         import urllib.request

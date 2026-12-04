@@ -617,7 +617,9 @@ being silently ignored, matching the command line. `--port 0` picks a free
 port, and the printed URL shows the real port even when output is redirected
 to a log. The URL is correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends
-clickjacking/CSP headers. The `--host` value must be a name or address, not a
+clickjacking/CSP headers. A malformed absolute request target (for example a
+bad IPv6 literal) or a malformed Origin header gets a clean JSON 400 or 403
+instead of a server traceback and a dropped connection. The `--host` value must be a name or address, not a
 URL or a `host:port` string; write IPv6 addresses without brackets. If you
 point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. The folder

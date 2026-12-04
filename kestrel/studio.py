@@ -67,7 +67,12 @@ def request_guard(headers, loopback_only: bool) -> str | None:
         return "cross-origin requests are not allowed"
     origin = headers.get("Origin")
     if origin:
-        parsed = urllib.parse.urlparse(origin)
+        try:
+            parsed = urllib.parse.urlparse(origin)
+        except ValueError:
+            # Origin is an untrusted header; a malformed IPv6 literal must
+            # be a clean refusal, not an uncaught urlparse error.
+            return "invalid Origin header"
         if parsed.scheme not in ("http", "https") or parsed.netloc.lower() != host:
             return "cross-origin requests are not allowed"
     return None
@@ -524,6 +529,23 @@ class Handler(BaseHTTPRequestHandler):
             raise KestrelError("upload is too large", "8 GiB is the per-file limit")
         return self.rfile.read(length) if length else b""
 
+    def _target(self) -> tuple[str, dict[str, list[str]]]:
+        """Split a request target into path and query, refusing bad URLs.
+
+        ``BaseHTTPRequestHandler`` hands over the raw request target. An
+        absolute form with a malformed IPv6 literal makes urlparse raise
+        ValueError, which would otherwise escape the handler and print a
+        server traceback.
+        """
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+        except ValueError:
+            raise KestrelError(
+                "invalid request URL",
+                "use a normal request path such as /api/info",
+            ) from None
+        return parsed.path, urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+
     def _json_body(self) -> dict:
         raw = self._body()
         try:
@@ -542,10 +564,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         if not self._guard():
             return
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         try:
+            path, query = self._target()
             if path in ("/", "/index.html"):
                 self._serve_index()
             elif path == "/api/info":
@@ -590,13 +610,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         if not self._guard():
             return
-        parsed = urllib.parse.urlparse(self.path)
         try:
-            if parsed.path == "/api/upload":
+            path, _query = self._target()
+            if path == "/api/upload":
                 self._upload()
-            elif parsed.path == "/api/jobs":
+            elif path == "/api/jobs":
                 self._create_jobs()
-            elif parsed.path == "/api/probe":
+            elif path == "/api/probe":
                 payload = self._json_body()
                 info = summarize(self.studio.engine, requested_probe_path(payload))
                 self._json(info)
@@ -612,19 +632,26 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:  # noqa: N802
         if not self._guard():
             return
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path.startswith("/api/jobs/"):
-            job_id = parsed.path.rsplit("/", 1)[-1]
-            with self.studio.lock:
-                job = self.studio.jobs.pop(job_id, None)
-                if job_id in self.studio.order:
-                    self.studio.order.remove(job_id)
-            if job:
-                self._json({"removed": job_id})
+        try:
+            path, _query = self._target()
+            if path.startswith("/api/jobs/"):
+                job_id = path.rsplit("/", 1)[-1]
+                with self.studio.lock:
+                    job = self.studio.jobs.pop(job_id, None)
+                    if job_id in self.studio.order:
+                        self.studio.order.remove(job_id)
+                if job:
+                    self._json({"removed": job_id})
+                else:
+                    self._error("no such job", status=404)
             else:
-                self._error("no such job", status=404)
-        else:
-            self._error("not found", status=404)
+                self._error("not found", status=404)
+        except KestrelError as exc:
+            self._error(exc.message, exc.hint or "", 400)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:  # noqa: BLE001
+            self._error(f"server error: {exc}", status=500)
 
     # --------------------------------------------------------------- handlers
     def _serve_index(self) -> None:

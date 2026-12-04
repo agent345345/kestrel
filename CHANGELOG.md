@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A malformed Studio request target (such as `http://[::1`) or a malformed
+  `Origin` header is now answered with a clean JSON 400 or 403. A `urlparse`
+  ValueError used to escape the handler, print a server traceback and drop the
+  connection without a response.
 - Recipe fields that must be whole numbers (`crf`, `width`, `colors`, `loop`,
   `channels`, `sample_rate`, `rotate`) now refuse a fractional value such as
   `719.9` instead of silently truncating it to 719. A whole value written as
