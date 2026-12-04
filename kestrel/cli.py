@@ -129,10 +129,11 @@ def _nonempty_value(text: str) -> str:
 
 
 def _host_value(text: str) -> str:
-    """Reject a blank host, which would otherwise bind every interface."""
-    if not text.strip() or any(character.isspace() for character in text):
-        raise argparse.ArgumentTypeError("host must be an address, such as 127.0.0.1")
-    return text
+    """Reject blank hosts, URLs and host:port strings that cannot be bound."""
+    try:
+        return config_mod.validate_host(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def build_parser() -> argparse.ArgumentParser:

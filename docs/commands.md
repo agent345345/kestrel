@@ -497,7 +497,9 @@ are checked when set: `workers` must be 1–64, `studio_port` 1–65535, and
 such as `webm` or `mp3` are accepted and stored under their canonical name.
 Enumerated values are case-insensitive and surrounding whitespace is ignored,
 so `" WEB "` becomes `web` and a pasted path cannot silently gain a trailing
-space. `studio_host` must not be empty or contain whitespace; empty
+space. `studio_host` must be a bindable name or address: a hostname, an IPv4
+literal, or an IPv6 literal written without brackets. URLs, paths and
+`host:port` strings are refused, as are blank values. Empty
 `output_dir` and `studio_dir` mean use the built-in default. A hand-edited
 file with an invalid value produces a warning and Kestrel continues with safe
 defaults; a UTF-8 BOM from a Windows editor is accepted. Only settings that
@@ -523,7 +525,9 @@ being silently ignored, matching the command line. `--port 0` picks a free
 port, and the printed URL shows the real port even when output is redirected
 to a log. The URL is correct for IPv6 hosts. The server checks Host and Origin headers so a
 web page you happen to visit cannot drive your local studio, and sends
-clickjacking/CSP headers. If you point `--host` at a non-loopback address,
+clickjacking/CSP headers. The `--host` value must be a name or address, not a
+URL or a `host:port` string; write IPv6 addresses without brackets. If you
+point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. Interrupted
 uploads are removed instead of being left as partial media files, and Ctrl-C
 stops the active encode and cancels queued jobs.

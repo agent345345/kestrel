@@ -6,7 +6,9 @@ env vars still win for one-off runs.
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,8 @@ try:  # Python 3.11+
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python 3.9/3.10
     tomllib = None  # type: ignore[assignment]
+
+HOST_LABEL = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?\Z")
 
 DEFAULTS: dict[str, Any] = {
     "preset": "auto",
@@ -110,6 +114,50 @@ def load(strict: bool = True) -> dict[str, Any]:
     return merged
 
 
+def validate_host(value: Any, where: str = "host") -> str:
+    """Accept a name or address that a socket can bind, not a URL or host:port."""
+    text = str(value).strip()
+    if not text:
+        raise ValueError(f"{where} must be an address, such as 127.0.0.1")
+    if any(character.isspace() for character in text):
+        raise ValueError(f"{where} cannot contain whitespace")
+    if "://" in text:
+        raise ValueError(f"{where} must be a name or address, not a URL")
+    if any(character in text for character in "/\\?#@"):
+        raise ValueError(
+            f"{where} contains characters that are not valid in a name or address")
+    if text.startswith("[") or text.endswith("]"):
+        raise ValueError(
+            f"{where} must be written without brackets; use ::1 for an IPv6 address")
+    if ":" in text:
+        address, separator, zone = text.partition("%")
+        try:
+            ipaddress.IPv6Address(address)
+        except ValueError:
+            raise ValueError(
+                f"{where} must be an IPv6 address such as ::1; pass the port with --port"
+            ) from None
+        if separator and not HOST_LABEL.match(zone):
+            raise ValueError(f"{where} has an invalid IPv6 zone index")
+        return text
+    trimmed = text[:-1] if text.endswith(".") else text
+    parts = trimmed.split(".")
+    if (not trimmed or len(text) > 253
+            or any(not part or len(part) > 63 for part in parts)):
+        raise ValueError(f"{where} is not a valid hostname")
+    for part in parts:
+        if not HOST_LABEL.match(part):
+            raise ValueError(
+                f"{where} contains characters that are not valid in a name or address")
+    if "." in trimmed and all(character.isdigit() or character == "."
+                              for character in trimmed):
+        try:
+            ipaddress.IPv4Address(trimmed)
+        except ValueError:
+            raise ValueError(f"{where} is not a valid IPv4 address") from None
+    return text
+
+
 def validate_value(key: str, value: Any) -> Any:
     """Coerce and range-check a configuration value, or raise ValueError."""
     key = ALIASES.get(key, key)
@@ -155,10 +203,7 @@ def validate_value(key: str, value: Any) -> Any:
         if text not in ("auto", "bar", "plain", "json", "none"):
             raise ValueError("progress must be auto, bar, plain, json or none")
     elif key == "studio_host":
-        if not text:
-            raise ValueError("studio_host cannot be empty; use 127.0.0.1 for local-only access")
-        if any(char.isspace() for char in text):
-            raise ValueError("studio_host cannot contain whitespace")
+        text = validate_host(text, "studio_host")
     return text
 
 

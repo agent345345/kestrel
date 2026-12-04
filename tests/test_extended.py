@@ -354,11 +354,17 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(values["quality"], "small")
 
     def test_studio_host_must_be_usable(self):
-        for value in ("", "   ", "local host"):
+        for value in ("", "   ", "local host", "http://x", "local/../x",
+                      "127.0.0.1:8765", "[::1]", "::gg", "999.999.999.999",
+                      "a..b", "-bad.example"):
             with self.assertRaises(ValueError, msg=repr(value)):
                 config.set_value("studio_host", value)
-        config.set_value("studio_host", " 0.0.0.0 ")
-        self.assertEqual(config.load()["studio_host"], "0.0.0.0")
+        for value, expected in ((" 0.0.0.0 ", "0.0.0.0"), ("::1", "::1"),
+                                ("localhost", "localhost"),
+                                ("example.local", "example.local"),
+                                ("fe80::1%eth0", "fe80::1%eth0")):
+            config.set_value("studio_host", value)
+            self.assertEqual(config.load()["studio_host"], expected)
 
     def test_unknown_key(self):
         with self.assertRaises(KeyError):
@@ -3186,6 +3192,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   str(self.tmp / "grid-bare.jpg"), "--grid",
                                   "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_studio_host_rejects_unbindable_addresses(self):
+        cases = [
+            ("http://x", "not a URL"),
+            ("127.0.0.1:8765", "pass the port"),
+            ("[::1]", "without brackets"),
+            ("local host", "cannot contain whitespace"),
+        ]
+        for host, needle in cases:
+            result = self.run_kestrel("studio", "--host", host, "--no-open",
+                                      "--dir", str(self.tmp / "studio-host"))
+            self.assertEqual(result.returncode, 2, (host, result.stderr))
+            self.assertIn(needle, result.stderr, host)
+            self.assertNotIn("Traceback", result.stderr, host)
+        config_path = self.tmp / "host-config.toml"
+        result = self.run_kestrel("config", "set", "studio_host", "http://x",
+                                  env={"KESTREL_CONFIG": str(config_path)})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not a URL", result.stderr)
+        self.assertFalse(config_path.exists())
 
     def test_empty_time_and_resolution_values_are_refused(self):
         output = str(self.tmp / "empty-value.mp4")

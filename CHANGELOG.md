@@ -30,6 +30,9 @@ FFmpeg 7.0.2 engine.
 - Blank recipe path fields (`input`, `output`, step paths) are refused instead
   of falling back to the previous input or a generated name; blank `hw`,
   `flip`, `subtitle_file` and thumb `grid` values are refused too.
+- `config set studio_host` and `studio --host` reject URLs, paths, `host:port`
+  strings and bracketed IPv6 up front instead of storing a value that fails
+  when the server tries to bind.
 - Studio job fine-tuning rejects blank strings for resolution, targets, times
   and audio bitrate instead of silently clearing the option.
 - `probe` refuses a folder with a hint to pass files, instead of reporting a
