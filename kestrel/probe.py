@@ -92,6 +92,32 @@ def _text(value) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _chapter_time(value, time_base) -> float | None:
+    """Convert a chapter offset plus time base into safe seconds."""
+    try:
+        seconds = float(Fraction(value) * Fraction(str(time_base)))
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return None
+    return _float(seconds)
+
+
+def _chapter_entries(chapters: list[dict]) -> list[dict]:
+    entries: list[dict] = []
+    for item in chapters:
+        start = _float(item.get("start_time"))
+        end = _float(item.get("end_time"))
+        if start is None:
+            start = _chapter_time(item.get("start"), item.get("time_base"))
+        if end is None:
+            end = _chapter_time(item.get("end"), item.get("time_base"))
+        if start is None:
+            continue
+        tags = item.get("tags")
+        title = _text(tags.get("title")) if isinstance(tags, dict) else None
+        entries.append({"start": start, "end": end, "title": title})
+    return entries
+
+
 def _format_name(value: str | None) -> str:
     value = _text(value)
     if not value:
@@ -249,6 +275,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
             for item in subtitles
         ],
         "chapters": len(chapters),
+        "chapter_list": _chapter_entries(chapters),
     }
     if video:
         tags = video.get("tags") or {}

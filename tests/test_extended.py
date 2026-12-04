@@ -1706,6 +1706,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(reported.returncode, 0, reported.stderr)
         payload = json.loads(reported.stdout)
         self.assertEqual(payload["chapters"], 2)
+        self.assertEqual(
+            [(chapter["start"], chapter["title"])
+             for chapter in payload["chapter_list"]],
+            [(0.0, "Intro"), (1.0, "Main")])
         human = self.run_kestrel("probe", str(chaptered))
         self.assertEqual(human.returncode, 0, human.stderr)
         self.assertIn("chapters", human.stdout)

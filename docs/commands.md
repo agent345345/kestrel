@@ -234,10 +234,10 @@ kestrel probe INPUT... [--json] [--summary]
 ```
 
 Prints container, duration, size, bitrate, video and audio stream details,
-the chapter count (with chapter titles when present), and a
-playback-compatibility score with notes (for example "10-bit HEVC is not
+the chapter count, and a playback-compatibility score with notes (for example "10-bit HEVC is not
 universe on the web"). `--summary` prints one line per file; `--json` returns
-the full metadata document. Shell globs are expanded by Kestrel, so a quoted
+the full metadata document, including a `chapter_list` with each usable
+chapter's start, end and title. Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
