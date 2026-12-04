@@ -363,14 +363,19 @@ class Engine:
             "-show_format", "-show_streams", str(path),
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            proc = subprocess.run(cmd, capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             raise KestrelError(f"could not run the probe: {exc}",
                               "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
-        if proc.returncode != 0 or not proc.stdout.strip():
-            detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "unknown error"
-            hint = explain_error(proc.stderr)
-            if re.search(r"Permission denied", proc.stderr, re.I):
+        # FFprobe echoes the file name in diagnostics. A local name may hold
+        # bytes that are not valid UTF-8, so decode leniently instead of
+        # turning a useful media error into a codec complaint.
+        stdout = proc.stdout.decode("utf-8", "replace")
+        stderr = proc.stderr.decode("utf-8", "replace")
+        if proc.returncode != 0 or not stdout.strip():
+            detail = stderr.strip().splitlines()[-1] if stderr.strip() else "unknown error"
+            hint = explain_error(stderr)
+            if re.search(r"Permission denied", stderr, re.I):
                 # Probing only reads: unlike an encode failure, the problem
                 # cannot be the output folder.
                 hint = ("check that the file is readable; fix its permissions "
@@ -378,7 +383,7 @@ class Engine:
             raise KestrelError(f"cannot read {path.name}: {detail}",
                               hint or "check the file is complete and supported")
         try:
-            return json.loads(proc.stdout)
+            return json.loads(stdout)
         except json.JSONDecodeError as exc:
             raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
 

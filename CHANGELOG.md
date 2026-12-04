@@ -67,6 +67,9 @@ FFmpeg 7.0.2 engine.
   and refuses the filesystem root, so a prefix such as `//` or `/..` can no
   longer slip past the root guard and install into — or uninstall from — the
   real top-level folders.
+- Probe diagnostics now decode the engine's output leniently. A corrupt file
+  whose name is not valid UTF-8 used to fail with a decoding message instead
+  of reporting that the media could not be read.
 - Timestamp components can no longer be negative. A value such as `1:-30`
   used to be accepted as 30 seconds because only the total was checked; each
   component is now validated.

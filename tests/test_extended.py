@@ -947,6 +947,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("output directory", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_probe_error_survives_a_non_utf8_filename(self):
+        name = os.fsdecode(b"broken-\xff.mp4")
+        path = self.tmp / name
+        try:
+            path.write_bytes(b"")
+        except (OSError, UnicodeError):
+            self.skipTest("this filesystem cannot store that name")
+        with self.assertRaises(KestrelError) as caught:
+            self.engine.probe_json(path)
+        self.assertIn("cannot read", caught.exception.message)
+        self.assertNotIn("codec can't decode", caught.exception.message)
+        self.assertTrue(caught.exception.hint)
+
     def test_probe_refuses_a_folder(self):
         result = self.run_kestrel("probe", str(self.tmp))
         self.assertEqual(result.returncode, 2, result.stderr)
