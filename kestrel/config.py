@@ -160,7 +160,7 @@ def validate_host(value: Any, where: str = "host") -> str:
 
 def validate_value(key: str, value: Any) -> Any:
     """Coerce and range-check a configuration value, or raise ValueError."""
-    key = ALIASES.get(key, key)
+    key = ALIASES.get(str(key).strip(), str(key).strip())
     if key not in DEFAULTS:
         raise KeyError(f"unknown config key {key!r} (choose from {', '.join(sorted(DEFAULTS))})")
     default = DEFAULTS[key]
@@ -248,6 +248,7 @@ def save(values: dict[str, Any]) -> Path:
 
 
 def set_value(key: str, value: str) -> Path:
+    key = str(key).strip()
     key = ALIASES.get(key, key)
     if key not in DEFAULTS:
         raise KeyError(f"unknown config key {key!r} (choose from {', '.join(sorted(DEFAULTS))})")

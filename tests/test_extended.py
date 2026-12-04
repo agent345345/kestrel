@@ -353,6 +353,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(values["output_dir"], "/tmp/hand")
         self.assertEqual(values["quality"], "small")
 
+    def test_config_keys_ignore_surrounding_whitespace(self):
+        config.set_value(" preset ", "mobile")
+        self.assertEqual(config.load()["preset"], "mobile")
+
     def test_studio_host_must_be_usable(self):
         for value in ("", "   ", "local host", "http://x", "local/../x",
                       "127.0.0.1:8765", "[::1]", "::gg", "999.999.999.999",
@@ -3181,6 +3185,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
             ("bench", "", "--seconds", "0.1"),
             ("thumb", str(self.sample), "-o", str(self.tmp / "grid.jpg"),
              "--grid", ""),
+            ("config", "get", ""),
+            ("config", "set", "", "web"),
+            ("presets", ""),
         ]
         for case in cases:
             result = self.run_kestrel(*case)
@@ -3530,6 +3537,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             result = self.run_kestrel("config", "get", "preset")
             self.assertEqual(result.stdout.strip(), "mobile")
+            result = self.run_kestrel("config", "set", " quality ", " small ")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self.run_kestrel("config", "get", " quality ")
+            self.assertEqual(result.stdout.strip(), "small")
         finally:
             env.stop()
 

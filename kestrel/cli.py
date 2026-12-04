@@ -393,14 +393,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ----------------------------------------------------------------- presets
     p = add("presets", help="list conversion recipes")
-    p.add_argument("name", nargs="?")
+    p.add_argument("name", nargs="?", type=_nonempty_value)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_presets)
 
     # ------------------------------------------------------------------ config
     p = add("config", help="show or change persistent defaults")
     p.add_argument("action", nargs="?", default="show", choices=("show", "path", "init", "get", "set"))
-    p.add_argument("key", nargs="?")
+    p.add_argument("key", nargs="?", type=_nonempty_value)
     p.add_argument("value", nargs="?")
     p.add_argument("--json", action="store_true", help="print a machine-readable document")
     p.set_defaults(func=cmd_config)
@@ -662,7 +662,8 @@ def cmd_config(args) -> int:
     if args.action == "get":
         values = _config()
         if args.key:
-            key = config_mod.ALIASES.get(args.key, args.key)
+            text = args.key.strip()
+            key = config_mod.ALIASES.get(text, text)
             if key not in values:
                 raise KestrelError(f"unknown config key {key!r}")
             if as_json:
@@ -678,14 +679,15 @@ def cmd_config(args) -> int:
     if args.action == "set":
         if not args.key or args.value is None:
             raise KestrelError("config set needs KEY VALUE", "example: kestrel config set preset web")
+        key = args.key.strip()
         try:
-            path = config_mod.set_value(args.key, args.value)
+            path = config_mod.set_value(key, args.value)
         except (KeyError, ValueError) as exc:
             message = exc.args[0] if isinstance(exc, KeyError) and exc.args else str(exc)
             raise KestrelError(message) from None
         if as_json:
-            key = config_mod.ALIASES.get(args.key, args.key)
             values = _config()
+            key = config_mod.ALIASES.get(key, key)
             print(json.dumps({"path": str(path), "key": key,
                               "value": values.get(key), "config": values}, indent=2))
         else:

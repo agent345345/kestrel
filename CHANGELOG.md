@@ -33,6 +33,9 @@ FFmpeg 7.0.2 engine.
 - `config set studio_host` and `studio --host` reject URLs, paths, `host:port`
   strings and bracketed IPv6 up front instead of storing a value that fails
   when the server tries to bind.
+- An explicitly empty `config get` key or `presets` name is refused instead of
+  falling back to showing every setting or every preset; config key names
+  ignore surrounding whitespace like their values.
 - Studio job fine-tuning rejects blank strings for resolution, targets, times
   and audio bitrate instead of silently clearing the option.
 - `probe` refuses a folder with a hint to pass files, instead of reporting a
