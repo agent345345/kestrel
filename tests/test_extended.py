@@ -3078,6 +3078,32 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(needle, result.stderr, (command, option))
             self.assertNotIn("Traceback", result.stderr, (command, option))
 
+    def test_empty_paths_and_studio_hosts_are_refused(self):
+        cases = [
+            ("convert", str(self.sample), "-o", ""),
+            ("convert", str(self.sample), "--outdir", ""),
+            ("convert", str(self.sample), "-o", str(self.tmp / "x.mp4"),
+             "--log", ""),
+            ("convert", str(self.sample), "-o", str(self.tmp / "x.mp4"),
+             "--subtitle-file", ""),
+            ("trim", str(self.sample), "-o", ""),
+            ("gif", str(self.sample), "-o", ""),
+            ("thumb", str(self.sample), "-o", ""),
+            ("audio", str(self.sample), "-o", ""),
+            ("concat", str(self.sample), "-o", ""),
+            ("batch", str(self.sample), "-o", ""),
+            ("watch", str(self.tmp), "-o", ""),
+            ("studio", "--dir", "", "--no-open"),
+            ("studio", "--host", "", "--no-open"),
+            ("studio", "--host", " ", "--no-open"),
+        ]
+        for case in cases:
+            result = self.run_kestrel(*case)
+            self.assertEqual(result.returncode, 2, case)
+            needle = "host must be" if "--host" in case else "must not be empty"
+            self.assertIn(needle, result.stderr, case)
+            self.assertNotIn("Traceback", result.stderr, case)
+
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod
         from kestrel.util import Palette

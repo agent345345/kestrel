@@ -37,6 +37,9 @@ No command will replace one of its own input files with an output, even when
 - An output path ending in `/` is treated as a folder and created as needed,
   even if it does not exist yet. This works for `-o` on `convert`, `trim`,
   `gif`, `thumb`, `audio` and `concat`.
+- An explicitly empty path (`-o ""`, `--outdir ""`, `--dir ""`, `--log ""`)
+  is refused instead of falling back to a generated name. A blank Studio
+  `--host` is refused because it would otherwise listen on every interface.
 - `--dry-run` describes the planned work and does not encode or create output
   folders. It still refuses an existing file where a folder is required. With
   `--json`, the document is the only thing on stdout so tools can parse it.

@@ -107,6 +107,20 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
     return unique
 
 
+def _path_value(text: str) -> str:
+    """Reject an explicitly empty path instead of silently using a default."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("path must not be empty")
+    return text
+
+
+def _host_value(text: str) -> str:
+    """Reject a blank host, which would otherwise bind every interface."""
+    if not text.strip() or any(character.isspace() for character in text):
+        raise argparse.ArgumentTypeError("host must be an address, such as 127.0.0.1")
+    return text
+
+
 def build_parser() -> argparse.ArgumentParser:
     conf = _config()
     common = argparse.ArgumentParser(add_help=False)
@@ -137,8 +151,10 @@ def build_parser() -> argparse.ArgumentParser:
         p = add(name, help="convert, compress or extract media",
                 description="Convert media with sensible presets, safe defaults and live progress.")
         p.add_argument("inputs", nargs="+", metavar="INPUT", help="input file(s)")
-        p.add_argument("-o", "--output", help="output file (or folder for several inputs)")
-        p.add_argument("--outdir", help="folder for generated outputs")
+        p.add_argument("-o", "--output", type=_path_value,
+                       help="output file (or folder for several inputs)")
+        p.add_argument("--outdir", type=_path_value,
+                       help="folder for generated outputs")
         p.add_argument("-p", "--preset", default=conf["preset"],
                        help=f"recipe: {', '.join(preset_mod.names())} (default: {conf['preset']})")
         p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES,
@@ -162,7 +178,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--loudnorm-target", type=float, default=None,
                        help="target LUFS (default -16; implies --loudnorm)")
         p.add_argument("--burn-subtitles", action="store_true", help="burn subtitles into the picture")
-        p.add_argument("--subtitle-file", help="external subtitle file to burn")
+        p.add_argument("--subtitle-file", type=_path_value,
+                       help="external subtitle file to burn")
         p.add_argument("--tonemap", action="store_true", help="convert HDR to SDR")
         p.add_argument("--rotate", type=int, choices=(90, 180, 270), help="rotate the picture")
         p.add_argument("--flip", choices=("h", "v"), help="flip horizontally or vertically")
@@ -179,7 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="progress style (default: auto)")
         p.add_argument("--json", action="store_true", help="machine-readable result")
         p.add_argument("--quiet", action="store_true", help="only print errors")
-        p.add_argument("--log", help="write a JSON run record to this file")
+        p.add_argument("--log", type=_path_value, help="write a JSON run record to this file")
         p.set_defaults(func=cmd_convert)
 
     # ------------------------------------------------------------------ probe
@@ -193,7 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("trim", help="losslessly cut a clip (or re-encode for frame accuracy)",
             description="Cut media without re-encoding by default; use --reencode for exact frames.")
     p.add_argument("inputs", nargs="+", metavar="INPUT")
-    p.add_argument("-o", "--output", help="output file (or folder)")
+    p.add_argument("-o", "--output", type=_path_value, help="output file (or folder)")
     p.add_argument("--start", help="start timestamp")
     p.add_argument("--end", help="end timestamp")
     p.add_argument("--duration", help="duration to keep")
@@ -210,7 +227,7 @@ def build_parser() -> argparse.ArgumentParser:
     # -------------------------------------------------------------------- gif
     p = add("gif", help="make a smooth, palette-optimised GIF")
     p.add_argument("input", metavar="INPUT")
-    p.add_argument("-o", "--output")
+    p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--start")
     p.add_argument("--end")
     p.add_argument("--duration")
@@ -228,7 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ------------------------------------------------------------------ thumb
     p = add("thumb", help="grab a still or build a contact sheet")
     p.add_argument("input", metavar="INPUT")
-    p.add_argument("-o", "--output")
+    p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--at", help="timestamp (default: 10%% of the clip)")
     p.add_argument("--grid", nargs="?", const="3x3", help="contact sheet, e.g. 3x3 or 9")
     p.add_argument("--every", help="seconds between contact-sheet frames (implies --grid)")
@@ -244,7 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ------------------------------------------------------------------ audio
     p = add("audio", help="extract, convert or loudness-normalise audio")
     p.add_argument("inputs", nargs="+", metavar="INPUT")
-    p.add_argument("-o", "--output", help="output file (or folder)")
+    p.add_argument("-o", "--output", type=_path_value, help="output file (or folder)")
     p.add_argument("--codec", help="audio codec (aac, libmp3lame, libopus, flac...)")
     p.add_argument("--bitrate", help="audio bitrate, e.g. 192k")
     p.add_argument("--target-size", help="target file size, e.g. 25M")
@@ -267,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ----------------------------------------------------------------- concat
     p = add("concat", help="join clips safely")
     p.add_argument("inputs", nargs="+", metavar="INPUT", help="files, or a .txt list")
-    p.add_argument("-o", "--output")
+    p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--reencode", action="store_true", help="join mismatched inputs")
     p.add_argument("-p", "--preset", default="web")
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
@@ -281,7 +298,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ------------------------------------------------------------------ batch
     p = add("batch", help="convert many files in parallel, with a resumable manifest")
     p.add_argument("inputs", nargs="+", metavar="INPUT")
-    p.add_argument("-o", "--outdir", default=conf["output_dir"] or "kestrel-batch")
+    p.add_argument("-o", "--outdir", type=_path_value, default=conf["output_dir"] or "kestrel-batch")
     p.add_argument("-p", "--preset", default=conf["preset"])
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("-j", "--workers", type=int, default=int(conf.get("workers", 2)))
@@ -299,7 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ------------------------------------------------------------------ watch
     p = add("watch", help="watch a folder and convert new media automatically")
     p.add_argument("input_dir", metavar="DIR")
-    p.add_argument("-o", "--outdir", default="kestrel-watch")
+    p.add_argument("-o", "--outdir", type=_path_value, default="kestrel-watch")
     p.add_argument("-p", "--preset", default=conf["preset"])
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("--target-size", metavar="SIZE",
@@ -371,8 +388,9 @@ def build_parser() -> argparse.ArgumentParser:
     # ------------------------------------------------------------------ studio
     p = add("studio", help="open the local drag-and-drop Kestrel Studio")
     p.add_argument("--port", type=int, default=int(conf.get("studio_port", 8765)))
-    p.add_argument("--host", default=conf.get("studio_host", "127.0.0.1"))
-    p.add_argument("--dir", default=conf.get("studio_dir") or str(Path.cwd() / "kestrel-output"))
+    p.add_argument("--host", type=_host_value, default=conf.get("studio_host", "127.0.0.1"))
+    p.add_argument("--dir", type=_path_value,
+                   default=conf.get("studio_dir") or str(Path.cwd() / "kestrel-output"))
     p.add_argument("--no-open", action="store_true", help="do not open a browser")
     p.set_defaults(func=cmd_studio)
 
