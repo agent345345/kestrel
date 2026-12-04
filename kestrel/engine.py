@@ -407,7 +407,7 @@ class Engine:
                               hint or "check the file is complete and supported")
         try:
             return json.loads(stdout)
-        except (json.JSONDecodeError, ValueError) as exc:
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
 
     # ------------------------------------------------------------------- running

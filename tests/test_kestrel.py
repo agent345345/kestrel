@@ -542,6 +542,13 @@ class StudioTests(unittest.TestCase):
         with self.assertRaises(KestrelError) as caught:
             handler._json_body()
         self.assertIn("must be an object", caught.exception.message)
+        deep = b"[" * 100000 + b"]" * 100000
+        handler.headers = {"Content-Length": str(len(deep))}
+        handler.rfile = io.BytesIO(deep)
+        with self.assertRaises(KestrelError) as caught:
+            handler._json_body()
+        self.assertIn("invalid JSON", caught.exception.message)
+        self.assertIn("JSON object", caught.exception.hint)
 
     def test_long_upload_names_are_shortened(self):
         from kestrel import studio

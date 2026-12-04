@@ -1716,7 +1716,10 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     if manifest_path.exists():
         try:
             loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
+            # A manifest is a cache, not an instruction. Absurdly deep JSON
+            # exhausts the parser's recursion budget; rebuild it instead of
+            # failing the whole batch with a traceback.
             loaded = None
         if isinstance(loaded, dict):
             manifest = loaded
@@ -1967,7 +1970,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     if state_path.exists():
         try:
             loaded = json.loads(state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
+            # A watch state file is a cache, not an instruction. Deeply nested
+            # JSON exhausts the parser's recursion budget; rebuild it instead
+            # of stopping the watcher with a traceback.
             loaded = None
         if isinstance(loaded, dict):
             state = loaded
@@ -2337,7 +2343,7 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
                     "happening, reinstall Kestrel") from None
             try:
                 data = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise KestrelError(
                     "the engine wrote an unreadable VMAF report",
                     "try `--metric ssim` or `--metric psnr`; if this keeps "

@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Deeply nested JSON no longer escapes as a `RecursionError` from caches and
+  request bodies. A batch manifest or watch state file nested beyond Python's
+  parser budget is treated as damaged: Kestrel warns and rebuilds it. A
+  Studio request body gets the normal "invalid JSON request" 400. A malformed
+  VMAF report or probe payload is reported as a clean engine error.
 - Recipe steps now treat JSON `null` as "use the default" for every optional
   field. `quality: null` previously failed as "unknown quality None" even
   though `preset: null` and numeric nulls worked, and booleans such as

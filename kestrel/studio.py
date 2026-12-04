@@ -583,10 +583,12 @@ class Handler(BaseHTTPRequestHandler):
         raw = self._body()
         try:
             payload = json.loads(raw or b"{}")
-        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError,
+                RecursionError):
             # A request body is untrusted bytes. Invalid UTF-8, malformed
-            # JSON and an integer too long for Python's parser are all bad
-            # requests, not server faults.
+            # JSON, an integer too long for Python's parser and JSON nested
+            # beyond the parser's recursion budget are all bad requests, not
+            # server faults.
             raise KestrelError("invalid JSON request",
                               "send a JSON object in the request body") from None
         if not isinstance(payload, dict):

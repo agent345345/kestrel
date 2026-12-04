@@ -435,8 +435,9 @@ name are encoded again. If a recorded output disappears in the instant
 between the resume check and being measured, the job is encoded again instead
 of failing the batch. `--force`
 overrides `--resume` and redoes every job. If the manifest is damaged
-(including a file that is not UTF-8) or contains invalid entries, Kestrel
-warns and rebuilds it instead of failing.
+(including a file that is not UTF-8, or JSON nested too deeply for Python's
+parser) or contains invalid entries, Kestrel warns and rebuilds it instead of
+failing.
 A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. A failed job prints the error and its hint, and the JSON
@@ -477,8 +478,8 @@ readable: an unreadable one is refused at startup instead of reporting a
 successful scan of zero files. The output folder must not be the
 watched folder or one of its parents: either choice would hide every source
 from the scan. A damaged state file (including a
-file that is not UTF-8) is rebuilt
-with a warning instead of stopping the watch. A recorded output is only reused
+file that is not UTF-8, or JSON nested too deeply for Python's parser) is
+rebuilt with a warning instead of stopping the watch. A recorded output is only reused
 when it resolves inside this output folder and is not one of the watched
 inputs; a stale or edited path is discarded and a safe planned name is chosen.
 Edited sources are re-encoded even
@@ -655,9 +656,12 @@ to a log. The URL is correct for IPv6 hosts. The server checks Host and Origin h
 web page you happen to visit cannot drive your local studio, and sends
 clickjacking/CSP headers. A malformed Host value (an unclosed IPv6 bracket,
 trailing junk such as `[::1]evil`, or a non-numeric port) is refused instead
-of being mistaken for a loopback address. A malformed absolute request target (for example a
-bad IPv6 literal) or a malformed Origin header gets a clean JSON 400 or 403
-instead of a server traceback and a dropped connection. Every rejected Studio
+of being mistaken for a loopback address. A request body nested beyond
+Python's JSON recursion limit is a clean JSON 400 like any other malformed
+body, not a server traceback and a dropped connection. A malformed absolute
+request target (for example a bad IPv6 literal) or a malformed Origin header
+gets a clean JSON 400 or 403 instead of a server traceback and a dropped
+connection. Every rejected Studio
 request includes both an `error` and a `hint`: an unknown preset lists the
 accepted names, and a non-file path explains that a regular media file is
 required. The `--host` value must be a name or address, not a

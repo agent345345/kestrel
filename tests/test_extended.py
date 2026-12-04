@@ -4102,6 +4102,35 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(json.loads(
             (outdir / "kestrel-batch.json").read_text())["jobs"]), 1)
 
+    def test_batch_and_watch_ignore_deeply_nested_state_json(self):
+        # json.loads raises RecursionError before the old ValueError handler
+        # could rebuild the cache, which escaped as a traceback.
+        deep = "[" * 100000 + "]" * 100000
+        inbox = self.tmp / "deep-json-inbox"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "deep-json-out"
+        outdir.mkdir()
+        (outdir / "kestrel-batch.json").write_text(deep)
+        batch = self.run_kestrel("batch", str(inbox), "-o", str(outdir),
+                                 "--resume")
+        self.assertEqual(batch.returncode, 0, batch.stderr)
+        self.assertIn("ignoring unreadable batch manifest", batch.stdout)
+        self.assertNotIn("Traceback", batch.stderr)
+        self.assertTrue((outdir / "clip.mp4").is_file())
+
+        watch_out = self.tmp / "deep-json-watch-out"
+        watch_out.mkdir()
+        (watch_out / ".kestrel-watch.json").write_text(deep)
+        watch = self.run_kestrel("watch", str(inbox), "-o", str(watch_out),
+                                 "--once")
+        self.assertEqual(watch.returncode, 0, watch.stderr)
+        self.assertIn("ignoring unreadable watch state", watch.stdout)
+        self.assertNotIn("Traceback", watch.stderr)
+        self.assertTrue((watch_out / "clip.mp4").is_file())
+        self.assertEqual(len(json.loads(
+            (watch_out / ".kestrel-watch.json").read_text())["processed"]), 1)
+
     def test_batch_ignores_unresolvable_manifest_output(self):
         inbox = self.tmp / "batch-state-nul"
         inbox.mkdir()
