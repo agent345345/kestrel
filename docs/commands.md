@@ -37,6 +37,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
 
 ## Global behaviour
 
+- Temporary files used for engine logging, concat lists and VMAF reports live
+  in the system temp folder. If it is unwritable or full, the command stops
+  with a clean "cannot create a temporary ..." error and a hint to check
+  `TMPDIR` and free space, instead of leaking an `OSError` traceback.
 - Outputs are written to a sibling temporary file and renamed only on success.
   If the destination disappears or becomes a folder while a long encode is
   running, the rename fails with a clean error and the temporary file is

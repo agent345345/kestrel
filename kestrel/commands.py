@@ -1226,11 +1226,23 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         # Keep the concat list in the system temp folder.  The entries are
         # absolute paths, and this keeps --dry-run free to run before the
         # output folder exists.
-        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
-                                         encoding="utf-8") as handle:
-            for path in inputs:
-                handle.write(f"file '{ffconcat_quote(path.resolve())}'\n")
-            listfile = Path(handle.name)
+        listfile: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
+                                             encoding="utf-8") as handle:
+                listfile = Path(handle.name)
+                for path in inputs:
+                    handle.write(f"file '{ffconcat_quote(path.resolve())}'\n")
+        except OSError as exc:
+            if listfile is not None:
+                try:
+                    listfile.unlink()
+                except OSError:
+                    pass
+            raise KestrelError(
+                f"cannot create the concat list: {exc.strerror or exc}",
+                "check the temporary folder and free space (TMPDIR)",
+            ) from None
         try:
             args = ["-f", "concat", "-safe", "0", "-i", str(listfile), "-map", "0",
                     "-c", "copy", "-avoid_negative_ts", "make_zero", str(output)]
@@ -2275,7 +2287,13 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     started = time.monotonic()
     log_path = None
     if metric == "vmaf":
-        handle, name = tempfile.mkstemp(suffix=".json", prefix="kestrel-vmaf-")
+        try:
+            handle, name = tempfile.mkstemp(suffix=".json", prefix="kestrel-vmaf-")
+        except OSError as exc:
+            raise KestrelError(
+                f"cannot create a temporary VMAF report: {exc.strerror or exc}",
+                "check the temporary folder and free space (TMPDIR)",
+            ) from None
         os.close(handle)
         log_path = Path(name)
         escaped = str(log_path).replace("\\", "/").replace(":", "\\:")

@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A full or unwritable temporary folder (`TMPDIR`) is now a clean "cannot
+  create a temporary ..." error for engine runs, stream-copy `concat` and
+  VMAF comparison. Each used to leak an `OSError` traceback before doing any
+  work. The error names the failing operation and points at `TMPDIR`.
 - If the Studio inbox becomes unreadable after the server starts, `/api/info`
   no longer returns a 500 with a raw `Permission denied` string. The page
   still loads with presets and an empty file list, shows an `inbox_warning`

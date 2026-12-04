@@ -439,6 +439,19 @@ class AtomicOutputTests(unittest.TestCase):
         self.assertEqual(list(tmp.glob(".convert.kestrel-*")), [])
 
 
+    def test_engine_tempfile_failure_is_a_clean_error(self):
+        engine = Engine.__new__(Engine)
+        engine.path = Path("/bin/true")
+        engine.verbose = False
+        with mock.patch("kestrel.engine.tempfile.TemporaryFile",
+                        side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(KestrelError) as caught:
+                engine.run(["-version"], progress=False)
+        self.assertIn("cannot create a temporary file", caught.exception.message)
+        self.assertIn("No space left on device", caught.exception.message)
+        self.assertIn("TMPDIR", caught.exception.hint)
+
+
 class ConfigTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="kestrel-config-"))
@@ -4646,6 +4659,45 @@ class ExtendedEndToEndTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertIn("scaled encoded 160x90 to 320x180", payload.get("note", ""))
         self.assertGreater(payload["score"], 0.0)
+
+    def test_concat_tempfile_failure_is_a_clean_error(self):
+        from kestrel.commands import ConcatOptions, concat
+        from kestrel.util import Palette
+
+        folder = self.tmp / "concat-tempfail"
+        folder.mkdir()
+        first, second = folder / "a.mp4", folder / "b.mp4"
+        shutil.copy(self.sample, first)
+        shutil.copy(self.sample, second)
+        opts = ConcatOptions(inputs=[first, second],
+                             output=self.tmp / "concat-tempfail.mp4",
+                             dry_run=True, quiet=True)
+        with mock.patch("kestrel.commands.tempfile.NamedTemporaryFile",
+                        side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(KestrelError) as caught:
+                concat(self.engine, opts, Palette(enabled=False))
+        self.assertIn("cannot create the concat list", caught.exception.message)
+        self.assertIn("No space left on device", caught.exception.message)
+        self.assertIn("TMPDIR", caught.exception.hint)
+
+    def test_compare_tempfile_failure_is_a_clean_error(self):
+        from kestrel.commands import CompareOptions, compare
+        from kestrel.util import Palette
+
+        folder = self.tmp / "vmaf-tempfail"
+        folder.mkdir()
+        first, second = folder / "a.mp4", folder / "b.mp4"
+        shutil.copy(self.sample, first)
+        shutil.copy(self.sample, second)
+        opts = CompareOptions(reference=first, encoded=second, metric="vmaf",
+                              quiet=True)
+        with mock.patch("kestrel.commands.tempfile.mkstemp",
+                        side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(KestrelError) as caught:
+                compare(self.engine, opts, Palette(enabled=False))
+        self.assertIn("cannot create a temporary VMAF report",
+                      caught.exception.message)
+        self.assertIn("TMPDIR", caught.exception.hint)
 
     def test_compare_refuses_a_different_frame_shape(self):
         square = self.tmp / "compare-square.mp4"

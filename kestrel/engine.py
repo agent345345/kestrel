@@ -431,7 +431,14 @@ class Engine:
         """Run the engine, streaming structured progress and surfacing helpful errors."""
         command = self.build_command(args, progress=progress)
         started = time.monotonic()
-        with tempfile.TemporaryFile(mode="w+b") as errfile:
+        try:
+            errfile = tempfile.TemporaryFile(mode="w+b")
+        except OSError as exc:
+            raise KestrelError(
+                f"cannot create a temporary file for the engine: {exc.strerror or exc}",
+                "check the temporary folder and free space (TMPDIR)",
+            ) from None
+        with errfile:
             try:
                 proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errfile,
                                         text=True, errors="replace", bufsize=1)
