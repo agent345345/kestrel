@@ -80,15 +80,29 @@ def _prepare_standard_streams() -> None:
             pass
 
 
+def _warn_config(message: str) -> None:
+    if message not in _CONFIG_WARNINGS:
+        print(f"kestrel: warning: {message}", file=sys.stderr)
+        _CONFIG_WARNINGS.add(message)
+
+
 def _config() -> dict:
+    unknown: list[str] = []
+    invalid: list[tuple[str, str]] = []
     try:
-        return config_mod.load()
+        values = config_mod.load(strict=False, unknown=unknown, invalid=invalid)
     except ValueError as exc:
-        message = str(exc)
-        if message not in _CONFIG_WARNINGS:
-            print(f"kestrel: warning: {message}", file=sys.stderr)
-            _CONFIG_WARNINGS.add(message)
+        _warn_config(str(exc))
         return dict(config_mod.DEFAULTS)
+    path = config_mod.config_path()
+    for name in sorted(set(unknown)):
+        suggestion = config_mod.key_suggestion(name)
+        detail = f" (did you mean {suggestion!r}?)" if suggestion else ""
+        _warn_config(f"ignoring unknown config key {name!r} in {path}{detail}")
+    for key, reason in invalid:
+        _warn_config(
+            f"invalid config value {key!r} in {path}: {reason}; using the default")
+    return values
 
 
 def _palette(args) -> Palette:

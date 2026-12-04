@@ -253,6 +253,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A hand-edited config file is no longer silently misleading. A misspelled or
+  unsupported key now prints a warning naming it and, when possible, the
+  closest valid setting (`preste` suggests `preset`). The `output`, `port` and
+  `host` aliases accepted by `config set` now also work in the file. An array
+  or table where a single text value belongs is refused instead of becoming a
+  folder named `['a', 'b']`, and one invalid value now falls back only for
+  that setting instead of discarding every other valid setting.
 - `batch --json` now writes the "ignoring unreadable batch manifest" warning
   to stderr. It previously shared stdout with the result document, so a
   damaged manifest made the JSON unparseable even though the rebuild

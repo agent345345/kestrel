@@ -629,11 +629,16 @@ must be a bindable name or address: a hostname, an IPv4
 literal, or an IPv6 literal written without brackets. URLs, paths and
 `host:port` strings are refused, as are blank values. Empty
 `output_dir` and `studio_dir` mean use the built-in default. A hand-edited
-file with an invalid value produces a warning and Kestrel continues with safe
-defaults; a UTF-8 BOM from a Windows editor is accepted. Only settings that
-change behaviour are stored; unknown keys are
-ignored on load and refused by `config set`. Changes are written atomically,
-so a failed save leaves the previous file intact. Add `--json` to `show`,
+file with an invalid value produces a warning naming the setting and Kestrel
+continues with the default for that setting while keeping the others; a table
+or array where a single text value belongs is refused rather than becoming a
+folder named `['a', 'b']`. A UTF-8 BOM from a Windows editor is accepted. Only
+settings that change behaviour are stored. Unknown keys are reported in a
+warning on stderr, with the closest valid key when there is one, and then
+ignored; `config set` refuses a key it does not know. The `output`, `port` and
+`host` aliases accepted by `config set` also work when hand-edited. Warnings
+go to stderr, so `--json` output stays one parseable document. Changes are
+written atomically, so a failed save leaves the previous file intact. Add `--json` to `show`,
 `get`, `set`, `path` or `init` for a parseable document. Actions that take no
 value refuse a stray word instead of ignoring it: `config show junk`,
 `config path junk`, `config init junk` and `config get KEY extra` all exit `2`,

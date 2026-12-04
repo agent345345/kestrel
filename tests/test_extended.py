@@ -504,6 +504,43 @@ class ConfigTests(unittest.TestCase):
         self.assertNotIn("codec can't encode", message)
         self.assertFalse(self.path.exists())
 
+    def test_aliases_and_unknown_keys_are_reported(self):
+        self.path.write_text(
+            'preste = "web"\nworkers = 5\noutput = "/tmp/alias"\n'
+            '[typo]\nx = 1\n',
+            encoding="utf-8")
+        names: list[str] = []
+        values = config.load(unknown=names)
+        self.assertEqual(values["workers"], 5)
+        self.assertEqual(values["output_dir"], "/tmp/alias")
+        self.assertEqual(values["preset"], config.DEFAULTS["preset"])
+        self.assertEqual(sorted(names), ["preste", "typo"])
+        self.assertEqual(config.key_suggestion("preste"), "preset")
+        self.assertIsNone(config.key_suggestion("nonsense"))
+
+    def test_structured_values_are_not_turned_into_text(self):
+        for body, needle in (
+                ('output_dir = ["a", "b"]\n', "output_dir"),
+                ('output_dir = { x = 1 }\n', "output_dir"),
+                ('preset = ["web"]\n', "preset"),
+                ('studio_dir = ["x"]\n', "studio_dir")):
+            self.path.write_text(body, encoding="utf-8")
+            with self.assertRaises(ValueError, msg=body) as caught:
+                config.load()
+            self.assertIn(needle, str(caught.exception), body)
+            values = config.load(strict=False)
+            self.assertEqual(values[needle if needle in values else "preset"],
+                             config.DEFAULTS[needle if needle in values else "preset"],
+                             body)
+
+    def test_lenient_load_keeps_valid_settings(self):
+        self.path.write_text('workers = 0\nquality = "small"\n', encoding="utf-8")
+        invalid: list[tuple[str, str]] = []
+        values = config.load(strict=False, invalid=invalid)
+        self.assertEqual(values["quality"], "small")
+        self.assertEqual(values["workers"], config.DEFAULTS["workers"])
+        self.assertEqual([key for key, _ in invalid], ["workers"])
+
     def test_control_characters_are_refused(self):
         for value in ("a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb"):
             with self.assertRaises(ValueError, msg=repr(value)) as caught:
@@ -1762,6 +1799,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         values = config.read_text(encoding="utf-8")
         self.assertIn("studio_port = 8765", values)
         self.assertIn("workers = 3", values)
+
+    def test_config_typo_warns_but_keeps_valid_settings(self):
+        config = self.tmp / "typo-config.toml"
+        config.write_text(
+            'preste = "web"\nworkers = 5\nquality = "small"\n'
+            'output = "/tmp/alias"\n[typo]\nx = 1\n',
+            encoding="utf-8")
+        shown = self.run_kestrel("config", "show", "--json",
+                                 env={"KESTREL_CONFIG": str(config)})
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        payload = json.loads(shown.stdout)
+        self.assertEqual(payload["config"]["workers"], 5)
+        self.assertEqual(payload["config"]["quality"], "small")
+        self.assertEqual(payload["config"]["output_dir"], "/tmp/alias")
+        self.assertIn("preste", shown.stderr)
+        self.assertIn("did you mean 'preset'", shown.stderr)
+        self.assertIn("typo", shown.stderr)
+        self.assertNotIn("Traceback", shown.stderr)
+
+    def test_one_invalid_config_value_keeps_the_other_settings(self):
+        config = self.tmp / "partial-config.toml"
+        config.write_text('workers = 0\nquality = "small"\n', encoding="utf-8")
+        shown = self.run_kestrel("config", "show", "--json",
+                                 env={"KESTREL_CONFIG": str(config)})
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        payload = json.loads(shown.stdout)
+        self.assertEqual(payload["config"]["workers"], 2)
+        self.assertEqual(payload["config"]["quality"], "small")
+        self.assertIn("workers", shown.stderr)
+        self.assertIn("using the default", shown.stderr)
+        self.assertNotIn("Traceback", shown.stderr)
 
     def test_config_json_round_trip(self):
         config = self.tmp / "kestrel-config.toml"

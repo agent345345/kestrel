@@ -6,6 +6,7 @@ env vars still win for one-off runs.
 
 from __future__ import annotations
 
+import difflib
 import ipaddress
 import json
 import math
@@ -101,6 +102,12 @@ def _simple_parse(text: str) -> dict[str, Any]:
                 parsed = value[1:-1]
         elif len(value) >= 2 and value.startswith("'") and value.endswith("'"):
             parsed = value[1:-1]
+        elif value.startswith(("[", "{")) and value.endswith(("]", "}")):
+            # This tiny parser does not implement arrays or inline tables, but
+            # they must not be mistaken for text. A folder setting such as
+            # `output_dir = ["a", "b"]` otherwise became the literal path
+            # "['a', 'b']" on Python 3.9/3.10 but was refused on 3.11+.
+            parsed = [] if value.startswith("[") else {}
         elif value.lower() in ("true", "false"):
             parsed = value.lower() == "true"
         else:
@@ -115,9 +122,17 @@ def _simple_parse(text: str) -> dict[str, Any]:
     return data
 
 
-def load(strict: bool = True) -> dict[str, Any]:
+def load(strict: bool = True, unknown: list[str] | None = None,
+         invalid: list[tuple[str, str]] | None = None) -> dict[str, Any]:
+    """Read and validate the config file.
+
+    ``unknown`` collects keys that are not settings Kestrel understands, so a
+    caller can show the typo instead of silently ignoring it. ``invalid`` does
+    the same for values that fail validation when ``strict`` is false. The
+    lenient mode keeps every valid setting and only resets the broken one.
+    """
     path = config_path()
-    data: dict[str, Any] = {}
+    flat: dict[str, Any] = {}
     if path.exists():
         try:
             text = path.read_text(encoding="utf-8-sig")
@@ -133,22 +148,49 @@ def load(strict: bool = True) -> dict[str, Any]:
                 raw = _simple_parse(text)
         except Exception as exc:  # noqa: BLE001 - a bad config must not brick the CLI
             raise ValueError(f"cannot parse {path}: {exc}") from exc
-        for key in ("defaults", "kestrel"):
-            if isinstance(raw.get(key), dict):
-                data.update(raw[key])
+        for section in ("defaults", "kestrel"):
+            if isinstance(raw.get(section), dict):
+                flat.update(raw[section])
         for key, value in raw.items():
-            if not isinstance(value, dict):
-                data[key] = value
+            if isinstance(value, dict):
+                # A table under a known setting name is a malformed value and
+                # must reach validation so it is refused rather than ignored.
+                # Any other table is not a setting; report it rather than
+                # letting a misspelled [defaults] section vanish.
+                canonical = ALIASES.get(str(key).strip(), str(key).strip())
+                if canonical in DEFAULTS:
+                    flat[key] = value
+                elif key not in ("defaults", "kestrel") and unknown is not None:
+                    unknown.append(str(key))
+            else:
+                flat[key] = value
+    values: dict[str, Any] = {}
+    for key, value in flat.items():
+        canonical = ALIASES.get(str(key).strip(), str(key).strip())
+        if canonical in DEFAULTS:
+            # Accept the same aliases in a hand-edited file as `config set`.
+            values[canonical] = value
+        elif unknown is not None:
+            unknown.append(str(key))
     merged = dict(DEFAULTS)
-    merged.update({key: value for key, value in data.items() if key in DEFAULTS})
+    merged.update(values)
     for key, value in list(merged.items()):
         try:
             merged[key] = validate_value(key, value)
         except ValueError as exc:
             if strict:
                 raise ValueError(f"invalid config value {key!r}: {exc}") from None
+            if invalid is not None:
+                invalid.append((key, str(exc)))
             merged[key] = DEFAULTS[key]
     return merged
+
+
+def key_suggestion(name: str) -> str | None:
+    """Return the closest valid setting name for a likely typo."""
+    matches = difflib.get_close_matches(
+        str(name).strip(), sorted(DEFAULTS), n=1, cutoff=0.6)
+    return matches[0] if matches else None
 
 
 def validate_host(value: Any, where: str = "host") -> str:
@@ -227,6 +269,10 @@ def validate_value(key: str, value: Any) -> Any:
         if key == "studio_port" and not 1 <= number <= 65535:
             raise ValueError("studio_port must be between 1 and 65535")
         return number
+    # A TOML table or array is not a text value. Without this check,
+    # `output_dir = ["a", "b"]` became the literal folder name "['a', 'b']".
+    if isinstance(value, (dict, list)):
+        raise ValueError(f"{key} expects a single text value, not a TOML table or array")
     # A shell value pasted with an accidental leading or trailing space should
     # not create a folder that differs only by invisible whitespace, and the
     # enumerated values are case-insensitive like the CLI's own choices.
