@@ -1735,7 +1735,12 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         rebuilt = True
     manifest["jobs"] = clean_jobs
     if rebuilt and not opts.quiet:
-        print(palette.amber("  warning: ignoring unreadable batch manifest; rebuilding it"))
+        # --json promises one document on stdout. A recovery warning is
+        # diagnostic, so keep it beside the errors on stderr instead of
+        # turning the JSON into an unparseable stream.
+        stream = sys.stderr if opts.json else sys.stdout
+        print(palette.amber("  warning: ignoring unreadable batch manifest; rebuilding it"),
+              file=stream)
     lock = threading.Lock()
     results: list[dict] = []
     settings = {"preset": opts.preset, "quality": opts.quality,

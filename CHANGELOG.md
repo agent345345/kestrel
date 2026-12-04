@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch --json` now writes the "ignoring unreadable batch manifest" warning
+  to stderr. It previously shared stdout with the result document, so a
+  damaged manifest made the JSON unparseable even though the rebuild
+  succeeded. Watch already behaved this way.
 - A config value containing bytes that are not valid UTF-8 (for example an
   `output_dir` pasted from a shell with a broken byte) is refused with a
   message naming the setting and a hint, instead of leaking Python's

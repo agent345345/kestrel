@@ -437,7 +437,8 @@ of failing the batch. `--force`
 overrides `--resume` and redoes every job. If the manifest is damaged
 (including a file that is not UTF-8, or JSON nested too deeply for Python's
 parser) or contains invalid entries, Kestrel warns and rebuilds it instead of
-failing.
+failing. With `--json` that warning goes to stderr, so stdout stays one valid
+JSON document.
 A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
 if anything failed. A failed job prints the error and its hint, and the JSON

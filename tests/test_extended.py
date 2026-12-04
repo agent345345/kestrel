@@ -4114,6 +4114,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(json.loads(
             (outdir / "kestrel-batch.json").read_text())["jobs"]), 1)
 
+    def test_batch_json_stays_valid_when_the_manifest_is_rebuilt(self):
+        inbox = self.tmp / "batch-json-warning"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "batch-json-warning-out"
+        outdir.mkdir()
+        (outdir / "kestrel-batch.json").write_text("{not json")
+        result = self.run_kestrel("batch", str(inbox), "-o", str(outdir),
+                                  "--resume", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ignoring unreadable batch manifest", result.stderr)
+        self.assertNotIn("ignoring unreadable batch manifest", result.stdout)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["ok"], 1)
+        self.assertEqual(payload["results"][0]["status"], "done")
+
     def test_batch_and_watch_ignore_deeply_nested_state_json(self):
         # json.loads raises RecursionError before the old ValueError handler
         # could rebuild the cache, which escaped as a traceback.
