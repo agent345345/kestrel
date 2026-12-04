@@ -1986,6 +1986,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(verbose.returncode, 0, verbose.stderr)
         self.assertNotIn("--verbose", verbose.stdout)
 
+    def test_explain_refuses_unparseable_quotes_cleanly(self):
+        for text in ("ffmpeg -i 'unterminated", "ffmpeg -i \\"):
+            result = self.run_kestrel("explain", "--", text)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("cannot parse the ffmpeg command", result.stderr)
+            self.assertIn("check the quotes and backslashes", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+        valid = self.run_kestrel(
+            "explain", "--",
+            "ffmpeg -i in.mp4 -c:v libx264 -crf 23 out.mp4")
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertIn("H.264", valid.stdout)
+
     def test_explain_notices_value_less_flags(self):
         def warnings(*command):
             result = self.run_kestrel("explain", "--json", "--", *command)

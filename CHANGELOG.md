@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel explain` now refuses an unparseable single-string command (an
+  unclosed quote or trailing backslash) with a clean "cannot parse" error and
+  a quoting hint. It used to print shlex's bare `No closing quotation` message
+  with no explanation.
 - A full or unwritable temporary folder (`TMPDIR`) is now a clean "cannot
   create a temporary ..." error for engine runs, stream-copy `concat` and
   VMAF comparison. Each used to leak an `OSError` traceback before doing any

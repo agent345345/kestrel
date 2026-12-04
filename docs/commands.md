@@ -680,7 +680,10 @@ Translates an FFmpeg command into sections: input/output, codecs, quality,
 filters, muxing and flags that matter. `--json` prints a stable document for
 tools and may appear before or after the command; `--` is optional. Kestrel's
 own `--no-color` and `--verbose` flags are also recognised on either side of
-the command instead of being shown as engine options.
+the command instead of being shown as engine options. A command supplied as
+one quoted string is split with shell-like quoting; an unclosed quote or a
+trailing backslash is refused with a hint to fix the quoting or pass each
+argument separately.
 
 ## engine
 

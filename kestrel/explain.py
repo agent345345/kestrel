@@ -186,7 +186,16 @@ def _unquote(value: str) -> str:
 
 def parse_argv(argv: list[str]) -> ParsedCommand:
     if len(argv) == 1 and " " in argv[0]:
-        argv = shlex.split(argv[0])
+        try:
+            argv = shlex.split(argv[0])
+        except ValueError as exc:
+            # An unclosed quote or a trailing backslash is a typo, not a
+            # reason to print shlex's bare message without a hint.
+            raise KestrelError(
+                f"cannot parse the ffmpeg command: {exc}",
+                "check the quotes and backslashes, or pass each argument "
+                "separately after `--`",
+            ) from None
     tokens = list(argv)
     if tokens and tokens[0] in ("ffmpeg", "kestrel", "avconv"):
         tokens = tokens[1:]
