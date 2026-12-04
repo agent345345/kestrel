@@ -1188,6 +1188,7 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
 
     results: list[dict] = []
     used_outputs: set[str] = set()
+    jobs: list[tuple[Path, Preset, Path]] = []
     for input_path in opts.inputs:
         try:
             preset = preset_mod.get(opts.preset)
@@ -1211,6 +1212,28 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
                         f"generated output {chosen} would overwrite input {source}",
                         "choose a separate --outdir, or rename one of the inputs")
         used_outputs.add(str(chosen.resolve()))
+        jobs.append((input_path, preset, chosen))
+
+    if opts.log_file is not None:
+        # The log is written after the media, so a colliding path would turn
+        # a source (or the fresh output) into JSON. Check every job before
+        # the first byte is encoded.
+        for source in opts.inputs:
+            if _same_path(source, opts.log_file):
+                raise KestrelError(
+                    f"log path would overwrite input {source}",
+                    "choose another --log path, or drop --log")
+        if opts.subtitle_file and _same_path(Path(opts.subtitle_file), opts.log_file):
+            raise KestrelError(
+                "log path would overwrite the subtitle file",
+                "choose another --log path, or drop --log")
+        for _, _, chosen in jobs:
+            if _same_path(chosen, opts.log_file):
+                raise KestrelError(
+                    f"log path is the same as the output: {chosen}",
+                    "choose another --log path, or drop --log")
+
+    for input_path, preset, chosen in jobs:
         local_opts = replace(opts, inputs=[input_path], output=chosen,
                              output_is_dir=False)
         plan = build_plan(engine, input_path, preset, local_opts)

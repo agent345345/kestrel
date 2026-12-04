@@ -63,9 +63,10 @@ FFmpeg 7.0.2 engine.
 - Local inputs must now be regular files. A folder, FIFO or device node is
   refused before probing, so passing a named pipe can no longer block the
   command forever. URLs are still accepted by `probe`.
-- `convert --log` now checks the destination before encoding: a folder path or
-  a parent that is a file exits with a clear error instead of raising a
-  traceback after the media has been written.
+- `convert --log` now checks the destination before encoding: a folder path, a
+  path whose parent is a file, or a path that would overwrite an input,
+  subtitle file or output is refused before any media is written, instead of
+  raising a traceback or replacing a file after the encode.
 - Dry runs now also refuse a missing output folder whose nearest existing
   ancestor is a file, matching what the real run would fail on later.
 - `compare --metric psnr` reports an identical pair as `inf` instead of

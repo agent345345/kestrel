@@ -2075,6 +2075,41 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("would overwrite input", result.stderr)
         self.assertEqual(second.read_bytes(), before[1])
 
+    def test_log_cannot_overwrite_a_source_or_output(self):
+        folder = self.tmp / "log-guard"
+        folder.mkdir()
+        source = folder / "source.mp4"
+        second = folder / "second.mp4"
+        shutil.copy(self.sample, source)
+        shutil.copy(self.sample, second)
+        before = (source.read_bytes(), second.read_bytes())
+        out = folder / "out.mp4"
+        cases = [
+            ((source, "-o", out, "--log", source), "would overwrite input"),
+            ((source, "-o", out, "--log", out), "same as the output"),
+            ((source, second, "--outdir", folder, "--log", second),
+             "would overwrite input"),
+        ]
+        for paths, needle in cases:
+            args = [str(path) for path in paths]
+            result = self.run_kestrel("convert", *args, "--preset", "web",
+                                      "--force", "--quiet")
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn(needle, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+            self.assertEqual((source.read_bytes(), second.read_bytes()), before)
+            self.assertFalse(out.exists())
+        # A symlink to a source is the same file even though its name differs.
+        link = folder / "log-link.json"
+        os.symlink(source, link)
+        result = self.run_kestrel("convert", str(source), "-o", str(out),
+                                  "--preset", "web", "--log", str(link),
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite input", result.stderr)
+        self.assertEqual(source.read_bytes(), before[0])
+        self.assertFalse(out.exists())
+
     def test_non_media_outputs_get_a_hint(self):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.txt"),
                                   "--duration", "0.2", "--force")
