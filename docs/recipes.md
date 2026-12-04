@@ -113,6 +113,10 @@ With `copy: false` the cut is frame-accurate and re-encoded.
 
 `at`, `grid`, `every`, `width`, `smart`.
 
+Numeric `at` and `every` values are real times, not flags: `at: 0` grabs the
+first frame, and `every: 0` is refused rather than silently replaced by a
+default grid.
+
 ### `engine`
 
 An escape hatch: `args` is an argument list of strings or numbers with

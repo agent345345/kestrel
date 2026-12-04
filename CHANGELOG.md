@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Numeric zero times in a recipe are no longer treated as if the option were
+  absent: a `thumb` step with `at: 0` grabs the first frame instead of the 10%
+  fallback, `every: 0` is refused, and `at: 0` combined with a grid or `smart`
+  is reported as contradictory. An explicit `start` or `end` of zero on a
+  still-image GIF is likewise refused instead of silently ignored.
 - A recipe contact-sheet step with `grid: 0` (or another invalid tile count)
   is now refused instead of silently making a single thumbnail. `_parse_grid`
   only defaults when the grid is absent, so explicit zero, negative and blank

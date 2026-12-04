@@ -587,7 +587,7 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
     if not still and not info.get("duration"):
         raise KestrelError(f"{opts.input.name} has no duration",
                           "GIFs need a video clip; use `kestrel convert` for still images")
-    if still and (opts.start or opts.end):
+    if still and (opts.start is not None or opts.end is not None):
         raise KestrelError("--start/--end do not apply to a still image",
                           "use --duration to set how long the GIF holds")
     start, duration, time_args = _window(None if still else opts.start,
@@ -696,10 +696,11 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         _time_arg(opts.at, "--at")
     if opts.every is not None:
         _time_arg(opts.every, "--every")
-    if opts.at and (opts.grid is not None or opts.every or opts.smart):
+    if opts.at is not None and (opts.grid is not None or opts.every is not None
+                                or opts.smart):
         raise KestrelError("--at does not apply to a contact sheet",
                           "drop --at, or use one frame without --grid/--every/--smart")
-    if opts.smart and (opts.grid is not None or opts.every):
+    if opts.smart and (opts.grid is not None or opts.every is not None):
         raise KestrelError("--smart cannot be combined with --grid or --every",
                           "use --smart alone for scene picks, or --grid for fixed frames")
     info = _input_info(engine, opts.input, probe_info)
@@ -707,11 +708,11 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         raise KestrelError(f"{opts.input.name} has no video track",
                           "thumbnails need a video stream; try `kestrel audio` for sound")
     still = is_still_image(info)
-    if still and (opts.grid is not None or opts.every or opts.smart):
+    if still and (opts.grid is not None or opts.every is not None or opts.smart):
         raise KestrelError(
             "contact sheets need a timed clip",
             "a still image has only one frame; drop --grid, --every and --smart")
-    if still and opts.at:
+    if still and opts.at is not None:
         raise KestrelError("--at does not apply to a still image",
                           "the image has only one frame; drop --at")
     duration = info.get("duration") or 0.0
@@ -730,7 +731,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
     if contact_sheet:
         cols, rows = _parse_grid(opts.grid, duration)
         cells = cols * rows
-        if opts.every:
+        if opts.every is not None:
             try:
                 interval = parse_time(opts.every)
             except ValueError as exc:
@@ -766,7 +767,8 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
                 "-q:v", "2", str(output)]
         label = "resized still image"
     else:
-        at = parse_time(opts.at) if opts.at else (duration * 0.1 if duration else 0)
+        at = (parse_time(opts.at) if opts.at is not None
+              else (duration * 0.1 if duration else 0))
         at = min(at, max(0.0, duration - 0.05)) if duration else at
         args = ["-ss", f"{at:.3f}", "-i", str(opts.input), "-map", "0:v:0", "-an",
                 "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",

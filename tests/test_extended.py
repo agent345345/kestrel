@@ -4892,6 +4892,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("grid must be between 1 and 100", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_recipe_numeric_zero_times_are_not_treated_as_absent(self):
+        at_zero = self.tmp / "at-zero.json"
+        at_zero.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "thumb", "at": 0,
+                       "output": str(self.tmp / "at-zero.jpg")}],
+        }))
+        result = self.run_kestrel("recipe", str(at_zero), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-ss 0.000", result.stdout)
+        # A two-second clip puts the old "absent" fallback at 0.2s.
+        self.assertNotIn("0.200", result.stdout)
+
+        contradictions = [
+            ({"op": "thumb", "at": 0, "grid": "3x3"},
+             "--at does not apply to a contact sheet"),
+            ({"op": "thumb", "every": 0},
+             "--every must be greater than zero"),
+            ({"op": "thumb", "smart": True, "every": 0},
+             "--smart cannot be combined with --grid or --every"),
+        ]
+        for index, (step, needle) in enumerate(contradictions):
+            step["output"] = str(self.tmp / f"zero-time-{index}.jpg")
+            recipe = self.tmp / f"zero-time-{index}.json"
+            recipe.write_text(json.dumps({
+                "input": str(self.sample), "steps": [step]}))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, (step, result.stderr))
+            self.assertIn(needle, result.stderr, step)
+            self.assertNotIn("Traceback", result.stderr, step)
+
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod
         from kestrel.util import Palette
