@@ -239,6 +239,35 @@ class TrimOptions:
     progress: str = "auto"
 
 
+def _window_stream_map(engine: Engine, path: Path) -> list[str]:
+    """Map picture, sound and subtitles for a time-window cut.
+
+    MP4 stores chapters as an extra ``bin_data`` track whose handler is
+    ``SubtitleHandler``. Chapters are dropped from a cut, so that track must
+    go too; mapping only A/V/S removes it without a Matroska header failure.
+    Other data tracks carry real information (timecode, telemetry) that a cut
+    cannot retime reliably, so refuse them instead of losing them silently.
+    """
+    doc = engine.probe_json(path)
+    streams = doc.get("streams")
+    if not isinstance(streams, list):
+        streams = []
+    for stream in streams:
+        if not isinstance(stream, dict) or stream.get("codec_type") != "data":
+            continue
+        tags = stream.get("tags")
+        handler = tags.get("handler_name") if isinstance(tags, dict) else None
+        label = str(handler or "").lower()
+        if "subtitle" in label or "chapter" in label:
+            continue
+        codec = stream.get("codec_name") or "data"
+        raise KestrelError(
+            f"{path.name} has a {codec} data track, which a time-window cut "
+            "cannot carry",
+            "use --reencode to rebuild the output from picture and sound")
+    return ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
+
+
 def _stream_copy_problem(info: dict, suffix: str) -> str | None:
     """Explain why a stream copy cannot target this container, before FFmpeg fails."""
     suffix = suffix.lower()
@@ -283,7 +312,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             raise KestrelError(
                 f"{input_path.name} is a still image, not a timed clip",
                 "use `kestrel convert` or `kestrel thumb` for still images")
-        start, duration, time_args = _window(opts.start, opts.end, opts.duration)
+        start, duration, _time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
         suffix = input_path.suffix or ".mp4"
         output = _available_output(
@@ -305,12 +334,34 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             if problem:
                 raise KestrelError(problem,
                                   "use --reencode, or `kestrel gif`/`kestrel audio`/`kestrel thumb`")
-            args = [*time_args, "-i", str(input_path), "-map", "0", "-c", "copy",
-                    str(output)]
-            # Leave timestamp normalisation to the muxer. Forcing `make_zero`
-            # here exposes the keyframe pre-roll after a seek (stretching the
-            # cut into the rest of the clip) and, with `-t` before `-i`, can
-            # drop the first frame even when the cut starts at zero.
+            # A stream copy can only start at a keyframe, so the seek lands
+            # before --start and brings a little pre-roll with it. Use `-to`
+            # for the end: it is measured on the original timeline, so the
+            # cut stops at the requested end instead of adding the pre-roll
+            # to the requested length. `make_zero` then gives every muxer
+            # the same clean timestamps instead of leaving MP4 with hidden
+            # negative packets and Matroska with a stretched file.
+            args: list[str] = []
+            if start:
+                args += ["-ss", f"{start:.6f}"]
+            if duration is not None:
+                if start:
+                    args += ["-to", f"{start + duration:.6f}"]
+                else:
+                    args += ["-t", f"{duration:.6f}"]
+            args += ["-i", str(input_path)]
+            if start or duration is not None:
+                # A cut changes chapter timestamps, and MP4's chapter track
+                # cannot be copied into Matroska. Keep A/V/S, drop chapters.
+                args += _window_stream_map(engine, input_path)
+                args += ["-map_chapters", "-1"]
+            else:
+                args += ["-map", "0"]
+            if start:
+                # A seek starts before --start at the previous keyframe, so
+                # normalise its negative timestamps for every container.
+                args += ["-avoid_negative_ts", "make_zero"]
+            args += ["-c", "copy", str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -428,15 +479,62 @@ def _split_windows(duration: float, every: str | None,
     return windows
 
 
+def _snap_split_windows(windows: list[tuple[float, float]],
+                        keyframes: list[float], name: str) -> list[tuple[float, float]]:
+    """Turn requested split points into contiguous keyframe-aligned windows.
+
+    A stream copy can only start at a keyframe. Snapping every boundary to the
+    nearest usable keyframe keeps parts joined at an exact frame, with no
+    duplicated pre-roll and no gap. Requested lengths may therefore change.
+    """
+    total = windows[-1][0] + windows[-1][1]
+    starts = [0.0]
+    for start, _length in windows[1:]:
+        viable = [
+            value for value in keyframes
+            if value > starts[-1] + 1e-6 and value < total - 1e-6
+        ]
+        if not viable:
+            raise KestrelError(
+                f"stream copy cannot split {name} at {start:g}s: the video "
+                f"has no usable keyframe after {starts[-1]:g}s",
+                "use --reencode for frame-accurate parts, or choose a longer interval")
+        # Pick the keyframe nearest each requested split point. The old
+        # "last keyframe before" rule turned a 6s recording with a 21ms video
+        # start offset into a useless 21ms first part.
+        chosen = min(viable, key=lambda value: (abs(value - start), value))
+        if chosen <= starts[-1] + 1e-6:
+            raise KestrelError(
+                f"stream copy cannot split {name} at {start:g}s: the video "
+                f"has no keyframe between {starts[-1]:g}s and {start:g}s",
+                "use --reencode for frame-accurate parts, or choose a longer interval")
+        starts.append(chosen)
+    snapped: list[tuple[float, float]] = []
+    for index, start in enumerate(starts):
+        stop = starts[index + 1] if index + 1 < len(starts) else total
+        length = stop - start
+        if length < 0.04:
+            raise KestrelError(
+                f"stream copy cannot split {name}: keyframe spacing leaves "
+                f"only {length:.3f}s for part {index + 1}",
+                "use --reencode for frame-accurate parts, or choose a longer interval")
+        snapped.append((start, length))
+    return snapped
+
+
 def _split_args(opts: SplitOptions, output: Path, start: float, length: float) -> list[str]:
     args: list[str] = []
     if start:
         args += ["-ss", f"{start:.6f}"]
-    args += ["-t", f"{length:.6f}", "-i", str(opts.input), "-map", "0",
-             "-c", "copy", str(output)]
-    # As in trim, let the muxer place timestamps: `make_zero` would expose
-    # the keyframe pre-roll and stretch each part past its requested length
-    # (or drop the first frame when `-t` precedes the input).
+    args += ["-t", f"{length:.6f}", "-i", str(opts.input),
+             "-map", "0:v?", "-map", "0:a?", "-map", "0:s?",
+             "-map_chapters", "-1"]
+    if start:
+        # Part boundaries are exact keyframes, but the muxers still differ on
+        # tiny timestamp offsets. Normalise them so every container starts at
+        # zero instead of exposing negative or pre-roll timestamps.
+        args += ["-avoid_negative_ts", "make_zero"]
+    args += ["-c", "copy", str(output)]
     return args
 
 
@@ -466,6 +564,21 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         raise KestrelError(f"cannot split {suffix or 'extensionless'} files",
                           "use a video or audio file such as clip.mp4 or song.m4a")
     windows = _split_windows(duration, opts.every, opts.parts)
+    if not opts.reencode:
+        problem = _stream_copy_problem(info, suffix)
+        if problem:
+            raise KestrelError(problem, "use --reencode to transcode each part")
+        # Chapter tracks are dropped with the chapters; other data tracks
+        # cannot be retimed per part, so refuse them before writing.
+        _window_stream_map(engine, opts.input)
+        if info.get("video"):
+            keyframes = engine.video_keyframes(opts.input)
+            if not keyframes:
+                raise KestrelError(
+                    f"stream copy cannot split {opts.input.name}: no video "
+                    "keyframes were found",
+                    "use --reencode to make frame-accurate parts")
+            windows = _snap_split_windows(windows, keyframes, opts.input.name)
     digits = max(3, len(str(len(windows))))
     outputs: list[tuple[Path, float, float]] = []
     for index, (start, length) in enumerate(windows, 1):
@@ -481,10 +594,6 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                 f"{output} already exists",
                 "choose another folder, or pass --force to replace the parts")
         outputs.append((output, start, length))
-    if not opts.reencode:
-        problem = _stream_copy_problem(info, suffix)
-        if problem:
-            raise KestrelError(problem, "use --reencode to transcode each part")
     # Only create the destination once the split itself is known to be valid;
     # a refused request leaves the filesystem untouched.
     ensure_dir(opts.outdir, "split output folder", create=not opts.dry_run)

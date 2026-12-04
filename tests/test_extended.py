@@ -1383,6 +1383,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
             "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
             "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            # Dense keyframes let stream-copy split/cut tests exercise real
+            # keyframe snapping instead of relying on one 1-second GOP.
+            "-g", "2", "-keyint_min", "2", "-sc_threshold", "0",
             "-c:a", "aac", "-b:a", "64k", str(cls.sample),
         ], check=True, capture_output=True)
 
@@ -1418,6 +1421,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
                   if line and not line.startswith("#")]
         self.assertTrue(frames, "engine produced no frame fingerprint")
         return frames[0].rsplit(",", 1)[-1].strip()
+
+    def video_frame_count(self, path: Path) -> int:
+        result = subprocess.run([
+            str(self.engine.probe_path), "-v", "error", "-select_streams",
+            "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames",
+            "-of", "csv=p=0", str(path),
+        ], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return int(result.stdout.strip())
+
+    def sparse_clip(self, name: str, seconds: int = 2) -> Path:
+        """A normal clip with one keyframe at the start and none after it."""
+        path = self.tmp / name
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", str(seconds), "-c:v", "libx264", "-preset", "ultrafast",
+            "-crf", "30", "-g", "1000", "-keyint_min", "1000",
+            "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", "64k", str(path),
+        ], check=True, capture_output=True)
+        return path
 
     def test_version_and_doctor_json(self):
         version = self.run_kestrel("version", "--json")
@@ -1715,6 +1741,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("chapters", human.stdout)
         self.assertIn("2", human.stdout)
         self.assertNotIn("Traceback", human.stderr)
+
+        full = self.tmp / "chapters-full.mkv"
+        kept = self.run_kestrel("convert", str(chaptered), "-o", str(full),
+                                "--preset", "web", "--quiet")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertEqual(self.probe(full)["chapters"], 2)
+
+        windowed = self.tmp / "chapters-window.mkv"
+        cut = self.run_kestrel("convert", str(chaptered), "-o", str(windowed),
+                               "--start", "0.4", "--duration", "0.3",
+                               "--preset", "web", "--quiet")
+        self.assertEqual(cut.returncode, 0, cut.stderr)
+        self.assertEqual(self.probe(windowed)["chapters"], 0)
+
+        trimmed = self.tmp / "chapters-trim.mkv"
+        cut = self.run_kestrel("trim", str(chaptered), "-o", str(trimmed),
+                               "--start", "0.4", "--duration", "0.3", "--quiet")
+        self.assertEqual(cut.returncode, 0, cut.stderr)
+        self.assertEqual(self.probe(trimmed)["chapters"], 0)
+
+        outdir = self.tmp / "chapters-parts"
+        split = self.run_kestrel("split", str(chaptered), "-o", str(outdir),
+                                 "--parts", "2", "--quiet")
+        self.assertEqual(split.returncode, 0, split.stderr)
+        parts = sorted(outdir.glob("probe-chapters-part*"))
+        self.assertEqual(len(parts), 2)
+        for part in parts:
+            self.assertEqual(self.probe(part)["chapters"], 0)
 
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"
@@ -2358,6 +2412,104 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(self.first_video_fingerprint(out),
                          self.first_video_fingerprint(self.sample))
         self.assertLess(self.probe(out)["duration"], 0.525)
+
+    def test_trim_copy_stops_at_requested_end_after_keyframe_preroll(self):
+        sparse = self.sparse_clip("sparse-trim.mp4")
+        out = self.tmp / "sparse-cut.mkv"
+        result = self.run_kestrel("trim", str(sparse), "-o", str(out),
+                                  "--start", "1", "--duration", "0.5", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        # The cut starts at the only keyframe (0s) and therefore includes
+        # one second of pre-roll, but it must stop at 1.5s, not run to the
+        # end of the 2s source as Matroska's default timestamp handling did.
+        self.assertGreater(info["duration"], 1.4)
+        self.assertLess(info["duration"], 1.7)
+        self.assertEqual(info["chapters"], 0)
+        self.assertEqual(self.first_video_fingerprint(out),
+                         self.first_video_fingerprint(sparse))
+        packets = subprocess.run([
+            str(self.engine.probe_path), "-v", "error", "-select_streams",
+            "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0",
+            str(out),
+        ], capture_output=True, text=True)
+        self.assertEqual(packets.returncode, 0, packets.stderr)
+        self.assertGreaterEqual(float(packets.stdout.splitlines()[0]), 0.0)
+
+    def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
+        sparse = self.sparse_clip("sparse-split.mp4")
+        outdir = self.tmp / "sparse-parts"
+        refused = self.run_kestrel("split", str(sparse), "-o", str(outdir),
+                                   "--parts", "2", "--quiet")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("keyframe", refused.stderr)
+        self.assertIn("--reencode", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertFalse(outdir.exists())
+
+        encoded = self.run_kestrel("split", str(sparse), "-o", str(outdir),
+                                   "--parts", "2", "--reencode", "--preset",
+                                   "web", "--quiet")
+        self.assertEqual(encoded.returncode, 0, encoded.stderr)
+        for name in ("sparse-split-part001.mp4", "sparse-split-part002.mp4"):
+            duration = self.probe(outdir / name)["duration"]
+            self.assertAlmostEqual(duration, 1.0, delta=0.15)
+
+    def test_trim_and_split_refuse_unretimeable_data_tracks(self):
+        timecode = self.tmp / "window-timecode.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-timecode", "01:00:00:00", "-c", "copy",
+            str(timecode),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        raw = subprocess.run([
+            str(self.engine.probe_path), "-v", "error", "-show_streams",
+            "-of", "json", str(timecode),
+        ], capture_output=True, text=True)
+        self.assertEqual(raw.returncode, 0, raw.stderr)
+        self.assertIn("data", [stream.get("codec_type")
+                               for stream in json.loads(raw.stdout)["streams"]])
+
+        cut = self.tmp / "window-timecode-cut.mkv"
+        refused = self.run_kestrel("trim", str(timecode), "-o", str(cut),
+                                   "--start", "0.2", "--duration", "0.2")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("data track", refused.stderr)
+        self.assertIn("--reencode", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertFalse(cut.exists())
+
+        outdir = self.tmp / "window-timecode-parts"
+        refused = self.run_kestrel("split", str(timecode), "-o", str(outdir),
+                                   "--parts", "2", "--quiet")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("data track", refused.stderr)
+        self.assertIn("--reencode", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertFalse(outdir.exists())
+
+    def test_split_copy_parts_are_contiguous_keyframes_in_matroska(self):
+        source = self.tmp / "dense-split.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-map", "0", "-c", "copy", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        outdir = self.tmp / "dense-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "2", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(outdir.glob("dense-split-part*.mkv"))
+        self.assertEqual(len(parts), 2)
+        durations = [self.probe(part)["duration"] for part in parts]
+        for value in durations:
+            self.assertGreater(value, 0.4)
+            self.assertLess(value, 0.6)
+        self.assertEqual(sum(self.video_frame_count(part) for part in parts),
+                         self.video_frame_count(source))
+        self.assertEqual([self.probe(part)["chapters"] for part in parts],
+                         [0, 0])
 
     def test_split_parts_are_numbered_and_balanced(self):
         outdir = self.tmp / "split-parts"

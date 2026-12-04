@@ -886,7 +886,11 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.strip_metadata:
         args += ["-map_metadata", "-1"]
     else:
-        args += ["-map_metadata", "0", "-map_chapters", "0"]
+        args += ["-map_metadata", "0"]
+        # A cut changes what every chapter timestamp means. FFmpeg shifts
+        # them but keeps entries that now fall outside the clip, producing
+        # zero-length or out-of-range markers. Drop them instead.
+        args += ["-map_chapters", "-1" if start or duration is not None else "0"]
     for item in (opts.metadata or []):
         args += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
@@ -950,7 +954,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             plan.headline = (f"Aim for ~{target_kbps:.0f} kbit/s with {mode}"
                              f"{codec_label}")
         plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
-                            duration_s, target_kbps, target_bytes, audio, plan)
+                            duration_s, target_kbps, target_bytes, audio,
+                            bool(start or duration is not None), plan)
     return plan
 
 
@@ -969,7 +974,7 @@ def _check_target_codec(codec: str) -> None:
 def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
                  codec: str, vf: str | None, time_args: list[str], duration_s: float,
                  target_kbps: float, target_bytes: int | None, audio: dict | None,
-                 base_plan: Plan) -> Plan:
+                 windowed: bool, base_plan: Plan) -> Plan:
     output = base_plan.output
     suffix = output.suffix.lower()
     audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
@@ -1010,7 +1015,8 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
     if opts.strip_metadata:
         second += ["-map_metadata", "-1"]
     else:
-        second += ["-map_metadata", "0", "-map_chapters", "0"]
+        second += ["-map_metadata", "0"]
+        second += ["-map_chapters", "-1" if windowed else "0"]
     for item in (opts.metadata or []):
         second += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart

@@ -253,6 +253,22 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Time-windowed output no longer carries stale chapter timestamps. `convert`,
+  `trim` and `split` now drop chapter markers — and MP4's separate chapter
+  track — whenever they cut a window; a full-file conversion still keeps them.
+  `trim` and `split` refuse other data tracks, such as timecode, for stream
+  copy instead of copying timestamps that no longer describe the output.
+- Stream-copy `trim` now stops at the requested end after seeking to the
+  previous keyframe. The cut still includes the keyframe pre-roll at the
+  start, but that pre-roll is no longer added to the requested length. In
+  Matroska a 0.5s cut could previously run to the end of the source; MP4
+  instead hid the pre-roll in negative timestamps.
+- Stream-copy `split` now snaps boundaries to real keyframes and refuses a
+  layout it cannot cut cleanly. Parts used to duplicate pre-roll frames in the
+  next part (Matroska reported a 1s part as 2s) or start MP4 parts mid-GOP
+  behind hidden negative timestamps. Parts are now contiguous, keyframe-
+  aligned and together contain every source frame exactly once. A source with
+  too few keyframes gets a clean error pointing at `--reencode`.
 - `concat` now refuses chapter markers and data tracks instead of mishandling
   them. Stream copy dropped all chapters and any data track, while re-encoding
   copied only the first clip's chapters with times that did not describe the

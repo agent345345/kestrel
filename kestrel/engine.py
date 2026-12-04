@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import platform
 import re
@@ -409,6 +410,48 @@ class Engine:
             return json.loads(stdout)
         except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
+
+    def video_keyframes(self, path: Path | str) -> list[float]:
+        """Return video keyframe times in seconds, sorted by presentation time.
+
+        Stream-copy cuts can only begin at keyframes. Knowing where they are
+        lets `split` produce contiguous, non-overlapping parts instead of
+        quietly duplicating the frames before each cut.
+        """
+        text = str(path)
+        name = Path(text).name or text
+        cmd = [
+            str(self.probe_path), "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", text,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise KestrelError(
+                f"could not read keyframes from {name}: {exc}",
+                "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
+        stdout = proc.stdout.decode("utf-8", "replace")
+        stderr = proc.stderr.decode("utf-8", "replace")
+        if proc.returncode != 0:
+            detail = (stderr.strip().splitlines()[-1] if stderr.strip()
+                      else "unknown error")
+            raise KestrelError(
+                f"cannot read keyframes from {name}: {detail}",
+                explain_error(stderr)
+                or "check the file is complete and supported") from None
+        times: list[float] = []
+        for line in stdout.splitlines():
+            fields = line.strip().split(",")
+            if len(fields) < 2 or "K" not in fields[1]:
+                continue
+            try:
+                value = float(fields[0])
+            except ValueError:
+                continue
+            if math.isfinite(value) and value >= 0:
+                times.append(value)
+        times.sort()
+        return times
 
     # ------------------------------------------------------------------- running
     def build_command(self, args: list[str], progress: bool = True) -> list[str]:
