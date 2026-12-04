@@ -1433,6 +1433,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
             ('{"format": {}, "streams": [{"codec_type": "video", '
              '"codec_name": "h264", "tags": {"language": ["en"]}}]}',
              ("video", "language"), None),
+            ('{"format": {}, "streams": [{"codec_type": "video", '
+             '"codec_name": "h264", "tags": null}]}',
+             ("video", "rotation"), None),
         ]
         for payload, keys, expected in cases:
             result = self.run_kestrel(

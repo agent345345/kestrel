@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A probe stream whose `tags` value is JSON null no longer crashes the
+  rotation parser with `AttributeError`; null tags are treated as having no
+  rotation, and a valid `rotate` tag still works.
 - Numeric zero times in a recipe are no longer treated as if the option were
   absent: a `thumb` step with `at: 0` grabs the first frame instead of the 10%
   fallback, `every: 0` is refused, and `at: 0` combined with a grid or `smart`

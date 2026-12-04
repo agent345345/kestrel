@@ -224,7 +224,8 @@ list at the top level, streams that are not objects, or tags/side data that are
 not objects) is refused as malformed metadata with a hint to check
 `KESTREL_PROBE`, instead of crashing on an unexpected type. A text field with
 the wrong type (for example a codec name that is a list) is treated as unknown
-and shown as `?` rather than breaking the report.
+and shown as `?` rather than breaking the report; a missing or null tag object
+is treated as having no tags.
 
 ## trim
 

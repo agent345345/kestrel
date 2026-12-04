@@ -81,7 +81,7 @@ def _rotation(stream: dict) -> int | None:
             except (TypeError, ValueError, OverflowError):
                 return None
     try:
-        return int(float(stream.get("tags", {}).get("rotate", 0))) % 360 or None
+        return int(float((stream.get("tags") or {}).get("rotate", 0))) % 360 or None
     except (TypeError, ValueError, OverflowError):
         return None
 
