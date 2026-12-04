@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel engine` now reports a file that exists but cannot start (wrong
+  executable format, missing interpreter or lost execute permission) as a
+  clean error with a hint instead of a Python traceback.
 - A recursive `watch` no longer treats an unreadable subfolder as empty. The
   scan stops with a clear permission error, so media in that subtree cannot
   be ignored silently.

@@ -652,7 +652,9 @@ Runs the bundled engine directly, passing every argument through. The `--`
 separator is optional, but keep it when an argument would otherwise be read as
 Kestrel's own help request (`-h`/`--help`). This is the escape hatch for codec
 features the front-end does not model yet. `kestrel engine --help` describes
-this command; `kestrel engine -- --help` shows the engine's own help.
+this command; `kestrel engine -- --help` shows the engine's own help. A file
+that exists and is marked executable but cannot actually start (wrong binary
+format or a missing interpreter) is reported as a clean error with a hint.
 
 ## version
 

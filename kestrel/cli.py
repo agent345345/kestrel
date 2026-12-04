@@ -835,6 +835,10 @@ def cmd_engine(args) -> int:
         return subprocess.call(command)
     except KeyboardInterrupt:
         return 130
+    except OSError as exc:
+        raise KestrelError(
+            f"could not start the engine: {exc.strerror or exc}",
+            "check --engine or KESTREL_ENGINE points to a working executable") from None
 
 
 def cmd_version(args) -> int:

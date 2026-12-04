@@ -2968,6 +2968,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("usage: kestrel engine", help_result.stdout)
         self.assertIn("passing every argument through", help_result.stdout)
 
+    def test_engine_passthrough_reports_a_broken_executable(self):
+        broken = self.tmp / "broken-engine"
+        broken.write_text("this is an executable-looking text file\n")
+        broken.chmod(0o755)
+        result = self.run_kestrel("engine", "--", "-version",
+                                  env={"KESTREL_ENGINE": str(broken)})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("could not start the engine", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_commands_refuse_to_overwrite_inputs(self):
         folder = self.tmp / "guard-in"
         folder.mkdir()
