@@ -113,6 +113,16 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertIsNone(probe._fps("0/1"))
         self.assertIsNone(probe._fps("10001/1"))
         self.assertAlmostEqual(probe._fps("30000/1001"), 29.97, places=2)
+        self.assertIsNone(probe._sample_rate("0"))
+        self.assertIsNone(probe._sample_rate("-48000"))
+        self.assertIsNone(probe._sample_rate("1000000000"))
+        self.assertEqual(probe._sample_rate("48000"), 48000)
+        self.assertEqual(probe._sample_rate("768000"), 768000)
+        self.assertIsNone(probe._channels("0"))
+        self.assertIsNone(probe._channels("-2"))
+        self.assertIsNone(probe._channels("65535"))
+        self.assertEqual(probe._channels("2"), 2)
+        self.assertEqual(probe._channels("512"), 512)
         self.assertIsNone(probe._rotation({"side_data_list": [{"rotation": big}]}))
         for duration in ("inf", "nan", "1e308", -1, big):
             raw = {
@@ -1009,6 +1019,11 @@ class StudioRequestTests(unittest.TestCase):
                 with urllib.request.urlopen(url, timeout=10) as response:
                     self.assertEqual(response.status, 200)
                     self.assertEqual(response.read(), b"kestrel-media")
+                ranged = urllib.request.Request(url, headers={"Range": "bytes=2-5"})
+                with urllib.request.urlopen(ranged, timeout=10) as response:
+                    self.assertEqual(response.status, 206)
+                    self.assertEqual(response.headers["Content-Range"], "bytes 2-5/13")
+                    self.assertEqual(response.read(), b"stre")
                 # The output existed when the job finished but was replaced
                 # by a folder before the browser asked for it.
                 media.unlink()
@@ -2555,6 +2570,44 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--force")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.probe(joined)["audio"]["layout"], "5.1")
+
+    def test_concat_reencode_ignores_impossible_audio_metadata(self):
+        base = self.tmp / "impossible-rate-base.wav"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "0.3", "-c:a", "pcm_s16le", str(base),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        # A WAV header can claim any 32-bit sample rate. One gigahertz is
+        # structurally readable but not usable audio, and used to flow into
+        # concat's aresample filter and into the output file.
+        data = bytearray(base.read_bytes())
+        data[24:28] = (1_000_000_000).to_bytes(4, "little")
+        broken = self.tmp / "impossible-rate.wav"
+        broken.write_bytes(data)
+        second = self.tmp / "impossible-rate-b.wav"
+        shutil.copyfile(broken, second)
+        info = self.probe(broken)
+        self.assertIsNone(info["audio"]["sample_rate"])
+        self.assertEqual(info["audio"]["channels"], 1)
+
+        refused = self.run_kestrel("concat", str(broken), str(second), "-o",
+                                   str(self.tmp / "impossible-copy.wav"), "--force")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("unreadable audio", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
+        # Re-encoding cannot recover the real sample count either: the bogus
+        # rate also makes FFmpeg see almost no audio. Refuse rather than write
+        # a valid-looking file with an empty track.
+        reencode = self.run_kestrel("concat", str(broken), str(second), "-o",
+                                    str(self.tmp / "impossible-reencoded.wav"),
+                                    "--reencode", "-p", "audio", "--force")
+        self.assertEqual(reencode.returncode, 2, reencode.stderr)
+        self.assertIn("unreadable audio", reencode.stderr)
+        self.assertNotIn("Traceback", reencode.stderr)
+        self.assertFalse((self.tmp / "impossible-reencoded.wav").exists())
 
     def test_concat_reencode_audio_only(self):
         first = self.tmp / "join-audio-a.m4a"

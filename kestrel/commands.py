@@ -1174,6 +1174,17 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             if bool(audio) != bool(first_audio):
                 raise KestrelError("some inputs have audio and some do not",
                                   "use `--reencode` to add silence and keep the join in sync")
+            if audio and (not first_audio.get("sample_rate")
+                          or not audio.get("sample_rate")
+                          or not first_audio.get("channels")
+                          or not audio.get("channels")):
+                # Both sides can carry the same broken header, so equality
+                # alone is not enough. A 1 GHz WAV used to pass this check and
+                # be copied with its nonsense rate intact.
+                raise KestrelError(
+                    "the inputs have unreadable audio format metadata",
+                    "stream copy cannot verify their sample rate and channels; "
+                    "the file header is broken, so repair or replace the source")
             if audio and any(audio.get(key) != first_audio.get(key)
                              for key in ("codec", "sample_rate", "channels")):
                 raise KestrelError("the inputs do not share audio format",
@@ -1224,6 +1235,15 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     raise KestrelError(
                         f"{path.name} has no audio track",
                         "concat needs audio in every file; remove the silent file")
+                audio_meta = info["audio"]
+                if not (audio_meta.get("sample_rate") and audio_meta.get("channels")):
+                    # The rate and channel count also determine how many
+                    # samples the file contains. Re-encoding a header that
+                    # claims 1 GHz would emit an empty track, so refuse.
+                    raise KestrelError(
+                        f"{path.name} has unreadable audio metadata",
+                        "its sample rate or channel count is missing or "
+                        "impossible; repair the file before joining")
             acodec, abitrate = preset_mod.audio_only_for_container(preset, suffix)
             acodec = acodec or "aac"
             audio_error = preset_mod.validate_container(acodec, suffix)

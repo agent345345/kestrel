@@ -16,6 +16,8 @@ from .util import Palette, human_bitrate, human_bytes, human_duration
 MAX_METADATA_INT = 1 << 63
 MAX_METADATA_SECONDS = 1e9  # over 31 years; far beyond any real clip
 MAX_METADATA_FPS = 10_000.0  # beyond high-speed cameras and unusable as a filter
+MAX_METADATA_SAMPLE_RATE = 768_000  # beyond 768 kHz DXD PCM
+MAX_METADATA_CHANNELS = 512  # far beyond any real channel layout
 
 
 def _float(value) -> float | None:
@@ -51,6 +53,22 @@ def _fps(value: str | None) -> float | None:
     # metadata, and feeding them to concat's fps filter produces a bad
     # command; treat them as unknown instead.
     if not math.isfinite(result) or not 0 < result <= MAX_METADATA_FPS:
+        return None
+    return result
+
+
+def _sample_rate(value) -> int | None:
+    """Return a usable audio rate, or None for broken metadata."""
+    result = _int(value)
+    if result is None or not 1 <= result <= MAX_METADATA_SAMPLE_RATE:
+        return None
+    return result
+
+
+def _channels(value) -> int | None:
+    """Return a usable channel count, or None for broken metadata."""
+    result = _int(value)
+    if result is None or not 1 <= result <= MAX_METADATA_CHANNELS:
         return None
     return result
 
@@ -187,8 +205,8 @@ def summarize(engine: Engine, path: Path | str) -> dict:
         result["audio"] = {
             "codec": audio.get("codec_name") or "?",
             "codec_long": audio.get("codec_long_name"),
-            "sample_rate": _int(audio.get("sample_rate")),
-            "channels": _int(audio.get("channels")),
+            "sample_rate": _sample_rate(audio.get("sample_rate")),
+            "channels": _channels(audio.get("channels")),
             "layout": audio.get("channel_layout"),
             "bitrate": _int(audio.get("bit_rate")),
             "language": tags.get("language"),

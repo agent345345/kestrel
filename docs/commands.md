@@ -215,8 +215,9 @@ pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
 path. Metadata that is not a usable number — infinite, not-a-number, absurdly
-large, or a zero/negative frame rate — is shown as unknown instead of breaking
-the report or feeding an invalid `fps` filter to `concat --reencode`.
+large, a zero/negative frame rate, a sample rate beyond 768 kHz, or a channel
+count beyond 512 — is shown as unknown instead of breaking the report or
+feeding an invalid filter to `concat`.
 
 ## trim
 
@@ -346,7 +347,11 @@ normalise them. Passing a non-default
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate, channel count and
 channel layout; mixing AAC with MP3 (or a silent clip with an audible one) is
-refused rather than producing a corrupt file. Mixing files with and without a
+refused rather than producing a corrupt file. An input whose sample rate or
+channel count is missing or impossible is refused even with `--reencode`: the
+bogus header also makes FFmpeg see almost no audio, so the join would look
+valid while carrying an empty track. Repair that file first. Mixing files with
+and without a
 video track is reported as such, and still images are refused because they are
 not timed clips. Stream copy also checks the
 output container: H.264 video or AAC audio into `.webm` is refused with a

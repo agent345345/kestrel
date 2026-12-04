@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Audio metadata that cannot be real is no longer trusted. A file whose WAV
+  header claims a one-gigahertz sample rate used to make `concat --reencode`
+  normalise to that rate and, worse, assemble an "empty" join of almost no
+  samples. Impossible rates or channel counts are now shown as unknown by
+  `probe`, and `concat` refuses such an input for both stream copy and
+  re-encode instead of writing a valid-looking file with no sound.
 - Studio's folder browser no longer offers pipes or device nodes as media
   files, and thumbnailing refuses a non-regular input before starting the
   engine. Selecting a pipe with a media suffix could block a request thread
