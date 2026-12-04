@@ -381,7 +381,11 @@ Stream copy requires matching codecs, resolutions, frame rates, pixel formats,
 orientation and colour metadata and is refused otherwise; mismatched frame
 rates would distort timing, and mixing pixel formats, rotations or HDR/SDR
 tags would corrupt or miscolour part of the join, so use `--reencode` to
-normalise them. Passing a non-default
+normalise them. It also requires every clip to carry the same tracks in the
+same order. A second audio track or a subtitle track present in only one clip
+is refused, because the concat demuxer maps streams by position and used to
+drop the extra track without a word; clips that share the same extra tracks
+keep them. Passing a non-default
 `--preset` or `--quality`
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate, channel count and
@@ -399,7 +403,10 @@ refused for audio-only containers. `--reencode` joins mismatched
 inputs through a concat filter: every clip is
 scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to the first clip's frame rate, pixel format, sample rate and
-channel layout. Clips without audio are filled with silence so the join stays
+channel layout. The filter graph carries one video and one audio track, so an
+input with subtitle tracks or additional video/audio tracks is refused rather
+than silently losing them. Burn the subtitles in or remove the extra tracks
+first, or use stream copy with clips that share the full layout. Clips without audio are filled with silence so the join stays
 in sync. Audio-only inputs are joined too: sample rate and channel layout are
 normalised to the first clip, `-p audio` keeps its bitrate, and a video preset
 uses the output container's usual audio codec. Mixing timed video with

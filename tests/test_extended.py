@@ -3107,6 +3107,62 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_track_layouts_are_never_silently_dropped(self):
+        captions = self.tmp / "layout-captions.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n",
+                            encoding="utf-8")
+        with_subs = self.tmp / "layout-subs.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(captions), "-map", "0",
+            "-map", "1:0", "-c", "copy", "-c:s", "mov_text", str(with_subs),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(with_subs)["subtitles"], 1)
+
+        two_audio = self.tmp / "layout-two-audio.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-map", "0:v:0", "-map", "0:a:0",
+            "-map", "0:a:0", "-c", "copy", str(two_audio),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(two_audio)["streams"], 3)
+
+        for first, second, needle in (
+                (self.sample, with_subs, "different track layout"),
+                (self.sample, two_audio, "different track layout"),
+                (two_audio, with_subs, "track 3 differs"),
+        ):
+            refused = self.run_kestrel(
+                "concat", str(first), str(second), "-o",
+                str(self.tmp / "layout-refused.mp4"), "--dry-run")
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn(needle, refused.stderr)
+            self.assertNotIn("Traceback", refused.stderr)
+            self.assertFalse((self.tmp / "layout-refused.mp4").exists())
+
+        for source, needle in (
+                (with_subs, "cannot carry"),
+                (two_audio, "--reencode keeps one"),
+        ):
+            refused = self.run_kestrel(
+                "concat", str(source), str(source), "-o",
+                str(self.tmp / "layout-reencoded.mp4"), "--reencode", "--dry-run")
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn(needle, refused.stderr)
+            self.assertIn("stream-copy clips", refused.stderr)
+            self.assertNotIn("Traceback", refused.stderr)
+
+        # Matching layouts keep their extra tracks on a stream copy; the
+        # refusal above must not turn into a blanket ban.
+        joined = self.tmp / "layout-preserved.mp4"
+        copied = self.run_kestrel("concat", str(with_subs), str(with_subs),
+                                  "-o", str(joined), "--force")
+        self.assertEqual(copied.returncode, 0, copied.stderr)
+        self.assertEqual(self.probe(joined)["subtitles"], 1)
+        self.assertEqual(self.probe(joined)["streams"], 3)
+
     def test_concat_stream_copy_checks_channel_layout(self):
         first = self.tmp / "layout-51.wav"
         second = self.tmp / "layout-51-side.wav"

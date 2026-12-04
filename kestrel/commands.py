@@ -1034,6 +1034,32 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
 # --------------------------------------------------------------------------
 # concat
 # --------------------------------------------------------------------------
+def _layout_difference(expected: list[dict], actual: list[dict]) -> str | None:
+    """Describe how one input's full track layout differs from the first."""
+    if len(expected) != len(actual):
+        return (f"{len(actual)} track{'s' if len(actual) != 1 else ''} "
+                f"instead of {len(expected)}")
+    for index, (first, other) in enumerate(zip(expected, actual), 1):
+        if first == other:
+            continue
+        details = []
+        for key in ("type", "codec", "width", "height", "pix_fmt", "fps",
+                    "rotation", "sample_rate", "channels", "layout"):
+            if key in first or key in other:
+                if first.get(key) != other.get(key):
+                    details.append(f"{key} {other.get(key)!r} vs {first.get(key)!r}")
+        return f"track {index} differs ({', '.join(details)})"
+    return None
+
+
+def _layout_track_counts(layout: list[dict]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for entry in layout:
+        kind = str(entry.get("type") or "?")
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
 @dataclass
 class ConcatOptions:
     inputs: list[Path]
@@ -1137,7 +1163,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
     _refuse_input_overwrite(inputs, output)
-    infos = [summarize(engine, path) for path in inputs]
+    infos = [summarize(engine, path, detail=True) for path in inputs]
     stills = [path for path, info in zip(inputs, infos) if is_still_image(info)]
     if stills:
         raise KestrelError(
@@ -1145,6 +1171,33 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             "turn stills into video first, or concatenate video/audio files")
     total_duration = sum((info.get("duration") or 0.0) for info in infos)
     total_us = int(total_duration * 1_000_000)
+    layouts = [info.get("stream_layout") or [] for info in infos]
+
+    if opts.reencode:
+        # The filter graph carries one video and one audio track. Copying
+        # extra tracks is not possible there, so refuse instead of silently
+        # dropping them the way a plain -map [outv] would.
+        for path, layout in zip(inputs, layouts):
+            counts = _layout_track_counts(layout)
+            if counts.get("subtitle"):
+                raise KestrelError(
+                    f"{path.name} has {counts['subtitle']} subtitle "
+                    f"track{'s' if counts['subtitle'] != 1 else ''}, which "
+                    "--reencode cannot carry",
+                    "burn the subtitles into the picture first, or stream-copy "
+                    "clips that share the same full track layout")
+            if counts.get("audio", 0) > 1:
+                raise KestrelError(
+                    f"{path.name} has {counts['audio']} audio tracks, but "
+                    "--reencode keeps one",
+                    "remove the extra audio tracks first, or stream-copy clips "
+                    "that share the same full track layout")
+            if counts.get("video", 0) > 1:
+                raise KestrelError(
+                    f"{path.name} has {counts['video']} video tracks, but "
+                    "--reencode keeps one",
+                    "remove the extra video tracks first, or stream-copy clips "
+                    "that share the same full track layout")
 
     if not opts.reencode:
         first = infos[0].get("video") or {}
@@ -1232,6 +1285,18 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     f"{first_layout} vs {next_layout} would relabel one clip's "
                     "channels and put sound in the wrong speakers; use "
                     "`--reencode` to normalise the layout")
+        # The checks above only compare the first video and audio track. The
+        # concat demuxer maps streams by position, so a second audio or
+        # subtitle track in only one clip was previously dropped without a
+        # word. Require the whole layout to match instead.
+        for path, layout in zip(inputs[1:], layouts[1:]):
+            difference = _layout_difference(layouts[0], layout)
+            if difference:
+                raise KestrelError(
+                    f"{path.name} has a different track layout: {difference}",
+                    "stream copy preserves tracks by position and cannot drop "
+                    "or reorder them; remove the extra track first, or "
+                    "stream-copy clips that share the same full layout")
         # Keep the concat list in the system temp folder.  The entries are
         # absolute paths, and this keeps --dry-run free to run before the
         # output folder exists.

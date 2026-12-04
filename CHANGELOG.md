@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` no longer drops tracks without a word. Stream copy maps streams by
+  position, so a second audio track or a subtitle track in only one clip used
+  to vanish from the join; it is now refused, while clips that share the same
+  extra tracks keep them. `--reencode` carries one video and one audio track
+  and now refuses inputs with subtitle tracks or additional tracks instead of
+  quietly keeping only the first of each.
 - `convert --log` with several inputs is now refused. Each job wrote the same
   log path, so only the last run survived and the other records vanished
   without a word. `batch` still writes a combined manifest, and a single

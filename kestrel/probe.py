@@ -148,7 +148,28 @@ def _malformed(detail: str) -> KestrelError:
         "ffprobe-compatible binary")
 
 
-def summarize(engine: Engine, path: Path | str) -> dict:
+def _layout_entry(stream: dict) -> dict:
+    """Describe one stream precisely enough to compare two files' tracks."""
+    kind = _text(stream.get("codec_type")) or "?"
+    entry = {"type": kind, "codec": _text(stream.get("codec_name")) or "?"}
+    if kind == "video":
+        entry.update({
+            "width": _int(stream.get("width")),
+            "height": _int(stream.get("height")),
+            "pix_fmt": _text(stream.get("pix_fmt")),
+            "fps": _fps(stream.get("avg_frame_rate")) or _fps(stream.get("r_frame_rate")),
+            "rotation": _rotation(stream),
+        })
+    elif kind == "audio":
+        entry.update({
+            "sample_rate": _sample_rate(stream.get("sample_rate")),
+            "channels": _channels(stream.get("channels")),
+            "layout": _text(stream.get("channel_layout")),
+        })
+    return entry
+
+
+def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
     # A local folder, FIFO or device node is not media, and opening a FIFO or
     # device can block the probe (and the whole command) forever. URLs are
     # streamed by the probe and are exempt.
@@ -264,6 +285,10 @@ def summarize(engine: Engine, path: Path | str) -> dict:
             "title": _text(tags.get("title")),
         }
     result["compatibility"] = compatibility(result)
+    if detail:
+        # Callers such as concat need every track, not only the first video
+        # and audio stream. Public probe output stays as documented.
+        result["stream_layout"] = [_layout_entry(stream) for stream in streams]
     return result
 
 
