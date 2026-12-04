@@ -879,6 +879,13 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("output directory", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_probe_refuses_a_folder(self):
+        result = self.run_kestrel("probe", str(self.tmp))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not a media file", result.stderr)
+        self.assertIn("pass a file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"
         empty.write_bytes(b"")

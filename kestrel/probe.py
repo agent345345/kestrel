@@ -262,6 +262,9 @@ def probe_paths(engine: Engine, paths: list[Path], as_json: bool = False, summar
     for path in paths:
         if not path.exists() and "://" not in str(path):
             raise KestrelError(f"no such file: {path}", "check the path and try again")
+        if path.is_dir():
+            raise KestrelError(f"not a media file: {path}",
+                              "pass a file, or list the media files you want to inspect")
         infos.append(summarize(engine, path))
     if as_json:
         print(json.dumps(infos if len(infos) > 1 else infos[0], indent=2, ensure_ascii=False))

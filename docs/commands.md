@@ -192,9 +192,10 @@ kestrel probe INPUT... [--json] [--summary]
 
 Prints container, duration, size, bitrate, video and audio stream details, and
 a playback-compatibility score with notes (for example "10-bit HEVC is not
-universal on the web"). `--summary` prints one line per file; `--json` returns
+universe on the web"). `--summary` prints one line per file; `--json` returns
 the full metadata document. Shell globs are expanded by Kestrel, so a quoted
-pattern such as `'clips/*.mp4'` works too.
+pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
+pass files instead of probing the directory itself.
 
 ## trim
 
