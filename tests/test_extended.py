@@ -72,7 +72,8 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertAlmostEqual(util.parse_time("0.5"), 0.5)
 
     def test_parse_time_rejects_non_finite_and_negative_values(self):
-        for value in ("9" * 400, float("inf"), float("nan"), -1):
+        for value in ("9" * 400, float("inf"), float("nan"), -1,
+                      "1:-30", "1:-1:00", "0:-0.5"):
             with self.assertRaises(ValueError, msg=repr(value)[:20]):
                 util.parse_time(value)
 

@@ -120,6 +120,11 @@ def parse_time(value: str | float | int) -> float:
             raise ValueError("time cannot be empty")
         if ":" in text:
             parts = text.split(":")
+            # A negative component can still add up to a positive total
+            # (`1:-30` is 30 seconds). Reject the component, not just the sum.
+            if any(part.strip().startswith("-") for part in parts):
+                raise ValueError(
+                    f"cannot understand time {value!r} (time cannot be negative)")
             try:
                 if len(parts) == 2:
                     minutes, seconds_text = parts

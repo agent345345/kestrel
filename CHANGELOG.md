@@ -67,6 +67,9 @@ FFmpeg 7.0.2 engine.
   and refuses the filesystem root, so a prefix such as `//` or `/..` can no
   longer slip past the root guard and install into — or uninstall from — the
   real top-level folders.
+- Timestamp components can no longer be negative. A value such as `1:-30`
+  used to be accepted as 30 seconds because only the total was checked; each
+  component is now validated.
 - Watch now treats the `output` field in `.kestrel-watch.json` as untrusted:
   it must resolve inside the watch's output folder and must not be one of the
   watched inputs. A stale or edited state file can no longer point an encode
