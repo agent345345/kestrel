@@ -928,6 +928,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("pass a file", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_non_regular_inputs_are_refused_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("this platform has no named pipes")
+        pipe = self.tmp / "pipe.mp4"
+        os.mkfifo(pipe)
+        cases = [
+            ("convert", str(pipe), "-o", str(self.tmp / "pipe-out.mp4"), "--dry-run"),
+            ("probe", str(pipe)),
+            ("compare", str(pipe), str(self.sample)),
+            ("trim", str(pipe), "-o", str(self.tmp / "pipe-trim.mp4"), "--dry-run"),
+        ]
+        for args in cases:
+            # A regression would block on opening the FIFO; the helper timeout
+            # turns that into a failed test instead of a hung suite.
+            result = self.run_kestrel(*args, timeout=20)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("not a media file", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"
         empty.write_bytes(b"")

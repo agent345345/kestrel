@@ -65,6 +65,15 @@ def _format_name(value: str | None) -> str:
 
 
 def summarize(engine: Engine, path: Path) -> dict:
+    # A local folder, FIFO or device node is not media, and opening a FIFO or
+    # device can block the probe (and the whole command) forever. URLs are
+    # streamed by the probe and are exempt.
+    if "://" not in str(path):
+        if not path.exists():
+            raise KestrelError(f"no such file: {path}", "check the path and try again")
+        if not path.is_file():
+            raise KestrelError(f"not a media file: {path}",
+                              "pass a media file, not a folder, pipe or device")
     raw = engine.probe_json(path)
     fmt = raw.get("format") or {}
     streams = raw.get("streams") or []
@@ -262,7 +271,9 @@ def probe_paths(engine: Engine, paths: list[Path], as_json: bool = False, summar
     for path in paths:
         if not path.exists() and "://" not in str(path):
             raise KestrelError(f"no such file: {path}", "check the path and try again")
-        if path.is_dir():
+        # URLs are streamed by the probe. A local folder, FIFO or device node
+        # is not media and could block forever, so only regular files pass.
+        if "://" not in str(path) and not path.is_file():
             raise KestrelError(f"not a media file: {path}",
                               "pass a file, or list the media files you want to inspect")
         infos.append(summarize(engine, path))

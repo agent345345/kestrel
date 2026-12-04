@@ -9,6 +9,10 @@ not found, `130` interrupted. A batch returns `1` if any job failed.
 No command will replace one of its own input files with an output, even when
 `--force` is given; choose another output name or folder.
 
+Local inputs must be regular files. Folders, named pipes and device nodes are
+refused before probing: a FIFO would otherwise block the probe (and the whole
+command) forever. `probe` still accepts URLs, which the engine streams.
+
 - [convert / compress](#convert--compress)
 - [probe](#probe)
 - [trim](#trim)

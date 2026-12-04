@@ -142,6 +142,11 @@ def _input_info(engine: Engine, path: Path, probe_info: dict | None = None) -> d
         return probe_info
     if not path.exists():
         raise KestrelError(f"no such file: {path}", "check the path and try again")
+    if not path.is_file():
+        # A FIFO or device node would block the probe or the encode forever,
+        # so refuse it up front with the same message used for folders.
+        raise KestrelError(f"not a media file: {path}",
+                          "pass a media file, not a folder, pipe or device")
     return summarize(engine, path)
 
 
@@ -1788,6 +1793,9 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     for path in (opts.reference, opts.encoded):
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "check both paths")
+        if not path.is_file():
+            raise KestrelError(f"not a media file: {path}",
+                              "compare two media files, not folders, pipes or devices")
     ref_info = summarize(engine, opts.reference)
     enc_info = summarize(engine, opts.encoded)
     rv = ref_info.get("video") or {}

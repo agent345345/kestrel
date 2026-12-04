@@ -60,6 +60,9 @@ FFmpeg 7.0.2 engine.
   Previously a later step could target the recipe's original input, or an
   earlier step could consume a file that a later step still needed, even
   though each step could not overwrite its own input.
+- Local inputs must now be regular files. A folder, FIFO or device node is
+  refused before probing, so passing a named pipe can no longer block the
+  command forever. URLs are still accepted by `probe`.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.
