@@ -82,8 +82,8 @@ With `copy: false` the cut is frame-accurate and re-encoded.
 
 ### `audio`
 
-`codec`, `bitrate`, `normalize`, `target_lufs`, `channels`, `sample_rate`,
-`start`, `end`, `duration`.
+`codec`, `bitrate`, `target_size`, `target_bitrate`, `normalize`, `target_lufs`,
+`channels`, `sample_rate`, `start`, `end`, `duration`.
 
 ### `gif`
 

@@ -3217,6 +3217,44 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(cut.exists())
         self.assertTrue(jpg.exists())
 
+    def test_recipe_audio_step_uses_size_and_bitrate_targets(self):
+        sized = self.tmp / "recipe-audio-sized.m4a"
+        recipe = self.tmp / "recipe-audio-target.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "audio", "target_size": "30K", "duration": "0.5",
+                       "output": str(sized)}],
+        }))
+        dry = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("-b:a", dry.stdout)
+        self.assertFalse(sized.exists())
+        result = self.run_kestrel("recipe", str(recipe), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(sized.exists())
+        self.assertLessEqual(sized.stat().st_size, 30 * 1024)
+
+        fixed = self.tmp / "recipe-audio-fixed.m4a"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "audio", "target_bitrate": "96k", "duration": "0.3",
+                       "output": str(fixed)}],
+        }))
+        dry = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("-b:a 96k", dry.stdout)
+
+        conflict = self.tmp / "recipe-audio-conflict.m4a"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "audio", "target_size": "30K",
+                       "target_bitrate": "96k", "output": str(conflict)}],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("mutually exclusive", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_recipe_variables_override_and_validate_names(self):
         recipe = self.tmp / "recipe-vars.json"
         recipe.write_text(json.dumps({
