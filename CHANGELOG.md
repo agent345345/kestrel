@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel studio --dir DIR` now refuses a regular file named `inbox` inside
+  DIR with a clean "Studio inbox is not a folder" error. Creating the inbox
+  used to raise a bare `FileExistsError` traceback before the server started.
 - `batch --resume` and `watch` no longer treat a folder, pipe or device at a
   recorded output path as a finished encode. They report the special file
   through the existing overwrite guard and exit 1, instead of skipping the job

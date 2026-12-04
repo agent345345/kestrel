@@ -266,7 +266,9 @@ class Studio:
         self.engine = engine
         self.directory = directory
         self.inbox = directory / "inbox"
-        self.inbox.mkdir(parents=True, exist_ok=True)
+        # A file (or a broken link) named "inbox" inside --dir would raise a
+        # bare FileExistsError and end the server with a traceback.
+        ensure_dir(self.inbox, "Studio inbox")
         self.jobs: dict[str, Job] = {}
         self.order: list[str] = []
         self.lock = threading.Lock()

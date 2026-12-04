@@ -2458,6 +2458,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
 
+    def test_studio_refuses_a_file_at_the_inbox_path(self):
+        folder = self.tmp / "studio-inbox-file"
+        folder.mkdir()
+        (folder / "inbox").write_text("not a folder", encoding="utf-8")
+        result = self.run_kestrel("studio", "--dir", str(folder),
+                                  "--port", "0", "--no-open", timeout=20)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Studio inbox is not a folder", result.stderr)
+        self.assertIn("remove the file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_studio_auto_resolves_each_input(self):
         from kestrel.studio import Job, Studio
         studio = Studio(self.engine, self.tmp / "studio-auto")

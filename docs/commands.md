@@ -609,7 +609,9 @@ kestrel studio [--port 8765] [--host 127.0.0.1] [--dir DIR] [--no-open]
 ```
 
 Starts the local drag-and-drop studio. Binds to localhost by default; uploads
-and outputs stay in `--dir`. The `auto` preset resolves per uploaded file,
+and outputs stay in `--dir`. If `--dir` already contains an ordinary file named
+`inbox`, Studio refuses to start with a hint instead of failing on the folder
+creation. The `auto` preset resolves per uploaded file,
 just as it does in `batch` and `watch`: audio-only files stay audio, still
 images stay images and ignore a video size target, and video is sized to its
 shape. Fine tuning accepts a target size or target bitrate (not both), along
