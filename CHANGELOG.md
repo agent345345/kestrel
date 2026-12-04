@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- If the Studio inbox becomes unreadable after the server starts, `/api/info`
+  no longer returns a 500 with a raw `Permission denied` string. The page
+  still loads with presets and an empty file list, shows an `inbox_warning`
+  naming the folder to fix, and lists only regular files with a media suffix.
+  The old handler could also offer a folder named `clip.mp4` as an upload.
 - `probe` now refuses a malformed URL such as `http://[::1` with a clean
   "invalid URL" error and a URL-syntax hint. It used to print urllib's bare
   `Invalid IPv6 URL` message without telling you what to change.

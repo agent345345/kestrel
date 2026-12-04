@@ -571,7 +571,28 @@ class Handler(BaseHTTPRequestHandler):
             if path in ("/", "/index.html"):
                 self._serve_index()
             elif path == "/api/info":
-                self._json({
+                uploads: list[str] = []
+                inbox_warning = ""
+                try:
+                    for entry in sorted(self.studio.inbox.iterdir()):
+                        if entry.suffix.lower() not in ALLOWED_EXTENSIONS:
+                            continue
+                        try:
+                            details = entry.stat()
+                        except OSError:
+                            continue
+                        # A folder or pipe that happens to end in .mp4 is
+                        # not an uploaded file; offering it would fail later.
+                        if stat.S_ISREG(details.st_mode):
+                            uploads.append(str(entry))
+                except OSError as exc:
+                    # The inbox was usable at startup; permissions or the
+                    # mount can change later. Keep the rest of Studio usable
+                    # and tell the page why the list is empty.
+                    inbox_warning = (
+                        f"the inbox is not readable: {exc.strerror or exc}; "
+                        f"check permissions on {self.studio.inbox}")
+                payload = {
                     "brand": BRAND,
                     "version": __version__,
                     "engine": self.studio.engine.version(),
@@ -580,9 +601,11 @@ class Handler(BaseHTTPRequestHandler):
                     "presets": {name: {"summary": p.summary, "container": p.container,
                                        "codec": p.video_codec, "kind": p.kind}
                                 for name, p in PRESETS.items()},
-                    "uploads": [str(p) for p in sorted(self.studio.inbox.iterdir())
-                                if p.suffix.lower() in ALLOWED_EXTENSIONS][:200],
-                })
+                    "uploads": uploads[:200],
+                }
+                if inbox_warning:
+                    payload["inbox_warning"] = inbox_warning
+                self._json(payload)
             elif path == "/api/jobs":
                 self._json({"jobs": self.studio.job_list()})
             elif re.fullmatch(r"/api/jobs/[0-9a-f]+", path):

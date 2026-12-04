@@ -302,6 +302,8 @@ async function boot(){
     renderPresets(info.presets);
     const uploads = info.uploads || [];
     if (uploads.length && !state.files.length) uploads.forEach(addFile);
+    if (info.inbox_warning) showError(info.inbox_warning,
+                                      "Fix the inbox permissions, then reload.");
   } catch (err) {
     $("#engine").textContent = "engine offline";
     showError(err.message, "Start the server with `kestrel studio`.");

@@ -1037,6 +1037,64 @@ class StudioRequestTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=5)
 
+    def test_info_survives_an_unreadable_inbox(self):
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from kestrel.studio import Handler
+
+        if os.geteuid() == 0:
+            self.skipTest("root can read a mode-000 folder")
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-info-") as raw:
+            folder = Path(raw)
+            inbox = folder / "inbox"
+            inbox.mkdir()
+            ready = inbox / "ready.mp4"
+            ready.write_bytes(b"media")
+            # A folder with a media suffix is not an upload.
+            (inbox / "not-a-file.mp4").mkdir()
+
+            class FakeEngine:
+                path = folder / "kestrel-core"
+
+                def version(self):
+                    return "test engine"
+
+            class FakeStudio:
+                engine = FakeEngine()
+                directory = folder
+
+            fake = FakeStudio()
+            fake.inbox = inbox
+            handler = type("BoundHandler", (Handler,),
+                           {"studio": fake, "loopback_only": True})
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            url = f"http://127.0.0.1:{server.server_port}/api/info"
+            try:
+                with urllib.request.urlopen(url, timeout=10) as response:
+                    payload = json.loads(response.read())
+                self.assertEqual(payload["uploads"], [str(ready)])
+                self.assertNotIn("inbox_warning", payload)
+
+                os.chmod(inbox, 0)
+                try:
+                    with urllib.request.urlopen(url, timeout=10) as response:
+                        payload = json.loads(response.read())
+                finally:
+                    os.chmod(inbox, 0o755)
+                # The studio still loads with presets; only the file list is
+                # unavailable, and the page is told why.
+                self.assertEqual(payload["uploads"], [])
+                self.assertIn("not readable", payload["inbox_warning"])
+                self.assertIn("check permissions", payload["inbox_warning"])
+                self.assertIn("web", payload["presets"])
+            finally:
+                os.chmod(inbox, 0o755)
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
     def test_malformed_request_targets_are_bad_requests(self):
         import socket
         from http.server import ThreadingHTTPServer
