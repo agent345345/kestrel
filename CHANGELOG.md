@@ -17,9 +17,10 @@ FFmpeg 7.0.2 engine.
   same `target_size` and `target_bitrate` fields.
 - An empty `--target-size`, `--target-bitrate`, `--audio-bitrate` or `--bitrate`
   value is refused with a hint instead of silently disabling the budget.
-- Empty output, folder, log and subtitle paths are refused instead of falling
-  back to a generated name; a blank Studio host is refused rather than binding
-  every network interface.
+- Empty output, folder, log, engine, probe and input paths are refused instead
+  of falling back to a generated name or the bundled engine; a blank Studio
+  host is refused rather than binding every network interface. An explicitly
+  empty `--grid` is refused while a bare `--grid` still means 3x3.
 - Empty time windows (`--start`, `--end`, `--duration`, `--at`, `--every`)
   and resolutions are refused instead of being treated as if the flag was
   omitted; recipe steps validate the same fields.

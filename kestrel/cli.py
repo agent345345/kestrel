@@ -138,9 +138,9 @@ def _host_value(text: str) -> str:
 def build_parser() -> argparse.ArgumentParser:
     conf = _config()
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--engine", metavar="PATH", default=argparse.SUPPRESS,
+    common.add_argument("--engine", metavar="PATH", type=_path_value, default=argparse.SUPPRESS,
                         help="path to the media engine binary")
-    common.add_argument("--probe", metavar="PATH", default=argparse.SUPPRESS,
+    common.add_argument("--probe", metavar="PATH", type=_path_value, default=argparse.SUPPRESS,
                         help="path to the probe binary")
     common.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS,
                         help="disable colour output")
@@ -164,7 +164,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("convert", "compress"):
         p = add(name, help="convert, compress or extract media",
                 description="Convert media with sensible presets, safe defaults and live progress.")
-        p.add_argument("inputs", nargs="+", metavar="INPUT", help="input file(s)")
+        p.add_argument("inputs", nargs="+", metavar="INPUT", type=_path_value,
+                       help="input file(s)")
         p.add_argument("-o", "--output", type=_path_value,
                        help="output file (or folder for several inputs)")
         p.add_argument("--outdir", type=_path_value,
@@ -217,7 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ------------------------------------------------------------------ probe
     p = add("probe", help="inspect media files", description="Show duration, codecs, resolution and stream details.")
-    p.add_argument("inputs", nargs="+", metavar="INPUT")
+    p.add_argument("inputs", nargs="+", metavar="INPUT", type=_path_value)
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--summary", action="store_true", help="one line per file")
     p.set_defaults(func=cmd_probe)
@@ -225,7 +226,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ------------------------------------------------------------------- trim
     p = add("trim", help="losslessly cut a clip (or re-encode for frame accuracy)",
             description="Cut media without re-encoding by default; use --reencode for exact frames.")
-    p.add_argument("inputs", nargs="+", metavar="INPUT")
+    p.add_argument("inputs", nargs="+", metavar="INPUT", type=_path_value)
     p.add_argument("-o", "--output", type=_path_value, help="output file (or folder)")
     p.add_argument("--start", type=_time_value, help="start timestamp")
     p.add_argument("--end", type=_time_value, help="end timestamp")
@@ -242,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # -------------------------------------------------------------------- gif
     p = add("gif", help="make a smooth, palette-optimised GIF")
-    p.add_argument("input", metavar="INPUT")
+    p.add_argument("input", metavar="INPUT", type=_path_value)
     p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--start", type=_time_value)
     p.add_argument("--end", type=_time_value)
@@ -260,10 +261,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ------------------------------------------------------------------ thumb
     p = add("thumb", help="grab a still or build a contact sheet")
-    p.add_argument("input", metavar="INPUT")
+    p.add_argument("input", metavar="INPUT", type=_path_value)
     p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--at", type=_time_value, help="timestamp (default: 10%% of the clip)")
-    p.add_argument("--grid", nargs="?", const="3x3", help="contact sheet, e.g. 3x3 or 9")
+    p.add_argument("--grid", nargs="?", const="3x3", type=_nonempty_value,
+                   help="contact sheet, e.g. 3x3 or 9")
     p.add_argument("--every", type=_time_value, help="seconds between contact-sheet frames (implies --grid)")
     p.add_argument("--width", type=int, default=480, help="tile/frame width")
     p.add_argument("--smart", action="store_true", help="pick scene changes for the contact sheet")
@@ -276,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ------------------------------------------------------------------ audio
     p = add("audio", help="extract, convert or loudness-normalise audio")
-    p.add_argument("inputs", nargs="+", metavar="INPUT")
+    p.add_argument("inputs", nargs="+", metavar="INPUT", type=_path_value)
     p.add_argument("-o", "--output", type=_path_value, help="output file (or folder)")
     p.add_argument("--codec", help="audio codec (aac, libmp3lame, libopus, flac...)")
     p.add_argument("--bitrate", help="audio bitrate, e.g. 192k")
@@ -299,7 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ----------------------------------------------------------------- concat
     p = add("concat", help="join clips safely")
-    p.add_argument("inputs", nargs="+", metavar="INPUT", help="files, or a .txt list")
+    p.add_argument("inputs", nargs="+", metavar="INPUT", type=_path_value,
+                   help="files, or a .txt list")
     p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--reencode", action="store_true", help="join mismatched inputs")
     p.add_argument("-p", "--preset", default="web")
@@ -313,7 +316,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ------------------------------------------------------------------ batch
     p = add("batch", help="convert many files in parallel, with a resumable manifest")
-    p.add_argument("inputs", nargs="+", metavar="INPUT")
+    p.add_argument("inputs", nargs="+", metavar="INPUT", type=_path_value)
     p.add_argument("-o", "--outdir", type=_path_value, default=conf["output_dir"] or "kestrel-batch")
     p.add_argument("-p", "--preset", default=conf["preset"])
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
@@ -331,7 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ------------------------------------------------------------------ watch
     p = add("watch", help="watch a folder and convert new media automatically")
-    p.add_argument("input_dir", metavar="DIR")
+    p.add_argument("input_dir", metavar="DIR", type=_path_value)
     p.add_argument("-o", "--outdir", type=_path_value, default="kestrel-watch")
     p.add_argument("-p", "--preset", default=conf["preset"])
     p.add_argument("-q", "--quality", default=conf["quality"], choices=preset_mod.QUALITY_CHOICES)
@@ -354,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ----------------------------------------------------------------- recipe
     p = add("recipe", help="run a declarative JSON pipeline")
-    p.add_argument("recipe", metavar="FILE")
+    p.add_argument("recipe", metavar="FILE", type=_path_value)
     p.add_argument("--var", action="append", default=[], metavar="KEY=VALUE")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--keep-work", action="store_true")
@@ -364,8 +367,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ---------------------------------------------------------------- compare
     p = add("compare", help="measure quality with VMAF, SSIM or PSNR")
-    p.add_argument("reference", metavar="REFERENCE")
-    p.add_argument("encoded", metavar="ENCODED")
+    p.add_argument("reference", metavar="REFERENCE", type=_path_value)
+    p.add_argument("encoded", metavar="ENCODED", type=_path_value)
     p.add_argument("--metric", default="auto", choices=("auto", "vmaf", "ssim", "psnr"))
     p.add_argument("--json", action="store_true")
     p.add_argument("--quiet", action="store_true")
@@ -373,7 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ------------------------------------------------------------------- bench
     p = add("bench", help="benchmark presets on a short sample")
-    p.add_argument("input", metavar="INPUT")
+    p.add_argument("input", metavar="INPUT", type=_path_value)
     p.add_argument("--presets", nargs="+", default=["preview", "web", "archive"])
     p.add_argument("--seconds", type=float, default=3.0)
     p.add_argument("--resolution", type=_nonempty_value)

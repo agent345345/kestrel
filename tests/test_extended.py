@@ -3159,6 +3159,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
             ("studio", "--dir", "", "--no-open"),
             ("studio", "--host", "", "--no-open"),
             ("studio", "--host", " ", "--no-open"),
+            ("--engine", "", "version"),
+            ("--probe", "", "version"),
+            ("convert", "", "--dry-run"),
+            ("watch", "", "--once", "--dry-run"),
+            ("recipe", "", "--dry-run"),
+            ("compare", "", str(self.sample)),
+            ("bench", "", "--seconds", "0.1"),
+            ("thumb", str(self.sample), "-o", str(self.tmp / "grid.jpg"),
+             "--grid", ""),
         ]
         for case in cases:
             result = self.run_kestrel(*case)
@@ -3166,6 +3175,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             needle = "host must be" if "--host" in case else "must not be empty"
             self.assertIn(needle, result.stderr, case)
             self.assertNotIn("Traceback", result.stderr, case)
+        result = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "grid-bare.jpg"), "--grid",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_empty_time_and_resolution_values_are_refused(self):
         output = str(self.tmp / "empty-value.mp4")
