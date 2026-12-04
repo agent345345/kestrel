@@ -469,6 +469,20 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn("--prefix needs a directory", result.stderr)
         self.assertIn("usage:", result.stderr)
 
+    def test_relative_or_option_like_prefix_is_refused(self):
+        for args in (["--prefix", ".."], ["--prefix", "."],
+                     ["--prefix", "--uninstall"], ["--prefix=relative"],
+                     ["--prefix=--uninstall"], ["--prefix="]):
+            result = subprocess.run(["bash", str(self.release / "install.sh"), *args],
+                                    text=True, capture_output=True, cwd=self.tmp)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertTrue("needs a directory" in result.stderr
+                            or "must be an absolute path" in result.stderr
+                            or "refusing to install" in result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        self.assertFalse((self.tmp / "bin").exists())
+        self.assertFalse((self.tmp / "lib").exists())
+
     def test_installed_launcher_loads_the_installed_package(self):
         shutil.rmtree(self.release / "kestrel")
         shutil.copytree(ROOT / "kestrel", self.release / "kestrel",

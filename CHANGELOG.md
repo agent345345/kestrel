@@ -33,6 +33,8 @@ FFmpeg 7.0.2 engine.
 - `config set studio_host` and `studio --host` reject URLs, paths, `host:port`
   strings and bracketed IPv6 up front instead of storing a value that fails
   when the server tries to bind.
+- `install.sh` requires an absolute `--prefix` and refuses option-like values,
+  so a relative prefix such as `..` cannot install outside the intended tree.
 - `compare --metric psnr` reports an identical pair as `inf` instead of
   failing with "the engine returned no score"; finite PSNR values still parse.
 - An explicitly empty `config get` key or `presets` name is refused instead of

@@ -23,18 +23,31 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --prefix)
-      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+      if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == -* ]]; then
         echo "error: --prefix needs a directory" >&2
         usage >&2
         exit 2
       fi
       PREFIX="$2"; shift 2 ;;
-    --prefix=*) PREFIX="${1#*=}"; shift ;;
+    --prefix=*)
+      PREFIX="${1#*=}"
+      if [[ -z "$PREFIX" || "$PREFIX" == -* ]]; then
+        echo "error: --prefix needs a directory" >&2
+        usage >&2
+        exit 2
+      fi
+      shift ;;
     --uninstall) ACTION="uninstall"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+if [[ "$PREFIX" != /* ]]; then
+  echo "error: --prefix must be an absolute path: $PREFIX" >&2
+  echo "  hint: use an absolute folder such as \"$HOME/.local\"" >&2
+  exit 2
+fi
 
 if [[ -z "$PREFIX" || "$PREFIX" == "/" ]]; then
   echo "error: refusing to install into '$PREFIX'" >&2
