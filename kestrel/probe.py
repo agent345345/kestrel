@@ -15,6 +15,7 @@ from .util import Palette, human_bitrate, human_bytes, human_duration
 # used without risking an OverflowError downstream.
 MAX_METADATA_INT = 1 << 63
 MAX_METADATA_SECONDS = 1e9  # over 31 years; far beyond any real clip
+MAX_METADATA_FPS = 10_000.0  # beyond high-speed cameras and unusable as a filter
 
 
 def _float(value) -> float | None:
@@ -46,7 +47,12 @@ def _fps(value: str | None) -> float | None:
         result = float(Fraction(value))
     except (ValueError, ZeroDivisionError, OverflowError):
         return None
-    return result if math.isfinite(result) else None
+    # A frame rate must be positive. Zero or negative values are broken
+    # metadata, and feeding them to concat's fps filter produces a bad
+    # command; treat them as unknown instead.
+    if not math.isfinite(result) or not 0 < result <= MAX_METADATA_FPS:
+        return None
+    return result
 
 
 def _rotation(stream: dict) -> int | None:

@@ -109,6 +109,10 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertIsNone(probe._float("-1"))
         self.assertIsNone(probe._int(big))
         self.assertIsNone(probe._fps(f"{big}/1"))
+        self.assertIsNone(probe._fps("-30/1"))
+        self.assertIsNone(probe._fps("0/1"))
+        self.assertIsNone(probe._fps("10001/1"))
+        self.assertAlmostEqual(probe._fps("30000/1001"), 29.97, places=2)
         self.assertIsNone(probe._rotation({"side_data_list": [{"rotation": big}]}))
         for duration in ("inf", "nan", "1e308", -1, big):
             raw = {

@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `probe` now treats a zero, negative or absurdly high frame rate as unknown
+  metadata. Such a value used to be displayed as if it were real and, with
+  `concat --reencode`, built an invalid `fps` filter instead of normalising
+  the join.
 - Studio's media endpoint now reports an output that was replaced by a folder,
   pipe or device as `404 output is not a regular file` instead of opening it and
   returning a server error (or blocking forever on a FIFO). A normal output is
