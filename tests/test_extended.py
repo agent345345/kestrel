@@ -3507,6 +3507,32 @@ class ExtendedEndToEndTests(unittest.TestCase):
         finally:
             inbox.chmod(0o755)
 
+    def test_recursive_watch_reports_an_unreadable_subfolder(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignores folder permission bits")
+        inbox = self.tmp / "watch-locked-subfolder"
+        (inbox / "open").mkdir(parents=True)
+        (inbox / "locked").mkdir()
+        shutil.copy(self.sample, inbox / "open" / "clip.mp4")
+        shutil.copy(self.sample, inbox / "locked" / "hidden.mp4")
+        locked = inbox / "locked"
+        locked.chmod(0)
+        try:
+            if os.access(locked, os.R_OK):
+                self.skipTest("this filesystem does not enforce folder permissions")
+            outdir = self.tmp / "watch-locked-subfolder-out"
+            result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                      "--recursive", "--once", "-p", "mobile")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("cannot read folder", result.stderr)
+            self.assertIn("locked", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            # The readable sibling must not be half-converted while a folder
+            # in the same scan cannot be read.
+            self.assertFalse(list(outdir.rglob("*.mp4")))
+        finally:
+            locked.chmod(0o755)
+
     def test_batch_manifest_and_resume(self):
         outdir = self.tmp / "batch"
         result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),

@@ -450,6 +450,9 @@ Recursive watches preserve the input layout (`a/clip.mp4` becomes
 `out/a/clip.mp4`), and sources that would otherwise share an output name are
 disambiguated with their source extension (`clip.mov` → `clip-mov.mp4`,
 `clip.mkv` → `clip-mkv.mp4`) instead of silently overwriting one another.
+A recursive scan also reports an unreadable subfolder instead of silently
+skipping the media inside it, so a permission problem cannot make files
+disappear from the watch.
 With the default `auto` preset, audio-only sources keep an audio name such as
 `song.ogg`, and still images keep a still-image name such as `photo.jpg`; the
 size/bitrate target is ignored for those stills.

@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A recursive `watch` no longer treats an unreadable subfolder as empty. The
+  scan stops with a clear permission error, so media in that subtree cannot
+  be ignored silently.
 - An unreadable input folder no longer crashes `batch` with a Python traceback
   or lets `watch --once` report a successful scan of nothing. Both now stop
   with a clear permission error.

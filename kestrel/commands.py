@@ -1832,10 +1832,40 @@ class WatchOptions:
     quiet: bool = False
 
 
+def _scan_failure(exc: OSError) -> None:
+    """Turn a folder-walk error into a clean Kestrel error.
+
+    pathlib's glob silently skips a directory it cannot open, which is
+    indistinguishable from an empty one. A recursive watch must say that it
+    cannot see part of the tree instead of quietly missing new media there.
+    """
+    location = exc.filename or "the watched folder"
+    raise KestrelError(
+        f"cannot read folder {location}: {exc.strerror or exc}",
+        "check the folder permissions, or watch another folder")
+
+
 def _media_files(root: Path, recursive: bool) -> list[Path]:
-    iterator = root.rglob("*") if recursive else root.glob("*")
-    return [path for path in iterator if path.is_file() and path.suffix.lower() in MEDIA_EXTENSIONS
-            and not path.name.startswith(".")]
+    def wanted(path: Path) -> bool:
+        return (path.is_file() and path.suffix.lower() in MEDIA_EXTENSIONS
+                and not path.name.startswith("."))
+
+    if recursive:
+        found: list[Path] = []
+        # os.walk reports a real error for a folder it cannot list, and does
+        # not follow directory symlinks (so a link loop cannot trap the scan).
+        for directory, _subfolders, filenames in os.walk(
+                root, onerror=_scan_failure):
+            for name in filenames:
+                path = Path(directory) / name
+                if wanted(path):
+                    found.append(path)
+        return sorted(found)
+    try:
+        entries = list(root.iterdir())
+    except OSError as exc:
+        _scan_failure(exc)
+    return sorted(path for path in entries if wanted(path))
 
 
 def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
