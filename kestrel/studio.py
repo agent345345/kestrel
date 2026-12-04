@@ -29,7 +29,7 @@ from .convert import ConvertOptions, _execute, build_plan, resolve_auto
 from .engine import Engine, KestrelError, ensure_dir
 from .presets import PRESETS
 from .probe import summarize
-from .util import Palette, expand_user, human_bytes, human_duration
+from .util import Palette, expand_user, human_bytes, human_duration, safe_resolve
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_UPLOAD = 8 * 1024**3  # 8 GiB safety cap
@@ -311,12 +311,12 @@ class Studio:
             target = self.directory / base.name
             for index in range(1, 1000):
                 candidate = target if index == 1 else self.directory / f"{base.stem} ({index}){base.suffix}"
-                key = str(candidate.resolve())
+                key = str(safe_resolve(candidate))
                 if not candidate.exists() and key not in self.reserved_outputs:
                     self.reserved_outputs.add(key)
                     return candidate
             target = self.directory / f"{base.stem}-{uuid.uuid4().hex[:6]}{base.suffix}"
-            self.reserved_outputs.add(str(target.resolve()))
+            self.reserved_outputs.add(str(safe_resolve(target)))
             return target
 
     def submit(self, paths: list[Path], preset: str, quality: str, options: dict) -> list[Job]:
@@ -875,7 +875,7 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
     if not 0 <= port <= 65535:
         raise KestrelError("--port must be between 0 and 65535",
                           "use 8765, or 0 to pick a free port")
-    directory = expand_user(directory).resolve()
+    directory = safe_resolve(expand_user(directory))
     try:
         ensure_dir(directory, "studio folder")
     except OSError as exc:

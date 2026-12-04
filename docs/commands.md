@@ -62,6 +62,11 @@ command) forever. `probe` still accepts URLs, which the engine streams.
   user is refused with a hint to check the name instead of a pathlib
   traceback. This applies to every path option, the recipe path, the Studio
   folder browser and `KESTREL_ENGINE`/`KESTREL_PROBE`.
+- A path that is a symlink loop is treated as unusable rather than crashing
+  the Python 3.9–3.12 front-end: path comparisons use an absolute fallback,
+  and the normal existence, file and folder checks report the path with a
+  hint. A looping output name is still just a name for a new file; writing it
+  replaces the unusable link and never touches a link target.
 - An explicitly empty time (`--start ""`, `--end ""`, `--duration ""`,
   `--at ""`, `--every ""`) or resolution (`--resolution ""`) is refused
   instead of being treated as if the flag were absent; recipe fields are

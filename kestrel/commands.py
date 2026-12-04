@@ -49,6 +49,7 @@ from .util import (
     is_still_image,
     parse_size,
     parse_time,
+    safe_resolve,
     shell_join,
     temp_output,
 )
@@ -94,7 +95,7 @@ def _same_file(left: Path, right: Path) -> bool:
             return True
     except OSError:
         pass
-    return left.resolve() == right.resolve()
+    return safe_resolve(left) == safe_resolve(right)
 
 
 def _refuse_input_overwrite(inputs: list[Path], output: Path) -> None:
@@ -295,7 +296,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             raise KestrelError(f"cannot write {output.suffix} files",
                               "choose .mp4, .mkv, .webm, .mov, .gif, .jpg or an audio extension")
         _refuse_input_overwrite(opts.inputs, output)
-        used_outputs.add(str(output.resolve()))
+        used_outputs.add(str(safe_resolve(output)))
         ensure_dir(output.parent, create=not opts.dry_run)
         total_us = _duration_us(info, start, duration)
 
@@ -974,7 +975,7 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
             _output_path(input_path, opts.output, suffix, "", opts.output_is_dir),
             input_path, used_outputs)
         _refuse_input_overwrite(opts.inputs, output)
-        used_outputs.add(str(output.resolve()))
+        used_outputs.add(str(safe_resolve(output)))
         ensure_dir(output.parent, create=not opts.dry_run)
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
@@ -1240,7 +1241,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                                              encoding="utf-8") as handle:
                 listfile = Path(handle.name)
                 for path in inputs:
-                    handle.write(f"file '{ffconcat_quote(path.resolve())}'\n")
+                    handle.write(f"file '{ffconcat_quote(safe_resolve(path))}'\n")
         except OSError as exc:
             if listfile is not None:
                 try:
@@ -1509,7 +1510,7 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str | list[str]
     watcher keep paths relative to the watched root even when only part of the
     tree currently contains media.
     """
-    resolved = [p.resolve() for p in inputs]
+    resolved = [safe_resolve(p) for p in inputs]
     if isinstance(suffix, str):
         suffixes = [suffix] * len(resolved)
     else:
@@ -1517,7 +1518,7 @@ def batch_output_paths(inputs: list[Path], outdir: Path, suffix: str | list[str]
     if len(suffixes) != len(resolved):
         raise ValueError("suffix list must match the number of inputs")
     if base is not None:
-        common: Path | None = Path(base).resolve()
+        common: Path | None = safe_resolve(Path(base))
     else:
         try:
             # Compare the paths as the user gave them, not their symlink
@@ -1608,7 +1609,7 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
         if not isinstance(recorded_output, str) or not recorded_output:
             return False
         try:
-            if Path(recorded_output).resolve() != output.resolve():
+            if safe_resolve(Path(recorded_output)) != safe_resolve(output):
                 return False
         except (OSError, ValueError):
             # A hand-edited or damaged manifest is data, not an instruction:
@@ -1681,7 +1682,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     for input_path in opts.inputs:
         if not input_path.exists():
             raise KestrelError(f"no such file: {input_path}", "check the glob or path")
-    if opts.outdir.resolve() in {path.resolve().parent for path in opts.inputs}:
+    if safe_resolve(opts.outdir) in {safe_resolve(path).parent for path in opts.inputs}:
         raise KestrelError(
             "output folder would overwrite the source files",
             "choose a separate -o folder such as ./converted")
@@ -1692,7 +1693,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     jobs: list[tuple[Path, Path]] = []
     for input_path, output in zip(opts.inputs,
                                   batch_output_paths(opts.inputs, opts.outdir, suffixes)):
-        if input_path.resolve() == output.resolve():
+        if safe_resolve(input_path) == safe_resolve(output):
             raise KestrelError("output folder would overwrite the source files",
                               "choose a different -o folder such as ./converted")
         jobs.append((input_path, output))
@@ -1739,7 +1740,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
                 "target_bitrate": opts.target_bitrate}
 
     def work(input_path: Path, output: Path) -> dict:
-        key = str(input_path.resolve())
+        key = str(safe_resolve(input_path))
         with lock:
             previous = manifest["jobs"].get(key)
         if opts.resume and not opts.force and batch_job_is_current(previous, input_path,
@@ -1860,7 +1861,7 @@ def _print_batch_line(result: dict, palette: Palette, quiet: bool,
     name = str(output)
     if root is not None:
         try:
-            name = str(output.resolve().relative_to(root.resolve()))
+            name = str(safe_resolve(output).relative_to(safe_resolve(root)))
         except ValueError:
             name = output.name
     if result["status"] == "error":
@@ -1952,10 +1953,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
             f"cannot read folder {opts.input_dir}: {exc.strerror or exc}",
             "check the folder permissions, or watch another folder") from None
     _validate_targets(opts.target_size, opts.target_bitrate)
-    if opts.outdir.resolve() == opts.input_dir.resolve():
+    if safe_resolve(opts.outdir) == safe_resolve(opts.input_dir):
         raise KestrelError("the output folder is the same as the watched folder",
                           "choose a separate output folder so new encodes are not watched again")
-    if opts.outdir.resolve() in opts.input_dir.resolve().parents:
+    if safe_resolve(opts.outdir) in safe_resolve(opts.input_dir).parents:
         raise KestrelError(
             "the output folder contains the watched folder",
             "choose a folder outside the watched tree so no sources are skipped as old outputs")
@@ -2005,7 +2006,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
         if not stored:
             continue
         try:
-            resolved = str(Path(stored).resolve())
+            resolved = str(safe_resolve(Path(stored)))
         except (OSError, ValueError):
             # The state file is ordinary JSON on disk. An unresolvable path
             # cannot own an output: drop the entry and rebuild instead of
@@ -2019,7 +2020,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
         print(palette.amber("  warning: ignoring unreadable watch state; rebuilding it"),
               file=stream)
     preset = get_checked(opts.preset)
-    outdir_resolved = opts.outdir.resolve()
+    outdir_resolved = safe_resolve(opts.outdir)
     # Auto naming needs to know whether an audio-looking input really has no
     # video.  Cache that answer for the current mtime so a continuous watch
     # does not spawn a probe for every file on every poll.
@@ -2031,7 +2032,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                      and suffix not in _STILL_SUFFIXES):
             return preset.container
         try:
-            key = (str(path.resolve()), path.stat().st_mtime_ns)
+            key = (str(safe_resolve(path)), path.stat().st_mtime_ns)
         except OSError:
             return preset.container
         cached = suffix_cache.get(key)
@@ -2055,12 +2056,12 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     try:
         while True:
             found = [path for path in _media_files(opts.input_dir, opts.recursive)
-                     if outdir_resolved not in path.resolve().parents]
+                     if outdir_resolved not in safe_resolve(path).parents]
             planned = dict(zip(found, batch_output_paths(
                 found, opts.outdir, [suffix_for(path) for path in found],
                 base=opts.input_dir)))
             for path in found:
-                key = str(path.resolve())
+                key = str(safe_resolve(path))
                 try:
                     stamp = path.stat().st_mtime
                 except OSError:
@@ -2076,7 +2077,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 if stored:
                     try:
                         candidate = Path(stored)
-                        resolved = candidate.resolve()
+                        resolved = safe_resolve(candidate)
                     except (OSError, ValueError):
                         candidate, resolved = None, None
                     inside = (resolved is not None
@@ -2087,7 +2088,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     if resolved is not None:
                         for source in found:
                             try:
-                                if source.resolve() == resolved:
+                                if safe_resolve(source) == resolved:
                                     collides_input = True
                                     break
                             except OSError:
@@ -2118,37 +2119,37 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     continue
                 if output is None:
                     output = planned[path]
-                    owner = owners.get(str(output.resolve()))
+                    owner = owners.get(str(safe_resolve(output)))
                     if owner not in (None, key):
                         tag = path.suffix.lstrip(".").lower() or "source"
                         candidate = output.with_name(f"{output.stem}-{tag}{output.suffix}")
                         counter = 2
-                        while (str(candidate.resolve()) in owners
-                               and owners[str(candidate.resolve())] != key):
+                        while (str(safe_resolve(candidate)) in owners
+                               and owners[str(safe_resolve(candidate))] != key):
                             candidate = candidate.with_name(
                                 f"{candidate.stem}-{counter}{candidate.suffix}")
                             counter += 1
                         output = candidate
-                owners[str(output.resolve())] = key
+                owners[str(safe_resolve(output))] = key
                 if (output.exists() and not output.is_dir()
                         and not (opts.force or missing
                                  or (owns_output and (changed or stale)))):
                     processed[key] = {"mtime": stamp, "status": "exists",
-                                      "output": str(output.resolve()),
+                                      "output": str(safe_resolve(output)),
                                       "settings": settings, "generation": generation}
                     skipped += 1
                     if opts.json:
                         print(json.dumps({"event": "skipped", "reason": "output exists",
-                                          "input": str(path.resolve()),
-                                          "output": str(output.resolve())},
+                                          "input": str(safe_resolve(path)),
+                                          "output": str(safe_resolve(output))},
                                          ensure_ascii=False))
                     continue
                 if opts.dry_run:
                     previewed += 1
                     if opts.json:
                         print(json.dumps({"event": "planned",
-                                          "input": str(path.resolve()),
-                                          "output": str(output.resolve())},
+                                          "input": str(safe_resolve(path)),
+                                          "output": str(safe_resolve(output))},
                                          ensure_ascii=False))
                     elif not opts.quiet:
                         print(f"  {path} -> {output}")
@@ -2172,14 +2173,14 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     plan = build_plan(engine, path, chosen, run_opts)
                     result = _execute(engine, plan, run_opts, palette, silent=True)
                     processed[key] = {"mtime": stamp, "status": "done",
-                                      "output": str(output.resolve()),
+                                      "output": str(safe_resolve(output)),
                                       "settings": settings, "generation": generation,
                                       "size": result.get("size")}
                     converted += 1
                     if opts.json:
                         print(json.dumps({"event": "converted",
-                                          "input": str(path.resolve()),
-                                          "output": str(output.resolve()),
+                                          "input": str(safe_resolve(path)),
+                                          "output": str(safe_resolve(output)),
                                           "size": result.get("size"),
                                           "size_human": result.get("size_human", "")},
                                          ensure_ascii=False))
@@ -2195,14 +2196,14 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         print(f"  {palette.green('✓')} {shown_in} -> {shown_out}  {result.get('size_human', '')}")
                 except KestrelError as exc:
                     processed[key] = {"mtime": stamp, "status": "error",
-                                      "output": str(output.resolve()),
+                                      "output": str(safe_resolve(output)),
                                       "settings": settings, "generation": generation,
                                       "error": exc.message, "hint": exc.hint}
                     failures += 1
                     if opts.json:
                         payload = {"event": "failed",
-                                   "input": str(path.resolve()),
-                                   "output": str(output.resolve()),
+                                   "input": str(safe_resolve(path)),
+                                   "output": str(safe_resolve(output)),
                                    "error": exc.message}
                         if exc.hint:
                             payload["hint"] = exc.hint

@@ -25,6 +25,7 @@ from .util import (
     is_still_image,
     parse_size,
     parse_time,
+    safe_resolve,
     shell_join,
     temp_output,
 )
@@ -1063,7 +1064,7 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists",
                           "choose another name with -o, or pass --force to replace it")
-    if output.resolve() == Path(opts.inputs[0]).resolve():
+    if safe_resolve(output) == safe_resolve(Path(opts.inputs[0])):
         raise KestrelError("input and output are the same file", "pick another output name")
     # A dry run validates the destination but does not create it: previewing
     # must leave the filesystem unchanged.
@@ -1205,17 +1206,17 @@ def _same_path(left: Path, right: Path) -> bool:
             return True
     except OSError:
         pass
-    return left.resolve() == right.resolve()
+    return safe_resolve(left) == safe_resolve(right)
 
 
 def _available_output(candidate: Path, source: Path, used: set[str]) -> Path:
     """Pick a sibling name when two inputs would produce the same output."""
-    if str(candidate.resolve()) not in used:
+    if str(safe_resolve(candidate)) not in used:
         return candidate
     tag = source.suffix.lstrip(".").lower() or "source"
     tagged = candidate.with_name(f"{candidate.stem}-{tag}{candidate.suffix}")
     counter = 2
-    while str(tagged.resolve()) in used:
+    while str(safe_resolve(tagged)) in used:
         tagged = candidate.with_name(f"{candidate.stem}-{tag}-{counter}{candidate.suffix}")
         counter += 1
     return tagged
@@ -1265,7 +1266,7 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
                     raise KestrelError(
                         f"generated output {chosen} would overwrite input {source}",
                         "choose a separate --outdir, or rename one of the inputs")
-        used_outputs.add(str(chosen.resolve()))
+        used_outputs.add(str(safe_resolve(chosen)))
         jobs.append((input_path, preset, chosen))
 
     if opts.log_file is not None:

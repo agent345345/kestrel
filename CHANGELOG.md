@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Symlink-loop paths no longer crash the front-end on Python 3.9–3.12, where
+  `Path.resolve()` raises `OSError`/`RuntimeError`. Path comparisons and
+  deduplication now use a loop-safe resolver, so `batch`, `probe`, `convert`,
+  `watch`, recipes and Studio report the unusable path through their ordinary
+  existence or folder checks. A source-contract test keeps raw user-path
+  `resolve()` calls out of the package.
 - A recipe whose JSON is nested thousands of levels deep is now refused with
   "recipe is nested too deeply" and a hint, instead of letting the recursive
   NUL/variable walks exhaust Python's recursion limit and print a raw

@@ -13,7 +13,7 @@ from . import commands
 from .commands import AudioOptions, GifOptions, ThumbOptions, TrimOptions
 from .engine import Engine, KestrelError
 from .probe import summarize
-from .util import Palette, expand_user, human_bytes
+from .util import Palette, expand_user, human_bytes, safe_resolve
 
 
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -235,7 +235,7 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
                         f"recipe `{key}` must not be empty",
                         "give a file path, or remove the field to use the default")
                 recipe[key] = _expand(recipe[key], variables)
-                recipe[key] = str((base / recipe[key]).resolve() if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
+                recipe[key] = str(safe_resolve(base / recipe[key]) if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
     except BaseException:
         # A recipe that fails before run_recipe owns the work folder must not
         # leave that folder behind.
@@ -272,9 +272,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 return
             candidate = Path(value)
             if not candidate.is_absolute():
-                candidate = (base / candidate).resolve()
+                candidate = safe_resolve(base / candidate)
             if candidate.exists():
-                protected.add(candidate.resolve())
+                protected.add(safe_resolve(candidate))
 
         protect(default_input)
         for raw_step in steps:
@@ -291,7 +291,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 raise KestrelError(
                     f"step {index}: output {candidate} is a folder",
                     "give a file path, or remove the folder")
-            if candidate is not None and candidate.resolve() in protected:
+            if candidate is not None and safe_resolve(candidate) in protected:
                 raise KestrelError(
                     f"step {index}: output {candidate} would overwrite a recipe source",
                     "choose another output path; a recipe never replaces the files it reads")
@@ -330,7 +330,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                   "set a recipe-level input or a per-step input")
             input_path = Path(step_input)
             if not input_path.is_absolute():
-                input_path = (base / input_path).resolve()
+                input_path = safe_resolve(base / input_path)
             if input_path.exists():
                 step_info = summarize(engine, input_path)
             elif dry_run and input_path in planned and last_info is not None:
@@ -351,7 +351,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             if output:
                 output = Path(output)
                 if not output.is_absolute():
-                    output = (base / output).resolve()
+                    output = safe_resolve(base / output)
             if not quiet and not as_json:
                 print(f"\n{palette.amber(f'[{index}/{len(steps)}]')} {palette.bold(op)}  {input_path.name}")
             step_quiet = not dry_run or as_json
@@ -362,7 +362,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if subtitle_file:
                     subtitle_path = expand_user(subtitle_file)
                     if not subtitle_path.is_absolute():
-                        subtitle_path = (base / subtitle_path).resolve()
+                        subtitle_path = safe_resolve(base / subtitle_path)
                     subtitle_file = str(subtitle_path)
                 opts = ConvertOptions(
                     inputs=[input_path], output=output, preset=step.get("preset", "auto"),

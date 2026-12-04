@@ -4830,6 +4830,42 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(real.returncode, 0, real.stderr)
         self.assertTrue((outdir / "link.mp4").exists())
 
+    def test_symlink_loop_paths_are_clean_errors(self):
+        loop = self.tmp / "loop.mp4"
+        loop.symlink_to(loop)
+        for args in (
+            ("batch", str(loop), "-o", str(self.tmp / "loop-out"), "--dry-run"),
+            ("probe", str(loop)),
+        ):
+            result = self.run_kestrel(*args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("no such file", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+            self.assertNotIn("Symlink loop", result.stderr, args)
+
+        # A looping output name is not a usable file. Previewing it must not
+        # crash before the plan is printed, on any supported Python version.
+        outloop = self.tmp / "outloop.mp4"
+        outloop.symlink_to(outloop)
+        preview = self.run_kestrel("convert", str(self.sample), "-o", str(outloop),
+                                   "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertNotIn("Traceback", preview.stderr)
+        self.assertTrue(outloop.is_symlink())
+
+        # A folder-shaped loop is refused like any other path that cannot be
+        # a folder, without a traceback.
+        folderloop = self.tmp / "folderloop"
+        folderloop.symlink_to(folderloop)
+        inbox = self.tmp / "loop-inbox"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        result = self.run_kestrel("watch", str(inbox), "-o", str(folderloop),
+                                  "--once", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not a folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_compare_and_bench(self):
         encoded = self.tmp / "encoded.mp4"
         self.assertEqual(self.run_kestrel("convert", str(self.sample), "-o", str(encoded),

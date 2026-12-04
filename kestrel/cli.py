@@ -43,7 +43,7 @@ from .explain import run as run_explain
 from .probe import probe_paths
 from .progress import MODES
 from .recipe import run_recipe, validate_variable_name
-from .util import Palette, expand_user, human_bytes, json_print
+from .util import Palette, expand_user, human_bytes, json_print, safe_resolve
 
 
 _CONFIG_WARNINGS: set[str] = set()
@@ -149,7 +149,7 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
     unique: list[Path] = []
     seen: set[str] = set()
     for path in paths:
-        key = str(path.resolve())
+        key = str(safe_resolve(path))
         if key not in seen:
             seen.add(key)
             unique.append(path)
@@ -174,7 +174,7 @@ def _probe_inputs(patterns: list[str]) -> list[Path | str]:
     unique: list[Path | str] = []
     seen: set[str] = set()
     for item in items:
-        key = item if isinstance(item, str) else str(item.resolve())
+        key = item if isinstance(item, str) else str(safe_resolve(item))
         if key not in seen:
             seen.add(key)
             unique.append(item)

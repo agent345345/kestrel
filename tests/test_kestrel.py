@@ -57,6 +57,18 @@ class UtilTests(unittest.TestCase):
         self.assertEqual(util.human_bytes(1024), "1.0 KiB")
         self.assertEqual(util.human_bytes(0), "0 B")
 
+    def test_safe_resolve_survives_a_symlink_loop(self):
+        from unittest import mock
+
+        # pathlib raises OSError (Python 3.12) or RuntimeError (earlier) for a
+        # loop. Both must fall back to a plain absolute path rather than
+        # escaping as a traceback.
+        for error in (OSError(40, "Too many levels of symbolic links"),
+                      RuntimeError("Symlink loop from 'loop.mp4'")):
+            with mock.patch.object(Path, "resolve", side_effect=error):
+                resolved = util.safe_resolve(Path("clips") / "loop.mp4")
+            self.assertEqual(resolved, Path(os.path.abspath("clips/loop.mp4")))
+
 
 class CommandValidationTests(unittest.TestCase):
     def test_grid_parsing(self):
@@ -750,6 +762,25 @@ class SourceContractTests(unittest.TestCase):
                     missing.append(f"{path.name}:{node.lineno}")
         self.assertEqual(missing, [],
                          "KestrelError without a hint: " + ", ".join(missing))
+
+    def test_paths_resolve_through_the_loop_safe_helper(self):
+        """Raw Path.resolve() crashes on a symlink loop before Python 3.13."""
+        import ast
+
+        offenders = []
+        for path in sorted((ROOT / "kestrel").glob("*.py")):
+            if path.name == "util.py":
+                continue  # safe_resolve itself and the installed-module path
+            text = path.read_text(encoding="utf-8")
+            for node in ast.walk(ast.parse(text)):
+                if (isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "resolve"
+                        and not node.args
+                        and "__file__" not in ast.unparse(node)):
+                    offenders.append(f"{path.name}:{node.lineno}")
+        self.assertEqual(offenders, [],
+                         "raw Path.resolve() on user data: " + ", ".join(offenders))
 
 
 if __name__ == "__main__":

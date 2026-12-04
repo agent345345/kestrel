@@ -13,6 +13,24 @@ import tempfile
 from pathlib import Path
 
 
+def safe_resolve(value: str | Path) -> Path:
+    """Resolve a path without leaking a symlink-loop traceback.
+
+    Before Python 3.13, ``Path.resolve()`` raises ``OSError``/``RuntimeError``
+    for a symlink loop. A loop cannot be a usable media file, so comparisons
+    and deduplication fall back to a plain absolute path; the ordinary
+    existence and regular-file checks reject the path afterwards with their
+    usual message. An embedded NUL is different: it is structurally invalid
+    rather than merely missing, so ``ValueError`` is left for callers that
+    read untrusted JSON state and already rebuild it on an unusable path.
+    """
+    path = Path(value)
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return Path(os.path.abspath(str(path)))
+
+
 def expand_user(value: str | Path) -> Path:
     """Expand ``~`` and ``~user`` without leaking pathlib's RuntimeError.
 
