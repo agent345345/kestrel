@@ -42,6 +42,7 @@ from .util import (
     atomic_write_text,
     default_output,
     ensure_even,
+    expand_user,
     ffconcat_quote,
     human_bytes,
     human_duration,
@@ -63,7 +64,7 @@ MEDIA_EXTENSIONS = {
 def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str,
                  output_is_dir: bool = False) -> Path:
     if output:
-        out = output.expanduser()
+        out = expand_user(output)
         if output_is_dir or out.is_dir():
             return out / f"{input_path.stem}{tag}{suffix}"
         return out
@@ -1103,7 +1104,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     "rename the file, or use --reencode, which joins without "
                     "a concat list")
     if opts.output:
-        folder = opts.output.expanduser()
+        folder = expand_user(opts.output)
         output = folder / "concat.mp4" if opts.output_is_dir else folder
     else:
         output = Path("concat.mp4")

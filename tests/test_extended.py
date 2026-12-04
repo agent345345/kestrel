@@ -1258,6 +1258,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["name"], "one.mp4")
 
+    def test_unknown_tilde_user_is_a_clean_error(self):
+        missing = "~kestrel-no-such-user"
+        cases = [
+            ("probe", f"{missing}/clip.mp4"),
+            ("convert", f"{missing}/clip.mp4", str(self.tmp / "out.mp4")),
+            ("convert", str(self.sample), "-o", f"{missing}/out.mp4"),
+            ("recipe", f"{missing}/recipe.json"),
+            ("batch", f"{missing}/clips", "-o", str(self.tmp / "batch-out")),
+            # An unknown command-looking token goes through implicit convert.
+            (f"{missing}/clip.mp4",),
+        ]
+        for args in cases:
+            result = self.run_kestrel(*args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("cannot expand home folder", result.stderr, args)
+            self.assertIn("check the ~user name", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        doctor = self.run_kestrel(
+            "doctor", env={"KESTREL_ENGINE": f"{missing}/ffmpeg"})
+        self.assertEqual(doctor.returncode, 2, doctor.stderr)
+        self.assertIn("cannot expand home folder", doctor.stderr)
+        self.assertNotIn("Traceback", doctor.stderr)
+
     @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0,
                      "root can read a chmod 000 file")
     def test_probe_permission_error_points_at_the_input(self):

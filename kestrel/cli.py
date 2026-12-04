@@ -43,7 +43,7 @@ from .explain import run as run_explain
 from .probe import probe_paths
 from .progress import MODES
 from .recipe import run_recipe, validate_variable_name
-from .util import Palette, human_bytes, json_print
+from .util import Palette, expand_user, human_bytes, json_print
 
 
 _CONFIG_WARNINGS: set[str] = set()
@@ -121,7 +121,7 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
         # An existing exact path wins over glob interpretation. Names such as
         # "clip[1].mp4" are common, and expanding them as character classes
         # would silently pick a different file (here clip1.mp4) instead.
-        literal = Path(pattern).expanduser()
+        literal = expand_user(pattern)
         if literal.exists():
             add(literal)
             continue
@@ -133,7 +133,7 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
             paths.append(literal)
             continue
         for match in matches:
-            add(Path(match).expanduser())
+            add(expand_user(match))
     unique: list[Path] = []
     seen: set[str] = set()
     for path in paths:
@@ -528,12 +528,12 @@ def build_parser() -> argparse.ArgumentParser:
 # --------------------------------------------------------------------------
 def cmd_convert(args) -> int:
     config = _config()
-    output = Path(args.output).expanduser() if args.output else None
-    outdir = Path(args.outdir).expanduser() if args.outdir else None
+    output = expand_user(args.output) if args.output else None
+    outdir = expand_user(args.outdir) if args.outdir else None
     if not output and not outdir and config.get("output_dir"):
-        outdir = Path(config["output_dir"]).expanduser()
+        outdir = expand_user(config["output_dir"])
     opts = ConvertOptions(
-        inputs=[Path(p).expanduser() for p in args.inputs],
+        inputs=[expand_user(p) for p in args.inputs],
         output=output, output_is_dir=_is_output_dir(args.output),
         outdir=outdir, preset=args.preset, quality=args.quality,
         codec=args.codec, crf=args.crf, resolution=args.resolution, fps=args.fps,
@@ -548,7 +548,7 @@ def cmd_convert(args) -> int:
         tonemap=args.tonemap, rotate=args.rotate, flip=args.flip, speed=args.speed,
         metadata=args.metadata, strip_metadata=args.strip_metadata,
         faststart=args.faststart, two_pass=args.two_pass, progress=args.progress,
-        explain=args.explain, log_file=Path(args.log).expanduser() if args.log else None,
+        explain=args.explain, log_file=expand_user(args.log) if args.log else None,
     )
     return run_convert(_engine(args), opts, _palette(args))
 
@@ -561,7 +561,7 @@ def cmd_probe(args) -> int:
 def cmd_trim(args) -> int:
     return trim(_engine(args), TrimOptions(
         inputs=_expand_inputs(args.inputs),
-        output=Path(args.output).expanduser() if args.output else None,
+        output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         start=args.start, end=args.end, duration=args.duration, copy=not args.reencode,
         preset=args.preset, quality=args.quality, force=args.force, dry_run=args.dry_run,
@@ -571,8 +571,8 @@ def cmd_trim(args) -> int:
 
 def cmd_split(args) -> int:
     return split(_engine(args), SplitOptions(
-        input=Path(args.input).expanduser(),
-        outdir=Path(args.outdir).expanduser(),
+        input=expand_user(args.input),
+        outdir=expand_user(args.outdir),
         every=args.every, parts=args.parts, reencode=args.reencode,
         preset=args.preset, quality=args.quality, force=args.force,
         dry_run=args.dry_run, json=args.json, quiet=args.quiet,
@@ -582,8 +582,8 @@ def cmd_split(args) -> int:
 
 def cmd_gif(args) -> int:
     return gif(_engine(args), GifOptions(
-        input=Path(args.input).expanduser(),
-        output=Path(args.output).expanduser() if args.output else None,
+        input=expand_user(args.input),
+        output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         start=args.start, end=args.end, duration=args.duration, fps=args.fps,
         width=args.width, colors=args.colors, loop=args.loop, force=args.force,
@@ -593,8 +593,8 @@ def cmd_gif(args) -> int:
 
 def cmd_thumb(args) -> int:
     return thumb(_engine(args), ThumbOptions(
-        input=Path(args.input).expanduser(),
-        output=Path(args.output).expanduser() if args.output else None,
+        input=expand_user(args.input),
+        output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         at=args.at, grid=args.grid, every=args.every, width=args.width,
         smart=args.smart, force=args.force, dry_run=args.dry_run,
@@ -605,7 +605,7 @@ def cmd_thumb(args) -> int:
 def cmd_audio(args) -> int:
     return audio(_engine(args), AudioOptions(
         inputs=_expand_inputs(args.inputs),
-        output=Path(args.output).expanduser() if args.output else None,
+        output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         codec=args.codec, bitrate=args.bitrate,
         target_size=args.target_size, target_bitrate=args.target_bitrate,
@@ -619,8 +619,8 @@ def cmd_audio(args) -> int:
 
 def cmd_concat(args) -> int:
     return concat(_engine(args), ConcatOptions(
-        inputs=[Path(p).expanduser() for p in args.inputs],
-        output=Path(args.output).expanduser() if args.output else None,
+        inputs=[expand_user(p) for p in args.inputs],
+        output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         reencode=args.reencode, preset=args.preset, quality=args.quality,
         force=args.force, dry_run=args.dry_run, json=args.json, quiet=args.quiet,
@@ -630,7 +630,7 @@ def cmd_concat(args) -> int:
 
 def cmd_batch(args) -> int:
     return batch(_engine(args), BatchOptions(
-        inputs=_expand_inputs(args.inputs, expand_dirs=True), outdir=Path(args.outdir).expanduser(),
+        inputs=_expand_inputs(args.inputs, expand_dirs=True), outdir=expand_user(args.outdir),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
         target_bitrate=args.target_bitrate, workers=args.workers,
         resume=args.resume, force=args.force, dry_run=args.dry_run,
@@ -640,7 +640,7 @@ def cmd_batch(args) -> int:
 
 def cmd_watch(args) -> int:
     return watch_media(_engine(args), WatchOptions(
-        input_dir=Path(args.input_dir).expanduser(), outdir=Path(args.outdir).expanduser(),
+        input_dir=expand_user(args.input_dir), outdir=expand_user(args.outdir),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
         target_bitrate=args.target_bitrate,
         interval=args.interval, settle=args.settle, once=args.once,
@@ -657,21 +657,21 @@ def cmd_recipe(args) -> int:
         key, _, value = item.partition("=")
         validate_variable_name(key, "--var name")
         variables[key] = value
-    return run_recipe(_engine(args), Path(args.recipe).expanduser(), variables, _palette(args),
+    return run_recipe(_engine(args), expand_user(args.recipe), variables, _palette(args),
                       dry_run=args.dry_run, keep_work=args.keep_work, quiet=args.quiet,
                       as_json=args.json)
 
 
 def cmd_compare(args) -> int:
     return compare(_engine(args), CompareOptions(
-        reference=Path(args.reference).expanduser(), encoded=Path(args.encoded).expanduser(),
+        reference=expand_user(args.reference), encoded=expand_user(args.encoded),
         metric=args.metric, json=args.json, quiet=args.quiet,
     ), _palette(args))
 
 
 def cmd_bench(args) -> int:
     return bench(_engine(args), BenchOptions(
-        input=Path(args.input).expanduser(), presets=args.presets, seconds=args.seconds,
+        input=expand_user(args.input), presets=args.presets, seconds=args.seconds,
         resolution=args.resolution, quality=args.quality, json=args.json, quiet=args.quiet,
     ), _palette(args))
 
@@ -812,7 +812,7 @@ def cmd_config(args) -> int:
 
 def cmd_studio(args) -> int:
     from .studio import serve
-    return serve(host=args.host, port=args.port, directory=Path(args.dir).expanduser(),
+    return serve(host=args.host, port=args.port, directory=expand_user(args.dir),
                  open_browser=not args.no_open, engine=_engine(args))
 
 
@@ -917,8 +917,16 @@ def main(argv: list[str] | None = None) -> int:
     known = {"convert", "compress", "probe", "trim", "gif", "thumb", "audio", "concat",
              "batch", "watch", "recipe", "compare", "bench", "doctor", "presets",
              "config", "studio", "completion", "engine", "version", "explain"}
-    if argv and not argv[0].startswith("-") and argv[0] not in known and Path(argv[0]).expanduser().exists():
-        argv = ["convert", *argv]
+    if argv and not argv[0].startswith("-") and argv[0] not in known:
+        try:
+            implicit_input = expand_user(argv[0]).exists()
+        except KestrelError as exc:
+            print(f"kestrel: error: {exc.message}", file=sys.stderr)
+            if exc.hint:
+                print(f"  hint: {exc.hint}", file=sys.stderr)
+            return exc.code
+        if implicit_input:
+            argv = ["convert", *argv]
     if argv and argv[0] == "explain":
         # `explain` takes a whole FFmpeg command, including option-like tokens.
         # Pull Kestrel's own flags out wherever they appear and protect the

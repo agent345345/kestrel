@@ -29,7 +29,7 @@ from .convert import ConvertOptions, _execute, build_plan, resolve_auto
 from .engine import Engine, KestrelError, ensure_dir
 from .presets import PRESETS
 from .probe import summarize
-from .util import Palette, human_bytes, human_duration
+from .util import Palette, expand_user, human_bytes, human_duration
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_UPLOAD = 8 * 1024**3  # 8 GiB safety cap
@@ -162,7 +162,7 @@ def requested_paths(payload: dict) -> list[Path]:
             raise KestrelError("each path must be a non-empty string",
                               'send {"paths": ["clip.mp4"]}')
         _refuse_nul(value, "path")
-        path = Path(value).expanduser()
+        path = expand_user(value)
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "upload it first or pick another path")
         if not path.is_file():
@@ -180,7 +180,7 @@ def requested_probe_path(payload: dict) -> Path:
         raise KestrelError("path must be a file path",
                           'send {"path": "clip.mp4"}')
     _refuse_nul(value, "path")
-    return Path(value).expanduser()
+    return expand_user(value)
 
 
 def requested_job(payload: dict) -> tuple[str, str, dict]:
@@ -718,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
                               "omit dir to list your home folder")
         requested = (query.get("dir") or [""])[0]
         _refuse_nul(requested, "folder path")
-        base = Path(requested).expanduser() if requested else Path.home()
+        base = expand_user(requested) if requested else Path.home()
         if not base.is_dir():
             self._error("not a folder", status=404)
             return
@@ -772,7 +772,7 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
     if not 0 <= port <= 65535:
         raise KestrelError("--port must be between 0 and 65535",
                           "use 8765, or 0 to pick a free port")
-    directory = directory.expanduser().resolve()
+    directory = expand_user(directory).resolve()
     try:
         ensure_dir(directory, "studio folder")
     except OSError as exc:

@@ -20,6 +20,7 @@ from .util import (
     Palette,
     default_output,
     ensure_even,
+    expand_user,
     human_bytes,
     is_still_image,
     parse_size,
@@ -212,13 +213,13 @@ def _metadata_tag(item: str) -> str:
 def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
     suffix = preset.container
     if opts.output:
-        out = opts.output.expanduser()
+        out = expand_user(opts.output)
         if not opts.output_is_exact and (
                 opts.output_is_dir or len(opts.inputs) > 1 or out.is_dir()):
             return out / default_output(input_path, suffix).name
         return out
     if opts.outdir:
-        return opts.outdir.expanduser() / default_output(input_path, suffix).name
+        return expand_user(opts.outdir) / default_output(input_path, suffix).name
     return default_output(input_path, suffix)
 
 
@@ -373,7 +374,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if not isinstance(opts.subtitle_file, str):
             raise KestrelError("subtitle_file must be a path string",
                               "pass an .srt, .ass or .vtt file")
-        subtitle_path = Path(opts.subtitle_file).expanduser()
+        subtitle_path = expand_user(opts.subtitle_file)
         if not subtitle_path.exists():
             raise KestrelError(f"subtitle file not found: {subtitle_path}",
                               "check the path, or drop --burn-subtitles")

@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A path containing an unknown `~user` (for example `~nosuchuser/clip.mp4`)
+  is now refused with a clean error and a hint to check the name, instead of
+  leaking pathlib's `RuntimeError` traceback. Every path option, the recipe
+  path, implicit convert detection, Studio path lookups and
+  `KESTREL_ENGINE`/`KESTREL_PROBE` go through the same safe expansion.
 - A recipe numeric field explicitly set to JSON `null` now uses its normal
   default instead of passing `None` into the command. A GIF step with
   `width`, `fps`, `colors` or `loop` set to null and a thumbnail step with a

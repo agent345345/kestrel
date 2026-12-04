@@ -51,7 +51,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
 - An input path that exists exactly as typed is used literally, so a quoted
   name such as `take[1].mp4` never selects `take1.mp4` by glob accident.
   Paths that do not exist are expanded as shell-style globs when they contain
-  `*`, `?` or `[`.
+  `*`, `?` or `[`. A leading `~` or `~user` is expanded first; an unknown
+  user is refused with a hint to check the name instead of a pathlib
+  traceback. This applies to every path option, the recipe path, the Studio
+  folder browser and `KESTREL_ENGINE`/`KESTREL_PROBE`.
 - An explicitly empty time (`--start ""`, `--end ""`, `--duration ""`,
   `--at ""`, `--every ""`) or resolution (`--resolution ""`) is refused
   instead of being treated as if the flag were absent; recipe fields are

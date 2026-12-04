@@ -12,7 +12,7 @@ from . import commands
 from .commands import AudioOptions, GifOptions, ThumbOptions, TrimOptions
 from .engine import Engine, KestrelError
 from .probe import summarize
-from .util import Palette, human_bytes
+from .util import Palette, expand_user, human_bytes
 
 
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -306,7 +306,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 from .convert import ConvertOptions, build_plan, _execute
                 subtitle_file = _step_string(step, index, "subtitle_file")
                 if subtitle_file:
-                    subtitle_path = Path(subtitle_file).expanduser()
+                    subtitle_path = expand_user(subtitle_file)
                     if not subtitle_path.is_absolute():
                         subtitle_path = (base / subtitle_path).resolve()
                     subtitle_file = str(subtitle_path)

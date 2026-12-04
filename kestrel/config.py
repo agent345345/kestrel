@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .util import expand_user
+
 try:  # Python 3.11+
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python 3.9/3.10
@@ -43,7 +45,7 @@ ALIASES = {
 def config_path() -> Path:
     override = os.environ.get("KESTREL_CONFIG")
     if override:
-        return Path(override).expanduser()
+        return expand_user(override)
     base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     return base / "kestrel" / "config.toml"
 

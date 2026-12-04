@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from .util import Palette, engine_candidates, human_bitrate, probe_candidates
+from .util import Palette, engine_candidates, expand_user, human_bitrate, probe_candidates
 
 
 class KestrelError(Exception):
@@ -229,7 +229,7 @@ class Engine:
     def _find(explicit: Path | None) -> Path:
         requested = str(explicit) if explicit else os.environ.get("KESTREL_ENGINE")
         if requested:
-            candidate = Path(requested).expanduser()
+            candidate = expand_user(requested)
             if not candidate.exists():
                 raise KestrelError(f"engine not found: {candidate}",
                                   "check --engine or unset KESTREL_ENGINE to use the bundled build",
@@ -246,7 +246,7 @@ class Engine:
     def _find_probe(self, explicit: Path | None) -> Path:
         requested = str(explicit) if explicit else os.environ.get("KESTREL_PROBE")
         if requested:
-            candidate = Path(requested).expanduser()
+            candidate = expand_user(requested)
             if not candidate.exists():
                 raise KestrelError(f"probe not found: {candidate}",
                                   "check --probe or unset KESTREL_PROBE to use the bundled probe")

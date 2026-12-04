@@ -12,6 +12,25 @@ import sys
 import tempfile
 from pathlib import Path
 
+
+def expand_user(value: str | Path) -> Path:
+    """Expand ``~`` and ``~user`` without leaking pathlib's RuntimeError.
+
+    pathlib raises a bare RuntimeError when the named user does not exist.
+    A mistyped home folder is ordinary bad input, so report it as a Kestrel
+    error with a hint instead of a traceback.
+    """
+    text = str(value)
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:
+        from .engine import KestrelError
+        raise KestrelError(
+            f"cannot expand home folder in {text!r}",
+            "check the ~user name, or use a relative path such as ./file",
+        ) from None
+
+
 RESET = "\033[0m"
 BOLD = "\033[1m"
 DIM = "\033[2m"
@@ -231,10 +250,10 @@ def engine_candidates(explicit: str | None = None) -> list[Path]:
     here = Path(__file__).resolve().parent.parent
     candidates: list[Path] = []
     if explicit:
-        candidates.append(Path(explicit).expanduser())
+        candidates.append(expand_user(explicit))
     env = os.environ.get("KESTREL_ENGINE")
     if env:
-        candidates.append(Path(env).expanduser())
+        candidates.append(expand_user(env))
     candidates += [
         here / "bin" / "kestrel-core",
         here / "bin" / "kestrel-engine",
@@ -265,10 +284,10 @@ def engine_candidates(explicit: str | None = None) -> list[Path]:
 def probe_candidates(engine: Path, explicit: str | None = None) -> list[Path]:
     candidates: list[Path] = []
     if explicit:
-        candidates.append(Path(explicit).expanduser())
+        candidates.append(expand_user(explicit))
     env = os.environ.get("KESTREL_PROBE")
     if env:
-        candidates.append(Path(env).expanduser())
+        candidates.append(expand_user(env))
     candidates += [
         engine.with_name("kestrel-probe"),
         engine.with_name("kestrel-probe.bin"),
