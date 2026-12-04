@@ -28,7 +28,8 @@ FFmpeg 7.0.2 engine.
 - `compare` refuses a still image against a timed clip instead of scoring only
   the opening frames; still-to-still comparisons still work.
 - Blank recipe path fields (`input`, `output`, step paths) are refused instead
-  of falling back to the previous input or a generated name.
+  of falling back to the previous input or a generated name; blank `hw`,
+  `flip`, `subtitle_file` and thumb `grid` values are refused too.
 - Studio job fine-tuning rejects blank strings for resolution, targets, times
   and audio bitrate instead of silently clearing the option.
 - `probe` refuses a folder with a hint to pass files, instead of reporting a

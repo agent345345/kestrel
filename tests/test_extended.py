@@ -3251,6 +3251,40 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(needle, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_recipe_refuses_blank_option_fields(self):
+        cases = [
+            ({"op": "convert", "hw": "", "output": str(self.tmp / "hw.mp4")},
+             "`hw` must not be empty"),
+            ({"op": "convert", "flip": "  ", "output": str(self.tmp / "flip.mp4")},
+             "`flip` must not be empty"),
+            ({"op": "convert", "subtitle_file": "",
+              "output": str(self.tmp / "subs.mp4")},
+             "`subtitle_file` must not be empty"),
+            ({"op": "thumb", "grid": "", "output": str(self.tmp / "grid.jpg")},
+             "`grid` must not be empty"),
+        ]
+        for index, (step, needle) in enumerate(cases):
+            recipe = self.tmp / f"blank-option-{index}.json"
+            recipe.write_text(json.dumps(
+                {"input": str(self.sample), "steps": [step]}))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(needle, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+        valid = self.tmp / "valid-options.json"
+        valid.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [
+                {"op": "convert", "hw": "none", "flip": "h",
+                 "output": str(self.tmp / "valid-flip.mp4")},
+                {"op": "thumb", "grid": "2x2",
+                 "output": str(self.tmp / "valid-grid.jpg")},
+            ],
+        }))
+        result = self.run_kestrel("recipe", str(valid), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod
         from kestrel.util import Palette

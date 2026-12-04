@@ -64,6 +64,10 @@ def _step_string(step: dict, index: int, key: str) -> str | None:
         return None
     if not isinstance(value, str):
         raise KestrelError(f"step {index}: `{key}` must be a string")
+    if not value.strip():
+        raise KestrelError(
+            f"step {index}: `{key}` must not be empty",
+            "omit the field to use its default, or give it a value")
     return value
 
 
@@ -267,8 +271,13 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             elif op == "thumb":
                 if not output:
                     output = input_path.with_name(f"{input_path.stem}-thumb.jpg")
+                grid = step.get("grid")
+                if isinstance(grid, str) and not grid.strip():
+                    raise KestrelError(
+                        f"step {index}: `grid` must not be empty",
+                        "omit the field to use the default 3x3 grid")
                 opts = ThumbOptions(input=input_path, output=output, at=step.get("at"),
-                                    grid=step.get("grid"), every=step.get("every"),
+                                    grid=grid, every=step.get("every"),
                                     width=_step_number(step, index, "width", 480, whole=True),
                                     smart=_step_bool(step, index, "smart"),
                                     force=True, dry_run=dry_run, json=False, quiet=step_quiet)
