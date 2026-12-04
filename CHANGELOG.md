@@ -19,6 +19,8 @@ FFmpeg 7.0.2 engine.
 - Empty output, folder, log and subtitle paths are refused instead of falling
   back to a generated name; a blank Studio host is refused rather than binding
   every network interface.
+- `concat` list errors distinguish an empty or one-entry list from a missing
+  path, and a folder entry is refused as not a media file.
 - `batch` and `watch` accept `--target-bitrate`, matching `convert` for
   streaming ladders and other fixed-rate jobs. It is mutually exclusive with
   `--target-size` and validated before any folder is scanned.

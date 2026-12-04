@@ -825,14 +825,27 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                           "add --reencode to transcode, or drop the preset "
                           "for a stream copy")
     if len(opts.inputs) == 1 and opts.inputs[0].suffix.lower() in (".txt", ".list", ".concat"):
+        listed = True
         inputs = _read_concat_list(opts.inputs[0])
     else:
+        listed = False
         inputs = list(opts.inputs)
-    if len(inputs) < 2:
-        raise KestrelError("concat needs at least two inputs", "pass several files, or a .txt list")
+    # Check individual paths first so a short list containing a missing file
+    # names that file instead of complaining about the number of entries.
     for path in inputs:
         if not path.exists():
-            raise KestrelError(f"no such file: {path}", "check the list paths")
+            raise KestrelError(f"no such file: {path}",
+                              "check the list paths" if listed
+                              else "check the path and try again")
+        if not path.is_file():
+            raise KestrelError(f"not a media file: {path}",
+                              "list video or audio files, not folders")
+    if len(inputs) < 2:
+        if listed:
+            raise KestrelError(
+                f"concat list {opts.inputs[0].name} needs at least two paths",
+                "add another media path to the list, one per line")
+        raise KestrelError("concat needs at least two inputs", "pass several files, or a .txt list")
     if opts.output:
         folder = opts.output.expanduser()
         output = folder / "concat.mp4" if opts.output_is_dir else folder

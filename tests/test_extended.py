@@ -1720,6 +1720,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
         for result in (missing, not_file, invalid):
             self.assertNotIn("Traceback", result.stderr)
 
+        empty = folder / "empty.txt"
+        empty.write_text("# no entries yet\n\n")
+        result = self.run_kestrel("concat", str(empty), "-o",
+                                  str(self.tmp / "empty-list.mp4"))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("needs at least two paths", result.stderr)
+        self.assertIn("add another media path", result.stderr)
+        one = folder / "one.txt"
+        one.write_text("a.mp4\n")
+        result = self.run_kestrel("concat", str(one), "-o",
+                                  str(self.tmp / "one-list.mp4"))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("needs at least two paths", result.stderr)
+        short_missing = folder / "short-missing.txt"
+        short_missing.write_text("absent.mp4\n")
+        result = self.run_kestrel("concat", str(short_missing), "-o",
+                                  str(self.tmp / "short-missing.mp4"))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("no such file", result.stderr)
+        self.assertNotIn("needs at least two", result.stderr)
+        folder_entry = folder / "folder-entry.txt"
+        folder_entry.write_text(".\n")
+        result = self.run_kestrel("concat", str(folder_entry), "-o",
+                                  str(self.tmp / "folder-entry.mp4"))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("not a media file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_concat_stream_copy_checks_audio(self):
         aac = self.tmp / "aac.m4a"
         mp3 = self.tmp / "mp3.mp3"
