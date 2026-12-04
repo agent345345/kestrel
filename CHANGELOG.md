@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `thumb --at TIME` and the thumbnail preset now refuse a time past the end of
+  the clip with a hint, instead of quietly grabbing the last frame. Times
+  inside the clip, including the last frame, behave as before.
 - `batch` and `watch` failures now print their hint in human output instead of
   only the error. Failed watch events include `"hint"`, and batch JSON results
   and manifest entries keep it too, so unattended runs say what to fix. An

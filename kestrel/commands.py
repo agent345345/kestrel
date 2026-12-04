@@ -783,6 +783,10 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
     else:
         at = (parse_time(opts.at) if opts.at is not None
               else (duration * 0.1 if duration else 0))
+        if duration and at > duration:
+            raise KestrelError(
+                f"--at {at:g}s is beyond the end of {opts.input.name} ({duration:g}s)",
+                "choose a time inside the clip, or omit --at to use 10% of the duration")
         at = min(at, max(0.0, duration - 0.05)) if duration else at
         args = ["-ss", f"{at:.3f}", "-i", str(opts.input), "-map", "0:v:0", "-an",
                 "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",

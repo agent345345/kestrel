@@ -713,6 +713,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             headline = "Re-encode the still image"
         else:
             at = parse_time(opts.at) if opts.at else (duration_s * 0.1 if duration_s else 0)
+            if duration_s and at > duration_s:
+                raise KestrelError(
+                    f"--at {at:g}s is beyond the end of {input_path.name} ({duration_s:g}s)",
+                    "choose a time inside the clip, or omit --at to use 10% of the duration")
             at = min(at, max(0.0, duration_s - 0.05)) if duration_s else at
             args = ["-ss", f"{at:.3f}", "-i", str(input_path), "-frames:v", "1", "-an",
                     "-map", "0:v:0", "-q:v", "2"]

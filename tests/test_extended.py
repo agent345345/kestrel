@@ -2718,6 +2718,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(hint, result.stderr, args)
             self.assertNotIn("Traceback", result.stderr, args)
 
+    def test_thumb_refuses_an_at_time_past_the_end(self):
+        for args in (
+            ("thumb", str(self.sample), "-o", str(self.tmp / "past.jpg"),
+             "--at", "99", "--dry-run"),
+            ("convert", str(self.sample), "-o", str(self.tmp / "past.jpg"),
+             "-p", "thumbnail", "--at", "99", "--dry-run"),
+        ):
+            result = self.run_kestrel(*args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("beyond the end", result.stderr, args)
+            self.assertIn("omit --at", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+            self.assertFalse((self.tmp / "past.jpg").exists(), args)
+        # A time inside the clip, including the last frame, still works.
+        inside = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "past.jpg"), "--at", "0.5",
+                                  "--dry-run")
+        self.assertEqual(inside.returncode, 0, inside.stderr)
+
     def test_thumb_every_implies_contact_sheet(self):
         result = self.run_kestrel("thumb", str(self.sample), "--every", "0.2", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -308,8 +308,10 @@ A still image becomes a static GIF held for `--duration` seconds (default 1);
 kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [--every T]
 ```
 
-- default: one frame at 10% of the duration, or `--at`. `--at` cannot be
-  combined with `--grid`, `--every` or `--smart`; those build contact sheets.
+- default: one frame at 10% of the duration, or `--at`. A time past the end
+  of the clip is refused with a hint instead of silently grabbing the last
+  frame; `--at` cannot be combined with `--grid`, `--every` or `--smart`,
+  which build contact sheets.
 - `--grid 3x3` or `--grid 9`: evenly spaced contact sheet. A tile count
   fills the nearest rectangle (`6` becomes 3×2); up to 100 tiles.
 - `--every T`: place a frame every T seconds on a contact sheet; implies
