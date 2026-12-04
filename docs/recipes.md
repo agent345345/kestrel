@@ -45,7 +45,9 @@ underscore and contain only letters, digits and underscores; an invalid name
 in the recipe or on `--var` is refused instead of being silently unusable.
 Unknown variables are an error, not an empty string. Relative paths in the
 recipe are resolved against the
-recipe file, not the caller's working directory. Recipes are UTF-8 JSON; a
+recipe file, not the caller's working directory. Path fields (`input`,
+`output` and per-step paths) must not be blank; omit a field to use its
+default rather than setting it to an empty string. Recipes are UTF-8 JSON; a
 UTF-8 BOM from a Windows editor is accepted, but other encodings are refused
 with a clear error.
 

@@ -25,6 +25,8 @@ FFmpeg 7.0.2 engine.
   omitted; recipe steps validate the same fields.
 - `compare` refuses a still image against a timed clip instead of scoring only
   the opening frames; still-to-still comparisons still work.
+- Blank recipe path fields (`input`, `output`, step paths) are refused instead
+  of falling back to the previous input or a generated name.
 - `concat` list errors distinguish an empty or one-entry list from a missing
   path, and a folder entry is refused as not a media file.
 - `bench` refuses a folder input, an empty `--resolution` or a malformed size

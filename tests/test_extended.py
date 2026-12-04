@@ -3206,6 +3206,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(needle, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_recipe_refuses_blank_path_fields(self):
+        cases = [
+            ({"input": "", "steps": [{"op": "convert", "input": str(self.sample),
+                                      "output": str(self.tmp / "a.mp4")}]},
+             "recipe `input` must not be empty"),
+            ({"input": str(self.sample),
+              "steps": [{"op": "convert", "output": ""}]},
+             "`output` must not be empty"),
+            ({"input": str(self.sample),
+              "steps": [{"op": "convert", "input": "  ",
+                         "output": str(self.tmp / "b.mp4")}]},
+             "`input` must not be empty"),
+        ]
+        for index, (document, needle) in enumerate(cases):
+            recipe = self.tmp / f"blank-path-{index}.json"
+            recipe.write_text(json.dumps(document))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(needle, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod
         from kestrel.util import Palette

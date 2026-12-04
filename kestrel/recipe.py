@@ -134,6 +134,10 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
             if key in recipe and recipe[key] is not None and not isinstance(recipe[key], str):
                 raise KestrelError(f"recipe `{key}` must be a path string")
             if key in recipe and isinstance(recipe[key], str):
+                if not recipe[key].strip():
+                    raise KestrelError(
+                        f"recipe `{key}` must not be empty",
+                        "give a file path, or remove the field to use the default")
                 recipe[key] = _expand(recipe[key], variables)
                 if key != "work":
                     recipe[key] = str((base / recipe[key]).resolve() if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
@@ -170,6 +174,13 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 raise KestrelError(f"step {index}: `input` must be a path string")
             if step.get("output") is not None and not isinstance(step.get("output"), str):
                 raise KestrelError(f"step {index}: `output` must be a path string")
+            for key, hint in (
+                ("input", "give a file path, or omit it to reuse the previous output"),
+                ("output", "give a file path, or omit it for a generated name"),
+            ):
+                value = step.get(key)
+                if isinstance(value, str) and not value.strip():
+                    raise KestrelError(f"step {index}: `{key}` must not be empty", hint)
             op = str(step.get("op", "convert")).lower()
             if op not in {"convert", "thumb", "gif", "audio", "trim", "engine"}:
                 raise KestrelError(f"step {index}: unknown op {op!r}",
