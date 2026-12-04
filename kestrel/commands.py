@@ -1744,8 +1744,16 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             previous = manifest["jobs"].get(key)
         if opts.resume and not opts.force and batch_job_is_current(previous, input_path,
                                                                   output, settings):
-            return {"input": str(input_path), "output": str(output), "status": "skipped",
-                    "size": output.stat().st_size}
+            try:
+                size = output.stat().st_size
+            except OSError:
+                # The output vanished between the current check and this
+                # stat. Treat the job as stale and encode it again rather
+                # than failing the whole batch with a traceback.
+                pass
+            else:
+                return {"input": str(input_path), "output": str(output),
+                        "status": "skipped", "size": size}
         # A done job from an earlier run owns this output; with --resume the
         # source changed, so replace it rather than failing the overwrite guard.
         reencode_owned = bool(opts.resume and previous

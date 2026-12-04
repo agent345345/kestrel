@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch --resume` now re-encodes a job whose output disappears in the gap
+  between the resume check and reading its size, instead of raising
+  `FileNotFoundError` and losing the whole batch. A mocked deletion in the
+  regression reproduces the race.
 - `thumb --at TIME` and the thumbnail preset now refuse a time past the end of
   the clip with a hint, instead of quietly grabbing the last frame. Times
   inside the clip, including the last frame, behave as before.

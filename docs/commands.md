@@ -426,7 +426,9 @@ the output must still exist as a regular file at the same path, the source's
 size and modification time must
 match the recorded run, and the preset, quality and size/bitrate target must
 still be the same, so edited files, changed settings or a shifted generated
-name are encoded again. `--force`
+name are encoded again. If a recorded output disappears in the instant
+between the resume check and being measured, the job is encoded again instead
+of failing the batch. `--force`
 overrides `--resume` and redoes every job. If the manifest is damaged
 (including a file that is not UTF-8) or contains invalid entries, Kestrel
 warns and rebuilds it instead of failing.

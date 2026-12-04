@@ -4250,6 +4250,35 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(third.returncode, 0, third.stderr)
         self.assertEqual(json.loads(third.stdout)["results"][0]["status"], "skipped")
 
+    def test_batch_resume_reencodes_when_output_vanishes_after_the_check(self):
+        from kestrel import commands as commands_mod
+        from kestrel.util import Palette
+
+        inbox = self.tmp / "resume-vanish"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "resume-vanish-out"
+        outdir.mkdir()
+        output = outdir / "clip.mp4"
+        output.write_bytes(b"stale output")
+
+        def vanish(_previous, _input_path, _output, _settings):
+            # Simulate another process removing the output in the gap between
+            # the resume check and reading its size.
+            output.unlink(missing_ok=True)
+            return True
+
+        opts = commands_mod.BatchOptions(
+            inputs=[clip], outdir=outdir, preset="mobile", workers=1,
+            resume=True, quiet=True)
+        with mock.patch.object(commands_mod, "batch_job_is_current", vanish):
+            code = commands_mod.batch(self.engine, opts, Palette(enabled=False))
+        self.assertEqual(code, 0)
+        self.assertTrue(output.is_file())
+        self.assertGreater(output.stat().st_size, 1000)
+        self.assertNotEqual(output.read_bytes(), b"stale output")
+
     def test_batch_resume_honours_changed_settings_and_force(self):
         inbox = self.tmp / "resume-settings"
         inbox.mkdir()
