@@ -422,6 +422,14 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.audio_codec and not engine.has_encoder(opts.audio_codec):
         raise KestrelError(f"this engine has no {opts.audio_codec} audio encoder",
                           "run `kestrel doctor` to list available encoders")
+    for label, value, example, noun in (
+        ("--audio-bitrate", opts.audio_bitrate, "192k", "a bitrate"),
+        ("--target-size", opts.target_size, "25M", "a size"),
+        ("--target-bitrate", opts.target_bitrate, "4M", "a bitrate"),
+    ):
+        if value is not None and not str(value).strip():
+            raise KestrelError(f"{label} needs {noun}, such as {example}",
+                              "drop the flag, or give it a number")
     if opts.audio_bitrate is not None and not isinstance(opts.audio_bitrate, str):
         raise KestrelError(f"cannot understand audio bitrate {opts.audio_bitrate!r}",
                           "use 128k, 192k or 320k")

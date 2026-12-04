@@ -103,7 +103,8 @@ needs one of them, and an explicit `--crf` cannot be combined with either
 target. On audio output, an explicit `--audio-bitrate` cannot be combined
 with either target: both set the audio bitrate, so Kestrel refuses instead
 of ignoring one. A target replaces the preset's quality number with rate
-control.
+control. Passing a target flag with an empty value is refused rather than
+treated as if the flag were absent.
 Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
 are refused instead of being quietly replaced with H.264. With `--speed`,
 size and rate targets are computed over the shortened output, so a 2× clip
@@ -248,7 +249,8 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 
 ```sh
 kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16le]
-                        [--bitrate 192k] [--normalize] [--target-lufs -16]
+                        [--bitrate 192k | --target-bitrate 128k | --target-size 25M]
+                        [--normalize] [--target-lufs -16]
                         [--channels N] [--sample-rate N] [--start/--end/--duration]
 ```
 
@@ -263,7 +265,12 @@ be stored in the chosen container (for example FLAC in an MP3) are refused up
 front, as are channel counts outside 1–8 and sample rates outside
 8000–192000 Hz. Explicit bitrates, including `--target-bitrate`, must stay
 within 8k–1536k and are refused on lossless FLAC, ALAC or PCM output; lossless
-codecs never inherit a lossy default bitrate. `.m4a` accepts AAC or ALAC.
+codecs never inherit a lossy default bitrate. `--target-size` budgets a
+single-pass average bitrate over the audio actually encoded, so a `--start`
+point and a duration reaching past the end are accounted for. It refuses
+lossless output, sizes too small or too large for the clip, and cannot be
+combined with `--bitrate` or `--target-bitrate` because all three set the same
+rate. `.m4a` accepts AAC or ALAC.
 Several inputs need an existing output folder
 with `-o`; outputs that would share a name are disambiguated with the source
 extension.

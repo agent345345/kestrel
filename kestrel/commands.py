@@ -574,6 +574,8 @@ class AudioOptions:
     output_is_dir: bool = False
     codec: str | None = None
     bitrate: str | None = None
+    target_size: str | None = None
+    target_bitrate: str | None = None
     normalize: bool = False
     target_lufs: float = -16.0
     channels: int | None = None
@@ -612,21 +614,54 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
             f"{codec} cannot be stored in a {suffix} file",
             f"choose {', '.join(sorted(allowed))} for {suffix}",
         )
+    if opts.target_size and opts.target_bitrate:
+        raise KestrelError(
+            "--target-size and --target-bitrate are mutually exclusive",
+            "keep one budget: size for upload caps, bitrate for streaming")
+    if opts.bitrate and (opts.target_size or opts.target_bitrate):
+        raise KestrelError(
+            "--bitrate and a target both set the audio bitrate",
+            "keep one of --bitrate, --target-bitrate or --target-size")
+    if opts.target_size is not None:
+        _validate_target_size(opts.target_size)
+        if codec in preset_mod.LOSSLESS_AUDIO:
+            raise KestrelError(f"{codec} is lossless and cannot hit a size target",
+                              "choose a lossy .m4a, .mp3, .opus or .ogg output, "
+                              "or drop --target-size")
+    if opts.target_bitrate is not None:
+        if not str(opts.target_bitrate).strip():
+            raise KestrelError("--target-bitrate needs a bitrate, such as 128k",
+                              "give a bitrate or drop the flag")
+        if not _valid_bitrate(opts.target_bitrate):
+            raise KestrelError(f"cannot understand bitrate {opts.target_bitrate!r}",
+                              "use 128k, 192k or 320k")
+        if not 8 <= _parse_bitrate(opts.target_bitrate) <= 1536:
+            raise KestrelError(
+                f"audio target bitrate {opts.target_bitrate} is outside the usable range",
+                "choose between 8k and 1536k, such as 128k or 320k")
+        if codec in preset_mod.LOSSLESS_AUDIO:
+            raise KestrelError(f"{codec} is lossless and has no bitrate target",
+                              "choose a lossy .m4a, .mp3, .opus or .ogg output, "
+                              "or drop --target-bitrate")
     if codec in preset_mod.LOSSLESS_AUDIO and opts.bitrate is None:
         default_bitrate = None
-    bitrate = opts.bitrate or default_bitrate
-    if opts.bitrate is not None and not isinstance(opts.bitrate, str):
-        raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
-                          "use 128k, 192k or 320k")
-    if opts.bitrate and not _valid_bitrate(opts.bitrate):
-        raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
-                          "use 128k, 192k or 320k")
-    if opts.bitrate and not 8 <= _parse_bitrate(opts.bitrate) <= 1536:
-        raise KestrelError(f"audio bitrate {opts.bitrate} is outside the usable range",
-                          "choose between 8k and 1536k, such as 128k or 320k")
-    if opts.bitrate and codec in preset_mod.LOSSLESS_AUDIO:
-        raise KestrelError(f"{codec} is lossless and has no bitrate target",
-                          "drop --bitrate, or choose a lossy .m4a, .mp3, .opus or .ogg output")
+    bitrate = opts.target_bitrate or opts.bitrate or default_bitrate
+    if opts.bitrate is not None:
+        if not isinstance(opts.bitrate, str):
+            raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
+                              "use 128k, 192k or 320k")
+        if not opts.bitrate.strip():
+            raise KestrelError("--bitrate needs a bitrate, such as 192k",
+                              "give a bitrate or drop the flag")
+        if not _valid_bitrate(opts.bitrate):
+            raise KestrelError(f"cannot understand audio bitrate {opts.bitrate!r}",
+                              "use 128k, 192k or 320k")
+        if not 8 <= _parse_bitrate(opts.bitrate) <= 1536:
+            raise KestrelError(f"audio bitrate {opts.bitrate} is outside the usable range",
+                              "choose between 8k and 1536k, such as 128k or 320k")
+        if codec in preset_mod.LOSSLESS_AUDIO:
+            raise KestrelError(f"{codec} is lossless and has no bitrate target",
+                              "drop --bitrate, or choose a lossy .m4a, .mp3, .opus or .ogg output")
     if not _valid_lufs(opts.target_lufs):
         raise KestrelError("loudness target must be between -70 and -5 LUFS",
                           "use -16 for podcasts or -14 for streaming")
@@ -681,9 +716,27 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
         ensure_dir(output.parent, create=not opts.dry_run)
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
+        file_bitrate = bitrate
+        if opts.target_size:
+            target_bytes = parse_size(opts.target_size)
+            kept = _duration_us(info, start, duration) / 1_000_000
+            if kept <= 0:
+                raise KestrelError(
+                    "cannot target a file size without a known duration",
+                    "use --bitrate or --target-bitrate instead")
+            target_kbps = (max(1024, target_bytes * 0.95 - 2048) * 8 / 1000.0) / kept
+            if target_kbps < 16:
+                raise KestrelError(
+                    f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of audio",
+                    "try a larger --target-size")
+            if target_kbps > 1536:
+                raise KestrelError(
+                    f"{human_bytes(target_bytes)} is too large for {kept:.1f}s of audio",
+                    "use a smaller --target-size, or trim the clip")
+            file_bitrate = f"{max(16, int(target_kbps))}k"
         args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
-        if bitrate:
-            args += ["-b:a", bitrate]
+        if file_bitrate:
+            args += ["-b:a", file_bitrate]
         af: list[str] = []
         if opts.normalize:
             af.append(f"loudnorm=I={opts.target_lufs:g}:TP=-1.5:LRA=11")
@@ -1202,8 +1255,11 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
 
 
 def _validate_target_size(value: str | None) -> None:
-    if not value:
+    if value is None:
         return
+    if not str(value).strip():
+        raise KestrelError("--target-size needs a size, such as 25M",
+                          "give a size or drop the flag")
     try:
         size = parse_size(value)
     except ValueError as exc:
@@ -1214,8 +1270,11 @@ def _validate_target_size(value: str | None) -> None:
 
 
 def _validate_target_bitrate(value: str | None) -> None:
-    if not value:
+    if value is None:
         return
+    if not str(value).strip():
+        raise KestrelError("--target-bitrate needs a bitrate, such as 4M",
+                          "give a bitrate or drop the flag")
     if not _valid_bitrate(value):
         raise KestrelError(f"cannot understand bitrate {value!r}",
                           "use 800k, 4M or 2.5M")

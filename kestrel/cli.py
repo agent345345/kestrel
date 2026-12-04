@@ -247,6 +247,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--output", help="output file (or folder)")
     p.add_argument("--codec", help="audio codec (aac, libmp3lame, libopus, flac...)")
     p.add_argument("--bitrate", help="audio bitrate, e.g. 192k")
+    p.add_argument("--target-size", help="target file size, e.g. 25M")
+    p.add_argument("--target-bitrate", help="target audio bitrate, e.g. 128k")
     p.add_argument("--normalize", action="store_true", help="EBU R128 loudness normalisation")
     p.add_argument("--target-lufs", type=float, default=None,
                    help="target loudness (default -16; implies --normalize)")
@@ -474,6 +476,7 @@ def cmd_audio(args) -> int:
         output=Path(args.output).expanduser() if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         codec=args.codec, bitrate=args.bitrate,
+        target_size=args.target_size, target_bitrate=args.target_bitrate,
         normalize=args.normalize or args.target_lufs is not None,
         target_lufs=args.target_lufs if args.target_lufs is not None else -16.0,
         channels=args.channels, sample_rate=args.sample_rate,

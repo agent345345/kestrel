@@ -11,6 +11,11 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `kestrel audio` accepts `--target-size` and `--target-bitrate`, budgeting
+  over the audio actually encoded and refusing conflicts with `--bitrate`,
+  lossless output and sizes no codec can reach.
+- An empty `--target-size`, `--target-bitrate`, `--audio-bitrate` or `--bitrate`
+  value is refused with a hint instead of silently disabling the budget.
 - `batch` and `watch` accept `--target-bitrate`, matching `convert` for
   streaming ladders and other fixed-rate jobs. It is mutually exclusive with
   `--target-size` and validated before any folder is scanned.

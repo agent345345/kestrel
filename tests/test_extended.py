@@ -2214,6 +2214,53 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(needle, result.stderr, case)
             self.assertNotIn("Traceback", result.stderr, case)
 
+    def test_audio_targets_size_and_bitrate(self):
+        sampled = self.tmp / "audio-target-command.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(sampled),
+                                  "--target-bitrate", "96k", "--duration", "0.5",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-b:a 96k", result.stdout)
+        sized = self.tmp / "audio-target-size.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(sized),
+                                  "--target-size", "30K", "--duration", "0.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLessEqual(sized.stat().st_size, 30 * 1024)
+        # A start plus an over-long duration budgets only what is encoded.
+        tail = self.tmp / "audio-target-tail.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(tail),
+                                  "--start", "0.6", "--duration", "5",
+                                  "--target-size", "12K")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLessEqual(tail.stat().st_size, 12 * 1024)
+        self.assertAlmostEqual(self.probe(tail)["duration"], 0.4, delta=0.2)
+
+    def test_audio_targets_refuse_competing_or_impossible_values(self):
+        base = self.tmp / "audio-target-invalid"
+        cases = [
+            ("-o", str(base) + ".m4a", "--target-size", "20K",
+             "--target-bitrate", "96k", "mutually exclusive"),
+            ("-o", str(base) + ".m4a", "--bitrate", "128k",
+             "--target-size", "20K", "both set the audio bitrate"),
+            ("-o", str(base) + ".m4a", "--bitrate", "128k",
+             "--target-bitrate", "96k", "both set the audio bitrate"),
+            ("-o", str(base) + ".flac", "--target-size", "20K", "lossless"),
+            ("-o", str(base) + ".flac", "--target-bitrate", "96k", "lossless"),
+            ("-o", str(base) + ".m4a", "--target-bitrate", "7k", "usable range"),
+            ("-o", str(base) + ".m4a", "--target-bitrate", "1537k", "usable range"),
+            ("-o", str(base) + ".m4a", "--target-size", "1K", "too small"),
+            ("-o", str(base) + ".m4a", "--target-size", "10M", "too large"),
+            ("-o", str(base) + ".m4a", "--target-size", "", "needs a size"),
+            ("-o", str(base) + ".m4a", "--target-bitrate", "", "needs a bitrate"),
+            ("-o", str(base) + ".m4a", "--bitrate", "", "needs a bitrate"),
+        ]
+        for case in cases:
+            *args, needle = case
+            result = self.run_kestrel("audio", str(self.sample), *args, "--dry-run")
+            self.assertEqual(result.returncode, 2, case)
+            self.assertIn(needle, result.stderr, case)
+            self.assertNotIn("Traceback", result.stderr, case)
+
     def test_audio_disambiguates_default_outputs(self):
         inbox = self.tmp / "audio-collisions"
         inbox.mkdir()
@@ -3010,6 +3057,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                        "--target-bitrate", "1M", "--dry-run")
             self.assertEqual(ignored.returncode, 2, extension)
             self.assertIn("does not apply", ignored.stderr, extension)
+
+    def test_empty_target_values_are_refused_not_ignored(self):
+        cases = [
+            ("convert", str(self.tmp / "empty-target.mp4"),
+             "--target-size", "", "needs a size"),
+            ("convert", str(self.tmp / "empty-target.mp4"),
+             "--target-bitrate", "", "needs a bitrate"),
+            ("convert", str(self.tmp / "empty-target.mp4"),
+             "--audio-bitrate", "", "needs a bitrate"),
+            ("batch", str(self.tmp / "empty-batch"),
+             "--target-size", "", "needs a size"),
+            ("batch", str(self.tmp / "empty-batch"),
+             "--target-bitrate", "", "needs a bitrate"),
+        ]
+        for command, output, option, value, needle in cases:
+            result = self.run_kestrel(command, str(self.sample), "-o", output,
+                                      option, value, "--dry-run")
+            self.assertEqual(result.returncode, 2, (command, option))
+            self.assertIn(needle, result.stderr, (command, option))
+            self.assertNotIn("Traceback", result.stderr, (command, option))
 
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod
