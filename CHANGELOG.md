@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Input paths that name an existing file are now used literally. A quoted path
+  such as `take[1].mp4` used to be treated as a glob and could silently select
+  `take1.mp4`, so `probe`, `convert`, `trim`, `gif`, `thumb`, `audio`, `concat`
+  and `batch` read the wrong file. Genuine globs still expand when the path
+  does not exist as typed.
 - `concat` stream copy now refuses inputs whose colour metadata differs:
   HDR versus SDR, or a different transfer, primaries, matrix or range. Joining
   them used to succeed with the first clip's tags applied to every frame, so

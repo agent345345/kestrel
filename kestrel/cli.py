@@ -99,26 +99,35 @@ def _is_output_dir(value: str | None) -> bool:
 def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]:
     from .commands import MEDIA_EXTENSIONS
     paths: list[Path] = []
+
+    def add(path: Path) -> None:
+        if path.is_dir():
+            if expand_dirs:
+                paths.extend(sorted(
+                    child for child in path.iterdir()
+                    if child.is_file() and child.suffix.lower() in MEDIA_EXTENSIONS))
+            else:
+                paths.append(path)
+        else:
+            paths.append(path)
+
     for pattern in patterns:
-        matches = glob.glob(pattern, recursive=True)
+        # An existing exact path wins over glob interpretation. Names such as
+        # "clip[1].mp4" are common, and expanding them as character classes
+        # would silently pick a different file (here clip1.mp4) instead.
+        literal = Path(pattern).expanduser()
+        if literal.exists():
+            add(literal)
+            continue
+        matches = glob.glob(str(literal), recursive=True)
         if not matches:
-            literal = Path(pattern).expanduser()
-            if not literal.exists() and any(char in pattern for char in "*?["):
+            if any(char in pattern for char in "*?["):
                 raise KestrelError(f"no files match {pattern!r}",
                                   "check the folder and pattern, or point at the file directly")
             paths.append(literal)
             continue
         for match in matches:
-            path = Path(match).expanduser()
-            if path.is_dir():
-                if expand_dirs:
-                    paths.extend(sorted(
-                        child for child in path.iterdir()
-                        if child.is_file() and child.suffix.lower() in MEDIA_EXTENSIONS))
-                else:
-                    paths.append(path)
-            else:
-                paths.append(path)
+            add(Path(match).expanduser())
     unique: list[Path] = []
     seen: set[str] = set()
     for path in paths:

@@ -46,6 +46,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
   `--engine ""`, `--probe ""`, or a blank input path) is refused instead of
   falling back to a generated name or the bundled engine. A blank Studio
   `--host` is refused because it would otherwise listen on every interface.
+- An input path that exists exactly as typed is used literally, so a quoted
+  name such as `take[1].mp4` never selects `take1.mp4` by glob accident.
+  Paths that do not exist are expanded as shell-style globs when they contain
+  `*`, `?` or `[`.
 - An explicitly empty time (`--start ""`, `--end ""`, `--duration ""`,
   `--at ""`, `--every ""`) or resolution (`--resolution ""`) is refused
   instead of being treated as if the flag were absent; recipe fields are

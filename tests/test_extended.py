@@ -1137,6 +1137,31 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no files match", missing.stderr)
         self.assertNotIn("Traceback", missing.stderr)
 
+    def test_literal_glob_characters_in_a_filename_are_not_expanded(self):
+        named = self.tmp / "take[1].mp4"
+        decoy = self.tmp / "take1.mp4"
+        shutil.copy(self.sample, named)
+        shutil.copy(self.sample, decoy)
+        # Brackets in an existing path are part of the name, not a character
+        # class that quietly selects a different file.
+        result = self.run_kestrel("probe", str(named), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["name"], "take[1].mp4")
+        # A genuine pattern still expands to every match.
+        result = self.run_kestrel("probe", str(self.tmp / "take*.mp4"), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(item["name"] for item in json.loads(result.stdout)),
+                         ["take1.mp4", "take[1].mp4"])
+
+    def test_tilde_globs_expand_under_the_given_home(self):
+        clips = self.tmp / "home" / "clips"
+        clips.mkdir(parents=True)
+        shutil.copy(self.sample, clips / "one.mp4")
+        result = self.run_kestrel("probe", "~/clips/*.mp4", "--json",
+                                  env={"HOME": str(self.tmp / "home")})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["name"], "one.mp4")
+
     @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0,
                      "root can read a chmod 000 file")
     def test_probe_permission_error_points_at_the_input(self):
