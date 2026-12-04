@@ -165,6 +165,10 @@ def _run_engine(engine: Engine, args: list[str], total_us: int, palette: Palette
 
 def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
                 palette: Palette, force: bool, mode: str = "auto") -> object:
+    if output.is_dir():
+        raise KestrelError(
+            f"output path is a folder: {output}",
+            "rename or remove the folder, or choose a different output name")
     if output.exists() and not force:
         raise KestrelError(f"{output} already exists",
                           "choose another name, or pass --force to replace it")
@@ -1266,7 +1270,8 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
     match. Older manifests without source or settings metadata are considered
     current so an upgrade does not silently redo a whole folder.
     """
-    if not isinstance(previous, dict) or previous.get("status") != "done" or not output.exists():
+    if (not isinstance(previous, dict) or previous.get("status") != "done"
+            or output.is_dir() or not output.exists()):
         return False
     # The same input can gain a different output name when another source is
     # added to the run (for example a/ clip.mp4 becoming out/a/clip.mp4).
@@ -1279,7 +1284,9 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
         try:
             if Path(recorded_output).resolve() != output.resolve():
                 return False
-        except OSError:
+        except (OSError, ValueError):
+            # A hand-edited or damaged manifest is data, not an instruction:
+            # an unresolvable path means the job is not current.
             return False
     if settings is not None:
         recorded = previous.get("settings")
@@ -1433,6 +1440,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
             target_size=opts.target_size, target_bitrate=opts.target_bitrate,
+            output_is_exact=True,
             force=opts.force or reencode_owned,
             quiet=True, json=True, progress="none",
         )
@@ -1614,12 +1622,25 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     except (TypeError, ValueError):
         generation = 1
         rebuilt = True
+    owners: dict[str, str] = {}
+    for key, meta in list(processed.items()):
+        stored = meta.get("output")
+        if not stored:
+            continue
+        try:
+            resolved = str(Path(stored).resolve())
+        except (OSError, ValueError):
+            # The state file is ordinary JSON on disk. An unresolvable path
+            # cannot own an output: drop the entry and rebuild instead of
+            # failing before this scan can encode anything.
+            rebuilt = True
+            processed.pop(key, None)
+            continue
+        owners[resolved] = key
     if rebuilt and not opts.quiet:
         stream = sys.stderr if opts.json else sys.stdout
         print(palette.amber("  warning: ignoring unreadable watch state; rebuilding it"),
               file=stream)
-    owners = {str(Path(meta["output"]).resolve()): key
-              for key, meta in processed.items() if meta.get("output")}
     preset = get_checked(opts.preset)
     outdir_resolved = opts.outdir.resolve()
     # Auto naming needs to know whether an audio-looking input really has no
@@ -1729,7 +1750,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                             counter += 1
                         output = candidate
                 owners[str(output.resolve())] = key
-                if output.exists() and not (opts.force or (owns_output and (changed or stale))):
+                if (output.exists() and not output.is_dir()
+                        and not (opts.force or (owns_output and (changed or stale)))):
                     processed[key] = {"mtime": stamp, "status": "exists",
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation}
@@ -1754,6 +1776,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
                                       quality=opts.quality, target_size=opts.target_size,
                                       target_bitrate=opts.target_bitrate,
+                                      output_is_exact=True,
                                       force=True, quiet=True,
                                       json=True, progress="none")
                 try:

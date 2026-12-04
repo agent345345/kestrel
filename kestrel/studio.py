@@ -283,6 +283,7 @@ class Studio:
             duration=options.get("duration") or None,
             audio_bitrate=options.get("audio_bitrate") or None,
             no_audio=bool(options.get("no_audio")),
+            output_is_exact=True,
             force=True,
             json=True,
             quiet=True,

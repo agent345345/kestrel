@@ -46,6 +46,25 @@ from .util import Palette, human_bytes, json_print
 _CONFIG_WARNINGS: set[str] = set()
 
 
+def _prepare_standard_streams() -> None:
+    """Keep output valid UTF-8 even for arbitrary filesystem names.
+
+    Linux file names are bytes, and :func:`os.fsdecode` represents invalid
+    UTF-8 as lone surrogates. Printing those with the default stdout error
+    handler emits raw invalid bytes, which breaks JSON output. Escaping them
+    as ``\\udcXX`` keeps the stream valid UTF-8 and turns them into a legal
+    JSON escape.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="backslashreplace")
+        except (OSError, ValueError):  # detached or unusual stream
+            pass
+
+
 def _config() -> dict:
     try:
         return config_mod.load()
@@ -797,6 +816,7 @@ def _interrupt_on_sigterm(signum, frame) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _prepare_standard_streams()
     if hasattr(signal, "SIGTERM"):
         try:
             signal.signal(signal.SIGTERM, _interrupt_on_sigterm)

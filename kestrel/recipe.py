@@ -216,6 +216,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 protect(preview_step.get("input"))
 
         def guard_output(candidate: Path | None, index: int) -> None:
+            if candidate is not None and candidate.is_dir():
+                raise KestrelError(
+                    f"step {index}: output {candidate} is a folder",
+                    "give a file path, or remove the folder")
             if candidate is not None and candidate.resolve() in protected:
                 raise KestrelError(
                     f"step {index}: output {candidate} would overwrite a recipe source",
@@ -280,6 +284,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     resolution=step.get("resolution"), fps=_step_number(step, index, "fps"),
                     audio_codec=step.get("audio_codec"), audio_bitrate=step.get("audio_bitrate"),
                     no_audio=_step_bool(step, index, "no_audio"), start=step.get("start"),
+                    output_is_exact=True,
                     end=step.get("end"), duration=step.get("duration"),
                     target_size=step.get("target_size"), target_bitrate=step.get("target_bitrate"),
                     hw=_step_string(step, index, "hw") or "none",

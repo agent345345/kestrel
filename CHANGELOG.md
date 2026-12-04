@@ -73,6 +73,17 @@ FFmpeg 7.0.2 engine.
 - Timestamp components can no longer be negative. A value such as `1:-30`
   used to be accepted as 30 seconds because only the total was checked; each
   component is now validated.
+- Batch, watch, Studio and recipe outputs are now exact paths. If a folder
+  (or a symlink to one) already occupies the computed output name, the job is
+  refused instead of silently writing a generated file inside that folder —
+  which could redirect the write outside the output tree and made the manifest
+  or watch state record a path that was not the file actually written.
+- A batch manifest or watch state whose recorded output path cannot be
+  resolved (for example a hand-edited NUL) is now treated as stale instead of
+  aborting the whole run with a raw path error.
+- stdout now escapes unpaired surrogate bytes from non-UTF-8 file names, so
+  `probe --json` and the other JSON commands stay valid UTF-8 instead of
+  emitting raw invalid bytes.
 - Watch now treats the `output` field in `.kestrel-watch.json` as untrusted:
   it must resolve inside the watch's output folder and must not be one of the
   watched inputs. A stale or edited state file can no longer point an encode

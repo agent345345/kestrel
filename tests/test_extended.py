@@ -960,6 +960,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("codec can't decode", caught.exception.message)
         self.assertTrue(caught.exception.hint)
 
+    def test_probe_json_is_valid_utf8_for_a_non_utf8_name(self):
+        name = os.fsdecode(b"clip-\xff.mp4")
+        path = self.tmp / name
+        try:
+            shutil.copy(self.sample, path)
+        except (OSError, UnicodeError):
+            self.skipTest("this filesystem cannot store that name")
+        env = dict(os.environ)
+        env["KESTREL_ENGINE"] = str(self.engine.path)
+        env["KESTREL_PROBE"] = str(self.engine.probe_path)
+        env["NO_COLOR"] = "1"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "bin" / "kestrel"), "probe", str(path), "--json"],
+            capture_output=True, env=env, timeout=60)
+        self.assertEqual(result.returncode, 0,
+                         result.stderr.decode("utf-8", "replace"))
+        # A lone surrogate must be written as a JSON escape, not as a raw
+        # invalid byte. Text-mode capture would fail on the old output.
+        self.assertNotIn(b"\xff", result.stdout)
+        payload = json.loads(result.stdout.decode("utf-8"))
+        self.assertEqual(payload["name"], name)
+
     def test_probe_refuses_a_folder(self):
         result = self.run_kestrel("probe", str(self.tmp))
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -2789,6 +2811,102 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(json.loads(
             (outdir / "kestrel-batch.json").read_text())["jobs"]), 1)
 
+    def test_batch_ignores_unresolvable_manifest_output(self):
+        inbox = self.tmp / "batch-state-nul"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "batch-state-nul-out"
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        manifest_path = outdir / "kestrel-batch.json"
+        manifest = json.loads(manifest_path.read_text())
+        job = next(iter(manifest["jobs"].values()))
+        job["output"] = "\u0000not-a-path"
+        manifest_path.write_text(json.dumps(manifest))
+        second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "mobile", "--resume", "--json")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotIn("Traceback", second.stderr)
+        self.assertEqual(json.loads(second.stdout)["results"][0]["status"], "done")
+        rebuilt = json.loads(manifest_path.read_text())
+        stored = next(iter(rebuilt["jobs"].values()))["output"]
+        self.assertEqual(Path(stored).resolve(), (outdir / "clip.mp4").resolve())
+
+    def test_batch_refuses_a_folder_at_the_output_path(self):
+        inbox = self.tmp / "batch-folder-output"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        before = clip.read_bytes()
+        outdir = self.tmp / "batch-folder-output-out"
+        (outdir / "clip.mp4").mkdir(parents=True)
+        result = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "mobile", "--force", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["results"][0]["status"], "error")
+        self.assertIn("folder", payload["results"][0]["error"])
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(clip.read_bytes(), before)
+        self.assertFalse((outdir / "clip.mp4" / "clip-kestrel.mp4").exists())
+
+    def test_batch_does_not_follow_a_symlinked_output_folder(self):
+        inbox = self.tmp / "batch-symlink-output"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        before = clip.read_bytes()
+        outdir = self.tmp / "batch-symlink-output-out"
+        outdir.mkdir()
+        try:
+            os.symlink(inbox, outdir / "clip.mp4", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("this platform cannot create directory symlinks")
+        result = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "mobile", "--force", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("folder", json.loads(result.stdout)["results"][0]["error"])
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(clip.read_bytes(), before)
+        self.assertFalse((inbox / "clip-kestrel.mp4").exists())
+
+    def test_batch_resume_does_not_skip_a_folder_output(self):
+        inbox = self.tmp / "batch-folder-resume"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "batch-folder-resume-out"
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        output = outdir / "clip.mp4"
+        output.unlink()
+        output.mkdir()
+        second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "mobile", "--resume", "--json")
+        self.assertEqual(second.returncode, 1, second.stderr)
+        self.assertEqual(json.loads(second.stdout)["results"][0]["status"], "error")
+        self.assertIn("folder", json.loads(second.stdout)["results"][0]["error"])
+        self.assertNotIn("Traceback", second.stderr)
+
+    def test_watch_refuses_a_folder_at_the_output_path(self):
+        inbox = self.tmp / "watch-folder-output"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        before = clip.read_bytes()
+        outdir = self.tmp / "watch-folder-output-out"
+        (outdir / "clip.mp4").mkdir(parents=True)
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "--force", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("output path is a folder", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(clip.read_bytes(), before)
+        self.assertFalse((outdir / "clip.mp4" / "clip-kestrel.mp4").exists())
+
     def test_batch_resume_reencodes_changed_source(self):
         inbox = self.tmp / "resume"
         inbox.mkdir()
@@ -3057,6 +3175,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", third.stderr)
         recovered = json.loads(state_path.read_text())
         self.assertEqual(len(recovered["processed"]), 1)
+
+    def test_watch_recovers_from_unresolvable_state_output(self):
+        inbox = self.tmp / "watch-state-nul"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "watch-state-nul-out"
+        first = self.run_kestrel("watch", str(inbox), "-o", str(outdir), "--once")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        state_path = outdir / ".kestrel-watch.json"
+        state = json.loads(state_path.read_text())
+        entry = next(iter(state["processed"].values()))
+        entry["output"] = "\u0000not-a-path"
+        state_path.write_text(json.dumps(state))
+        (outdir / "clip.mp4").unlink()
+        second = self.run_kestrel("watch", str(inbox), "-o", str(outdir), "--once")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertNotIn("Traceback", second.stderr)
+        self.assertIn("ignoring unreadable watch state", second.stdout)
+        self.assertTrue((outdir / "clip.mp4").is_file())
+        rebuilt = json.loads(state_path.read_text())
+        stored = next(iter(rebuilt["processed"].values()))["output"]
+        self.assertEqual(Path(stored).resolve(), (outdir / "clip.mp4").resolve())
 
     def test_watch_ignores_state_outputs_outside_its_folder(self):
         inbox = self.tmp / "watch-state-paths"
@@ -3609,6 +3750,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("would overwrite a recipe source", result.stderr)
         self.assertEqual(other.read_bytes(), other_before)
+
+    def test_recipe_refuses_a_folder_output(self):
+        folder = self.tmp / "recipe-folder.mp4"
+        folder.mkdir()
+        recipe = self.tmp / "folder-output.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": str(folder)}]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("is a folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(list(folder.iterdir()), [])
 
     def test_recipe_refuses_nul_characters(self):
         cases = [

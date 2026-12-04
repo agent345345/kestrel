@@ -47,6 +47,11 @@ class ConvertOptions:
     inputs: list[Path]
     output: Path | None = None
     output_is_dir: bool = False
+    # Callers such as batch, watch and recipes compute a precise output path.
+    # If something already exists there (especially a directory or a symlink
+    # to one), refuse it rather than treating it as a destination folder and
+    # silently writing somewhere else.
+    output_is_exact: bool = False
     outdir: Path | None = None
     preset: str = "auto"
     quality: str = "balanced"
@@ -208,7 +213,8 @@ def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
     suffix = preset.container
     if opts.output:
         out = opts.output.expanduser()
-        if opts.output_is_dir or len(opts.inputs) > 1 or out.is_dir():
+        if not opts.output_is_exact and (
+                opts.output_is_dir or len(opts.inputs) > 1 or out.is_dir()):
             return out / default_output(input_path, suffix).name
         return out
     if opts.outdir:
@@ -1022,6 +1028,10 @@ def _validate_log_destination(path: Path | None) -> None:
 def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
              silent: bool = False, on_progress=None) -> dict:
     output = plan.output
+    if output.is_dir():
+        raise KestrelError(
+            f"output path is a folder: {output}",
+            "rename or remove the folder, or choose a different output name")
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists",
                           "choose another name with -o, or pass --force to replace it")
