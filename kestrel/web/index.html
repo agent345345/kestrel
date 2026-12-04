@@ -342,12 +342,26 @@ function renderFiles(){
     const ext = (file.name.split(".").pop() || "?").toUpperCase();
     const row = document.createElement("div");
     row.className = "file";
-    row.innerHTML = `<span class="ext">${ext}</span><span class="nm" title="${file.path}">${file.name}</span>
-      <span class="sz">${humanSize(file.size)}</span><button title="remove">×</button>`;
-    row.querySelector("button").onclick = () => {
+    // Build the row with text nodes: a file on disk may be called
+    // `<img onerror=...>.mp4`, and that must stay text, not markup.
+    const kind = document.createElement("span");
+    kind.className = "ext";
+    kind.textContent = ext;
+    const label = document.createElement("span");
+    label.className = "nm";
+    label.textContent = file.name;
+    label.title = file.path;
+    const size = document.createElement("span");
+    size.className = "sz";
+    size.textContent = humanSize(file.size);
+    const remove = document.createElement("button");
+    remove.title = "remove";
+    remove.textContent = "×";
+    remove.onclick = () => {
       state.files = state.files.filter(f => f.path !== file.path);
       renderFiles();
     };
+    row.append(kind, label, size, remove);
     host.appendChild(row);
   });
   updateConvertButton();

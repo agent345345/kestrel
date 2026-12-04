@@ -803,6 +803,13 @@ class StudioRequestTests(unittest.TestCase):
         self.assertTrue(referenced)
         self.assertLessEqual(referenced, ids)
         self.assertIn('duration: $("#duration").value.trim()', text)
+        # Names of files on disk are untrusted text. Markup built from them
+        # would let a file named `<img onerror=...>.mp4` run script in the
+        # Studio page, so the file list must use textContent.
+        self.assertIn("label.textContent = file.name", text)
+        self.assertIn("label.title = file.path", text)
+        self.assertNotIn("row.innerHTML", text)
+        self.assertNotIn('title="${file.path}"', text)
 
 
 @unittest.skipIf(find_engine() is None, "no media engine available")

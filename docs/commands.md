@@ -545,9 +545,10 @@ browser skips broken symlinks and files that vanish mid-listing instead of
 failing the whole request; an explicitly blank folder path is refused while
 omitting it lists your home folder. Uploaded names are reduced to a safe file
 name inside the inbox, and a duplicate name gets `(2)`, `(3)` and so on
-instead of overwriting the earlier upload. Interrupted uploads are removed
-instead of being left as partial media files, and Ctrl-C stops the active
-encode and cancels queued jobs.
+instead of overwriting the earlier upload. The file list shows names as plain
+text, so a file called `<img onerror=...>.mp4` cannot run script in the page.
+Interrupted uploads are removed instead of being left as partial media files,
+and Ctrl-C stops the active encode and cancels queued jobs.
 
 ## completion
 

@@ -53,6 +53,9 @@ FFmpeg 7.0.2 engine.
 - Multi-input `convert` now refuses a generated output name that lands on a
   different input. Before, `convert a.mov a.mp4 --outdir . --force` encoded
   `a.mov` over the existing `a.mp4`; the guard also follows symlinked inputs.
+- The Studio file list builds its rows with text nodes instead of HTML, so a
+  file on disk named like `<img onerror=...>.mp4` is shown as text rather than
+  running script in the local page.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.
