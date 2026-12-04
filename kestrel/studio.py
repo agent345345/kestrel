@@ -166,6 +166,9 @@ def requested_job(payload: dict) -> tuple[str, str, dict]:
         if not isinstance(value, str):
             raise KestrelError(f"{key} must be a string",
                               'for example "1080p", "25M" or "0:30"')
+        if not value.strip():
+            raise KestrelError(f"{key} must not be empty",
+                              "omit the field to use the default, or give it a value")
         options[key] = value
     if options.get("target_size") and options.get("target_bitrate"):
         raise KestrelError("target_size and target_bitrate are mutually exclusive",

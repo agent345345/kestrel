@@ -27,6 +27,8 @@ FFmpeg 7.0.2 engine.
   the opening frames; still-to-still comparisons still work.
 - Blank recipe path fields (`input`, `output`, step paths) are refused instead
   of falling back to the previous input or a generated name.
+- Studio job fine-tuning rejects blank strings for resolution, targets, times
+  and audio bitrate instead of silently clearing the option.
 - `concat` list errors distinguish an empty or one-entry list from a missing
   path, and a folder entry is refused as not a media file.
 - `bench` refuses a folder input, an empty `--resolution` or a malformed size

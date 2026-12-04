@@ -528,7 +528,9 @@ class StudioTests(unittest.TestCase):
             studio.requested_paths({"paths": [str(missing)]})
         self.assertIn("no such file", caught.exception.message)
         for payload in ({"preset": []}, {"preset": 5}, {"quality": "huge"},
-                        {"no_audio": "false"}, {"resolution": 1080}):
+                        {"no_audio": "false"}, {"resolution": 1080},
+                        {"resolution": ""}, {"start": "  "},
+                        {"target_size": ""}, {"audio_bitrate": " "}):
             with self.assertRaises(KestrelError, msg=payload):
                 studio.requested_job(payload)
         for payload in ({"path": 5}, {"path": "  "}, {}):
