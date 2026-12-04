@@ -77,8 +77,9 @@ kestrel doctor
 The tarball is self-contained: Python 3.9+ and the bundled engine, nothing else.
 `/usr/local` needs root; without sudo, choose a writable prefix with
 `--prefix "$HOME/.local"` (or let `sudo ./install.sh` do a system-wide install).
-The prefix must be an absolute path. An unwritable prefix stops with a hint
-instead of a raw permission error.
+The prefix must be an absolute path; `.`, `..` and symlinks are resolved
+before use and the filesystem root is refused. An unwritable prefix stops
+with a hint instead of a raw permission error.
 
 ### Engine source
 

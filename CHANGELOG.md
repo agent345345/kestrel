@@ -63,6 +63,10 @@ FFmpeg 7.0.2 engine.
 - Local inputs must now be regular files. A folder, FIFO or device node is
   refused before probing, so passing a named pipe can no longer block the
   command forever. URLs are still accepted by `probe`.
+- `install.sh` resolves `--prefix` through `.`, `..` and symlinks before use
+  and refuses the filesystem root, so a prefix such as `//` or `/..` can no
+  longer slip past the root guard and install into — or uninstall from — the
+  real top-level folders.
 - Batch resume now re-encodes when a job's generated output name has changed,
   for example after a same-named source is added to another folder. It used to
   skip the job because the old output still existed, leaving the expected new

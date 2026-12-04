@@ -49,6 +49,13 @@ if [[ "$PREFIX" != /* ]]; then
   exit 2
 fi
 
+# Resolve ./, .. and symlinks before the root guard. Otherwise `//` or `/..`
+# would pass the literal "/" check and address the real root.
+if ! PREFIX="$(realpath -m -- "$PREFIX" 2>/dev/null)"; then
+  echo "error: cannot resolve --prefix: $PREFIX" >&2
+  exit 2
+fi
+
 if [[ -z "$PREFIX" || "$PREFIX" == "/" ]]; then
   echo "error: refusing to install into '$PREFIX'" >&2
   exit 2

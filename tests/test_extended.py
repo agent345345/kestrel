@@ -503,6 +503,22 @@ class InstallScriptTests(unittest.TestCase):
         self.assertFalse((self.tmp / "bin").exists())
         self.assertFalse((self.tmp / "lib").exists())
 
+    def test_prefix_is_canonicalized_before_use(self):
+        actual = self.tmp / "actual-prefix"
+        actual.mkdir()
+        link = self.tmp / "prefix-link"
+        link.symlink_to(actual)
+        nested = self.tmp / "nested"
+        nested.mkdir()
+        odd = nested / ".." / "prefix-link"
+        result = self.install(prefix=odd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((actual / "bin" / "kestrel").exists())
+        self.assertFalse((self.tmp / "bin").exists())
+        removed = self.install("--uninstall", prefix=odd)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertFalse((actual / "bin" / "kestrel").exists())
+
     def test_installed_launcher_loads_the_installed_package(self):
         shutil.rmtree(self.release / "kestrel")
         shutil.copytree(ROOT / "kestrel", self.release / "kestrel",
