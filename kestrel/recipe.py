@@ -18,6 +18,7 @@ from .util import Palette, human_bytes
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 COMMON_STEP_FIELDS = {"op", "input", "output"}
+RECIPE_FIELDS = {"name", "input", "output", "vars", "steps"}
 STEP_FIELDS: dict[str, set[str]] = {
     "convert": {
         "preset", "quality", "codec", "crf", "resolution", "fps", "audio_codec",
@@ -155,6 +156,11 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
         raise KestrelError(
             "`work` is reserved for Kestrel's temporary folder",
             "remove the top-level work field; write intermediates to $work")
+    unknown = sorted(set(recipe) - RECIPE_FIELDS)
+    if unknown:
+        raise KestrelError(
+            f"unknown recipe field {unknown[0]!r}",
+            f"allowed fields: {', '.join(sorted(RECIPE_FIELDS))}")
     variables = {str(key): str(value) for key, value in raw_vars.items()}
     variables.update(cli_vars)
     work = Path(tempfile.mkdtemp(prefix="kestrel-recipe-"))

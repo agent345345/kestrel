@@ -1346,6 +1346,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(verbose.returncode, 0, verbose.stderr)
         self.assertNotIn("--verbose", verbose.stdout)
 
+    def test_explain_notices_value_less_flags(self):
+        def warnings(*command):
+            result = self.run_kestrel("explain", "--json", "--", *command)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return [item["message"] for item in json.loads(result.stdout)["warnings"]]
+
+        video = warnings("-i", "in.mp4", "-vn", "-vf", "scale=1280:-2", "out.mp4")
+        self.assertTrue(any("drops video" in message for message in video), video)
+        audio = warnings("-i", "in.mp4", "-an", "-af", "volume=2", "out.mp4")
+        self.assertTrue(any("drops audio" in message for message in audio), audio)
+        looped = "-loop", "1", "-i", "cover.png", "-i", "song.mp3", "out.mp4"
+        self.assertTrue(any("encode forever" in message
+                            for message in warnings(*looped)))
+        stopped = "-loop", "1", "-i", "cover.png", "-shortest", "-i", "song.mp3", "out.mp4"
+        self.assertFalse(any("encode forever" in message
+                             for message in warnings(*stopped)))
+
     def test_presets_and_completion(self):
         catalogue = self.run_kestrel("presets", "--json")
         self.assertEqual(catalogue.returncode, 0, catalogue.stderr)
@@ -3878,6 +3895,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, (value, result.stderr))
             self.assertIn("recipe vars must be an object", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
+
+    def test_recipe_refuses_unknown_top_level_fields(self):
+        recipe = self.tmp / "recipe-unknown-top.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample), "outpt": str(self.tmp / "typo.mp4"),
+            "steps": [{"op": "convert", "preset": "web"}],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("unknown recipe field 'outpt'", result.stderr)
+        self.assertIn("allowed fields", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_recipe_never_overwrites_a_source(self):
         source = self.tmp / "recipe-source.mp4"

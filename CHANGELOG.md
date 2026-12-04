@@ -38,6 +38,9 @@ FFmpeg 7.0.2 engine.
   then silently ignored. An explicit step output still wins.
 - Recipe `vars` must be an object even when empty: `[]`, `""`, `0` and `false`
   are refused instead of being treated as if the field was omitted.
+- Unknown top-level recipe fields are refused with the allowed list, so a
+  misspelled `output` or `vars` no longer leaves the recipe running with the
+  field silently ignored.
 - `config set studio_host` and `studio --host` reject URLs, paths, `host:port`
   strings and bracketed IPv6 up front instead of storing a value that fails
   when the server tries to bind.
@@ -306,6 +309,10 @@ FFmpeg 7.0.2 engine.
   offsets, and answers unsatisfiable ranges with `416` and
   `Content-Range: bytes */SIZE` instead of a malformed or empty `206`.
 - The `explain` table no longer contains an empty placeholder flag entry.
+- `explain` now notices value-less flags such as `-vn`, `-an` and `-shortest`.
+  Before, its preset checks compared the flag's missing value with `None`, so a
+  filtered stream that was also dropped produced no warning and a looped image
+  was told to add `-shortest` even when it was already there.
 - A metadata tag with an empty key such as `=value` is refused up front instead
   of being passed through as a silent no-op; `title=` is still accepted to
   clear a tag.

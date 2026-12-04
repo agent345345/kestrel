@@ -41,6 +41,9 @@ Top-level fields:
 | `vars` | Default variables; `--var key=value` overrides them |
 | `steps` | Ordered list of operations (at least one) |
 
+Unknown top-level fields are refused with the allowed list, so a misspelled
+`output` or `vars` cannot be silently ignored.
+
 Variables can be written `$name` or `${name}`. Names start with a letter or
 underscore and contain only letters, digits and underscores; an invalid name
 in the recipe or on `--var` is refused instead of being silently unusable.

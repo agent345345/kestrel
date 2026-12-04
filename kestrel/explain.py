@@ -272,6 +272,10 @@ def analyse(argv: list[str]) -> dict:
                 return v
         return None
 
+    def has(flag: str) -> bool:
+        """True when a value-less flag appears, even though its value is None."""
+        return any(f == flag for f, _ in parsed.options)
+
     video_codec = last("-c:v") or last("-c") or last("-vcodec")
     audio_codec = last("-c:a") or last("-c") or last("-acodec")
     crf = last("-crf")
@@ -316,10 +320,10 @@ def analyse(argv: list[str]) -> dict:
             "hint": "Remove the copy flag (for example `-c:v copy`), or drop the filter. "
                     "You cannot edit compressed frames without re-encoding.",
         })
-    if last("-vn") is not None and vf:
+    if has("-vn") and vf:
         warnings.append({"level": "warning", "message": "-vn drops video but a video filter was requested.",
                          "hint": "The filter will not run; remove one of them."})
-    if last("-an") is not None and af:
+    if has("-an") and af:
         warnings.append({"level": "warning", "message": "-an drops audio but an audio filter was requested.",
                          "hint": "The filter will not run; remove one of them."})
     if parsed.input_positions and parsed.seek_positions:
@@ -354,7 +358,7 @@ def analyse(argv: list[str]) -> dict:
         warnings.append({"level": "warning", "message": "Both -to and -t were given; the shorter one wins in confusing ways.",
                          "hint": "Use just one of them."})
     if "loop 1" in joined or (last("-loop") == "1"):
-        if last("-shortest") is None and not last("-t"):
+        if not has("-shortest") and not last("-t"):
             warnings.append({"level": "danger", "message": "A looped image without -shortest or -t can encode forever.",
                              "hint": "Add `-shortest` (or a duration) to stop when the audio ends."})
     if last("-f") == "rawvideo" and outputs and outputs[-1] in ("-", "/dev/stdout"):
