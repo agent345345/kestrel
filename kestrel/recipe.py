@@ -192,6 +192,35 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
         previous = Path(default_input) if default_input else None
         planned: set[Path] = set()
         last_info: dict | None = None
+
+        # Files that exist before the run are sources. A later step must not
+        # write over one of them just because it is not that step's own input.
+        protected: set[Path] = set()
+
+        def protect(value) -> None:
+            if not isinstance(value, str) or not value.strip():
+                return
+            candidate = Path(value)
+            if not candidate.is_absolute():
+                candidate = (base / candidate).resolve()
+            if candidate.exists():
+                protected.add(candidate.resolve())
+
+        protect(default_input)
+        for raw_step in steps:
+            try:
+                preview_step = _expand(raw_step, variables)
+            except KestrelError:
+                continue  # the main loop reports the malformed step
+            if isinstance(preview_step, dict):
+                protect(preview_step.get("input"))
+
+        def guard_output(candidate: Path | None, index: int) -> None:
+            if candidate is not None and candidate.resolve() in protected:
+                raise KestrelError(
+                    f"step {index}: output {candidate} would overwrite a recipe source",
+                    "choose another output path; a recipe never replaces the files it reads")
+
         for index, raw_step in enumerate(steps, 1):
             step = _expand(raw_step, variables)
             if not isinstance(step, dict):
@@ -279,6 +308,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     preset = resolve_auto(engine, input_path, opts, probe_info=step_info)
                     opts.preset = preset.name
                 plan = build_plan(engine, input_path, preset, opts, probe_info=step_info)
+                guard_output(plan.output, index)
                 if dry_run:
                     from .util import shell_join
                     if not as_json and not quiet:
@@ -293,6 +323,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             elif op == "thumb":
                 if not output:
                     output = input_path.with_name(f"{input_path.stem}-thumb.jpg")
+                guard_output(output, index)
                 grid = step.get("grid")
                 if isinstance(grid, str) and not grid.strip():
                     raise KestrelError(
@@ -309,6 +340,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             elif op == "gif":
                 if not output:
                     output = input_path.with_suffix(".gif")
+                guard_output(output, index)
                 opts = GifOptions(input=input_path, output=output, start=step.get("start"),
                                   end=step.get("end"), duration=step.get("duration"),
                                   fps=_step_number(step, index, "fps", 12),
@@ -322,6 +354,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             elif op == "audio":
                 if not output:
                     output = input_path.with_suffix(".m4a")
+                guard_output(output, index)
                 opts = AudioOptions(inputs=[input_path], output=output,
                                     codec=step.get("codec"), bitrate=step.get("bitrate"),
                                     target_size=step.get("target_size"),
@@ -339,6 +372,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             elif op == "trim":
                 if not output:
                     output = input_path.with_name(f"{input_path.stem}-trim{input_path.suffix}")
+                guard_output(output, index)
                 opts = TrimOptions(inputs=[input_path], output=output, start=step.get("start"),
                                    end=step.get("end"), duration=step.get("duration"),
                                    copy=_step_bool(step, index, "copy", True),
@@ -357,6 +391,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     raise KestrelError(f"step {index}: engine steps need at least one argument")
                 if not output:
                     raise KestrelError(f"step {index}: engine steps need an `output`")
+                guard_output(output, index)
                 from .commands import _atomic_run
                 duration = step_info.get("duration") or 0
                 expanded: list[str] = []

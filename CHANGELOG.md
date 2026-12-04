@@ -56,6 +56,10 @@ FFmpeg 7.0.2 engine.
 - The Studio file list builds its rows with text nodes instead of HTML, so a
   file on disk named like `<img onerror=...>.mp4` is shown as text rather than
   running script in the local page.
+- A recipe step can no longer write over a file that existed before the run.
+  Previously a later step could target the recipe's original input, or an
+  earlier step could consume a file that a later step still needed, even
+  though each step could not overwrite its own input.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.

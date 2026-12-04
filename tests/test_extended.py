@@ -3413,6 +3413,42 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("reserved", result.stderr)
         self.assertTrue(marker.exists())
 
+    def test_recipe_never_overwrites_a_source(self):
+        source = self.tmp / "recipe-source.mp4"
+        other = self.tmp / "recipe-other.mp4"
+        shutil.copy(self.sample, source)
+        shutil.copy(self.sample, other)
+        source_before = source.read_bytes()
+        other_before = other.read_bytes()
+        recipe = self.tmp / "overwrite-source.json"
+        recipe.write_text(json.dumps({
+            "input": str(source),
+            "steps": [
+                {"op": "trim", "output": "$work/step.mp4", "duration": "0.2",
+                 "copy": False},
+                {"op": "convert", "input": "$work/step.mp4", "preset": "web",
+                 "output": str(source)},
+            ]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite a recipe source", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(source.read_bytes(), source_before)
+        # An input listed by a later step is a source too, so an earlier step
+        # cannot consume it before that step runs.
+        recipe.write_text(json.dumps({
+            "input": str(source),
+            "steps": [
+                {"op": "trim", "output": str(other), "duration": "0.2",
+                 "copy": False},
+                {"op": "convert", "input": str(other), "preset": "web",
+                 "output": str(self.tmp / "recipe-final.mp4")},
+            ]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite a recipe source", result.stderr)
+        self.assertEqual(other.read_bytes(), other_before)
+
     def test_recipe_refuses_nul_characters(self):
         cases = [
             {"input": str(self.sample),

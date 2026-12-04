@@ -60,7 +60,11 @@ name is reserved: defining `work` in `vars` or passing `--var work=...` is
 refused, so cleanup can never remove a folder Kestrel did not create.
 
 Each step inherits the previous step's output as its input when `input` is
-omitted. This makes simple chains short.
+omitted. This makes simple chains short. A step never writes over a file that
+existed before the run: the recipe input and every per-step input are
+protected, so a later step cannot replace a source that an earlier step — or
+the other way around — was told to read. Intermediate files belong in
+`$work`.
 
 ## Operations
 
