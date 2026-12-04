@@ -100,6 +100,10 @@ FFmpeg 7.0.2 engine.
 - Probe diagnostics now decode the engine's output leniently. A corrupt file
   whose name is not valid UTF-8 used to fail with a decoding message instead
   of reporting that the media could not be read.
+- Engine and probe version banners, and the encoder, filter and format
+  capability lists, are decoded with replacement too. A binary that prints a
+  byte sequence which is not valid UTF-8 used to make `version` and `doctor`
+  fail with `'utf-8' codec can't decode...` instead of showing the banner.
 - `probe` now really streams URLs, as documented. The command wrapped every
   argument in a `Path`, which rewrote `https://host/a.mp4` to
   `https:/host/a.mp4` and failed with "no such file" before the engine ever

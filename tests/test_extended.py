@@ -948,6 +948,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("unusable", text.stdout)
         self.assertNotIn("Traceback", text.stderr)
 
+    def test_non_utf8_engine_banner_is_decoded_leniently(self):
+        fake = self.tmp / "latin-engine"
+        fake.write_bytes(
+            b"#!/bin/sh\n"
+            b"case \"$*\" in\n"
+            b"  *-version*) printf 'ffmpeg version \\377\\376 fake\\n'; exit 0 ;;\n"
+            b"  *-encoders*) printf ' V..... libx264 fake\\377\\n'; exit 0 ;;\n"
+            b"  *-filters*) printf ' T.. scale fake\\377\\n'; exit 0 ;;\n"
+            b"  *-formats*) printf ' DE mp4 fake\\377\\n'; exit 0 ;;\n"
+            b"  *) exit 1 ;;\n"
+            b"esac\n")
+        fake.chmod(0o755)
+        env = {"KESTREL_ENGINE": str(fake), "KESTREL_PROBE": str(fake)}
+        result = self.run_kestrel("doctor", "--json", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertIn("fake", payload["version"])
+        self.assertNotIn("codec can't decode", result.stderr)
+        version = self.run_kestrel("version", "--json", env=env)
+        self.assertEqual(version.returncode, 0, version.stderr)
+        self.assertIn("fake", json.loads(version.stdout)["engine"]["version"])
+        self.assertNotIn("codec can't decode", version.stderr)
+
     def test_doctor_rejects_an_unusable_probe(self):
         fake = self.tmp / "unusable-probe"
         fake.write_text("#!/bin/sh\necho 'not a probe'\nexit 1\n")

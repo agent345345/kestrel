@@ -262,7 +262,8 @@ class Engine:
     def version(self) -> str:
         if self._version is None:
             try:
-                proc = subprocess.run([str(self.path), "-version"], capture_output=True, text=True, timeout=20)
+                proc = subprocess.run([str(self.path), "-version"], capture_output=True,
+                                      text=True, errors="replace", timeout=20)
                 first = ((proc.stdout or proc.stderr).splitlines()
                          if proc.returncode == 0 else [])
                 self._version = first[0].strip() if first and first[0].strip() else "unknown engine"
@@ -280,7 +281,8 @@ class Engine:
         if self._probe_version is None:
             try:
                 proc = subprocess.run([str(self.probe_path), "-version"],
-                                      capture_output=True, text=True, timeout=20)
+                                      capture_output=True, text=True,
+                                      errors="replace", timeout=20)
                 first = ((proc.stdout or proc.stderr).splitlines()
                          if proc.returncode == 0 else [])
                 self._probe_version = (first[0].strip()
@@ -300,7 +302,8 @@ class Engine:
             names: set[str] = set()
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-encoders"],
-                                      capture_output=True, text=True, timeout=30)
+                                      capture_output=True, text=True,
+                                      errors="replace", timeout=30)
                 for line in proc.stdout.splitlines():
                     match = re.match(r"^\s*[VAS][.A-Z]{5}\s+(\S+)", line)
                     if match:
@@ -315,7 +318,8 @@ class Engine:
             names: set[str] = set()
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-filters"],
-                                      capture_output=True, text=True, timeout=30)
+                                      capture_output=True, text=True,
+                                      errors="replace", timeout=30)
                 for line in proc.stdout.splitlines():
                     match = re.match(r"^\s*[TSC.]{3}\s+(\S+)", line)
                     if match:
@@ -330,7 +334,8 @@ class Engine:
             names: set[str] = set()
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-formats"],
-                                      capture_output=True, text=True, timeout=30)
+                                      capture_output=True, text=True,
+                                      errors="replace", timeout=30)
                 for line in proc.stdout.splitlines():
                     match = re.match(r"^\s*[D ]{2}[E ]{1}\s+(\S+)", line)
                     if match:
@@ -429,7 +434,7 @@ class Engine:
         with tempfile.TemporaryFile(mode="w+b") as errfile:
             try:
                 proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errfile,
-                                        text=True, bufsize=1)
+                                        text=True, errors="replace", bufsize=1)
             except OSError as exc:
                 raise KestrelError(f"could not start the engine: {exc}", "check KESTREL_ENGINE") from exc
 
@@ -495,7 +500,8 @@ class Engine:
 
     def run_simple(self, args: list[str], timeout: float = 120) -> str:
         proc = subprocess.run([str(self.path), "-hide_banner", *args],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True,
+                              errors="replace", timeout=timeout)
         if proc.returncode != 0:
             stderr = proc.stderr.strip()
             raise KestrelError(stderr.splitlines()[-1] if stderr else "engine failed",
