@@ -60,7 +60,9 @@ No command will replace one of its own input files with an output, even when
   on a TTY and 10% milestones in a pipe. `json` emits one JSON object per line.
   With `--speed`, progress follows the shortened output rather than the source
   length.
-- `--log FILE` (convert) writes a JSON record of the run.
+- `--log FILE` (convert) writes a JSON record of the run. The destination is
+  checked before encoding, so a folder path is refused instead of crashing
+  after the media has been written.
 - Ctrl-C and SIGTERM stop cleanly: the engine is killed, temporary outputs are
   removed, and the exit status is `130`. Parallel batch and Studio cancel
   queued work as well.

@@ -960,6 +960,38 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn('error: "', result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_log_destination_is_checked_before_encoding(self):
+        folder = self.tmp / "log-folder"
+        folder.mkdir()
+        output = self.tmp / "log-out.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--log", str(folder), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("log path is a folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(output.exists())
+
+        parent_file = self.tmp / "log-parent"
+        parent_file.write_text("not a folder")
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--log", str(parent_file / "run.json"), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("log folder is a file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+        logs = self.tmp / "logs"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--log", str(logs / "dry.json"), "--dry-run",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(logs.exists())
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--log", str(logs / "run.json"), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(output.exists())
+        record = json.loads((logs / "run.json").read_text())
+        self.assertEqual(record["output"], str(output))
+
     def test_dry_run_json_is_machine_readable(self):
         sample = str(self.sample)
         cases = [

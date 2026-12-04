@@ -1007,6 +1007,18 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
                 preset_name=base_plan.preset_name)
 
 
+def _validate_log_destination(path: Path | None) -> None:
+    """Catch a log path that cannot become a file before any encoding starts."""
+    if path is None:
+        return
+    if path.exists() and path.is_dir():
+        raise KestrelError(f"log path is a folder: {path}",
+                          "choose a file name such as run.json, or drop --log")
+    if path.parent.exists() and not path.parent.is_dir():
+        raise KestrelError(f"log folder is a file: {path.parent}",
+                          "choose a different --log path, or drop --log")
+
+
 def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
              silent: bool = False, on_progress=None) -> dict:
     output = plan.output
@@ -1103,8 +1115,15 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         # overhead is tolerated.
         result["target_hit"] = result["size"] <= plan.target_bytes * 1.10
     if opts.log_file:
-        ensure_dir(opts.log_file.parent, "log folder")
-        opts.log_file.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        try:
+            ensure_dir(opts.log_file.parent, "log folder")
+            opts.log_file.write_text(json.dumps(result, indent=2) + "\n",
+                                     encoding="utf-8")
+        except OSError as exc:
+            raise KestrelError(
+                f"media written to {output}, but the run log could not be saved: "
+                f"{exc.strerror or exc}",
+                "choose a writable --log path, or drop --log") from None
     return result
 
 
@@ -1156,6 +1175,7 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
                           "use --outdir DIR or pass a directory to -o")
     if opts.speed is not None and not (0.25 <= opts.speed <= 4.0):
         raise KestrelError("--speed must be between 0.25 and 4", "use 0.5 for half speed or 2 for double")
+    _validate_log_destination(opts.log_file)
 
     results: list[dict] = []
     used_outputs: set[str] = set()

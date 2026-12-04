@@ -35,6 +35,9 @@ FFmpeg 7.0.2 engine.
   when the server tries to bind.
 - `install.sh` requires an absolute `--prefix` and refuses option-like values,
   so a relative prefix such as `..` cannot install outside the intended tree.
+- `convert --log` now checks the destination before encoding: a folder path or
+  a parent that is a file exits with a clear error instead of raising a
+  traceback after the media has been written.
 - `compare --metric psnr` reports an identical pair as `inf` instead of
   failing with "the engine returned no score"; finite PSNR values still parse.
 - An explicitly empty `config get` key or `presets` name is refused instead of
