@@ -3871,6 +3871,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("folder", json.loads(second.stdout)["results"][0]["error"])
         self.assertNotIn("Traceback", second.stderr)
 
+    def test_batch_resume_does_not_skip_a_special_output(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("this platform has no named pipes")
+        inbox = self.tmp / "batch-special-resume"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "batch-special-resume-out"
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        output = outdir / "clip.mp4"
+        output.unlink()
+        os.mkfifo(output)
+        try:
+            second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                      "-p", "mobile", "--resume", "--json")
+            self.assertEqual(second.returncode, 1, second.stderr)
+            result = json.loads(second.stdout)["results"][0]
+            self.assertEqual(result["status"], "error")
+            self.assertIn("not a regular file", result["error"])
+            self.assertNotIn("Traceback", second.stderr)
+        finally:
+            output.unlink(missing_ok=True)
+        # Once the pipe is gone the recorded job is stale and can be rebuilt.
+        third = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual(json.loads(third.stdout)["results"][0]["status"], "done")
+        self.assertTrue(output.is_file())
+
     def test_watch_refuses_a_folder_at_the_output_path(self):
         inbox = self.tmp / "watch-folder-output"
         inbox.mkdir()
@@ -4365,6 +4396,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                  "--once", "-p", "web")
         self.assertEqual(fifth.returncode, 0, fifth.stderr)
         self.assertTrue(output.exists())
+
+        # A done output replaced by a pipe must not be accepted as finished.
+        if hasattr(os, "mkfifo"):
+            output.unlink()
+            os.mkfifo(output)
+            try:
+                sixth = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                         "--once", "-p", "web")
+                self.assertEqual(sixth.returncode, 1, sixth.stderr)
+                self.assertIn("not a regular file", sixth.stdout)
+                self.assertNotIn("Traceback", sixth.stderr)
+            finally:
+                output.unlink(missing_ok=True)
+            seventh = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                       "--once", "-p", "web")
+            self.assertEqual(seventh.returncode, 0, seventh.stderr)
+            self.assertTrue(output.is_file())
 
     def test_watch_disambiguates_same_stem_inputs(self):
         inbox = self.tmp / "watch-same-stem"

@@ -1565,7 +1565,10 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
     current so an upgrade does not silently redo a whole folder.
     """
     if (not isinstance(previous, dict) or previous.get("status") != "done"
-            or output.is_dir() or not output.exists()):
+            or not output.is_file()):
+        # A folder, pipe or device at the recorded path is not a finished
+        # encode. Treat it as stale so the normal overwrite guard can report
+        # the special file instead of silently skipping the job as done.
         return False
     # The same input can gain a different output name when another source is
     # added to the run (for example a/ clip.mp4 becoming out/a/clip.mp4).
@@ -2065,7 +2068,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 stale = (owns_output and isinstance(recorded_settings, dict)
                          and not _settings_match(recorded_settings, settings))
                 forced = bool(opts.force and entry.get("generation") != generation)
-                missing = bool(output) and not output.exists()
+                # A recorded output is only finished when it is still a
+                # regular file. A folder, pipe or device must reach _execute's
+                # overwrite guard, not be reported as an already-done job.
+                missing = bool(output) and not output.is_file()
                 if not changed and not stale and not forced and not missing:
                     skipped += 1
                     continue
@@ -2084,7 +2090,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         output = candidate
                 owners[str(output.resolve())] = key
                 if (output.exists() and not output.is_dir()
-                        and not (opts.force or (owns_output and (changed or stale)))):
+                        and not (opts.force or missing
+                                 or (owns_output and (changed or stale)))):
                     processed[key] = {"mtime": stamp, "status": "exists",
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation}

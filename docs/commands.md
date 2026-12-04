@@ -405,8 +405,8 @@ and with `--resume` skips jobs already recorded as done. Inputs may be files,
 quoted globs, or a folder, which expands to the media files directly inside it
 (subfolders need a glob such as `'clips/**/*.mov'`). An unreadable folder stops
 the run with a clear error instead of being reported as an empty one. Resume is make-like:
-the output must still exist at the same path, the source's size and
-modification time must
+the output must still exist as a regular file at the same path, the source's
+size and modification time must
 match the recorded run, and the preset, quality and size/bitrate target must
 still be the same, so edited files, changed settings or a shifted generated
 name are encoded again. `--force`
@@ -456,7 +456,9 @@ with a warning instead of stopping the watch. A recorded output is only reused
 when it resolves inside this output folder and is not one of the watched
 inputs; a stale or edited path is discarded and a safe planned name is chosen.
 Edited sources are re-encoded even
-though an output already exists, as are outputs deleted on disk. Changing the
+though an output already exists, as are outputs deleted on disk. An output
+replaced by a folder, pipe or device is reported as an error instead of being
+accepted as a finished encode. Changing the
 preset, quality or size/bitrate target re-encodes files this watch produced; `--force`
 redoes them once even when nothing changed. Outputs Kestrel did not create are
 left alone unless `--force` is given. `--once` performs a single scan, which is

@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch --resume` and `watch` no longer treat a folder, pipe or device at a
+  recorded output path as a finished encode. They report the special file
+  through the existing overwrite guard and exit 1, instead of skipping the job
+  as already done while leaving a pipe where the media should be.
 - A malformed Studio request target (such as `http://[::1`) or a malformed
   `Origin` header is now answered with a clean JSON 400 or 403. A `urlparse`
   ValueError used to escape the handler, print a server traceback and drop the
