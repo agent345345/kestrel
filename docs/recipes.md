@@ -77,7 +77,9 @@ Intermediate files belong in `$work`.
 
 Each step is an object with an `op` and the fields that operation accepts.
 Unknown fields are refused, so a misspelled option cannot be silently ignored
-and leave the step running with a default.
+and leave the step running with a default. Numeric fields must be finite
+numbers; an absurdly large value is refused with a clear message instead of
+crashing the run.
 
 ### `convert`
 

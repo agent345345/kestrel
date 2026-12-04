@@ -97,6 +97,9 @@ def _step_number(step: dict, index: int, key: str, default=None, whole: bool = F
         raise KestrelError(f"step {index}: `{key}` must be {kind}")
     try:
         return int(value) if whole else float(value)
+    except OverflowError:
+        raise KestrelError(
+            f"step {index}: `{key}` is too large for a media setting") from None
     except (TypeError, ValueError):
         raise KestrelError(f"step {index}: `{key}` must be {kind}") from None
 

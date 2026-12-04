@@ -73,7 +73,12 @@ class Palette:
 def human_bytes(num: float | int | None) -> str:
     if num is None:
         return "?"
-    num = float(num)
+    try:
+        num = float(num)
+    except (TypeError, ValueError, OverflowError):
+        return "?"
+    if not math.isfinite(num):
+        return "?"
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if abs(num) < 1024.0 or unit == "TiB":
             if unit == "B":
@@ -86,7 +91,12 @@ def human_bytes(num: float | int | None) -> str:
 def human_bitrate(bits_per_sec: float | int | None) -> str:
     if not bits_per_sec:
         return "?"
-    value = float(bits_per_sec)
+    try:
+        value = float(bits_per_sec)
+    except (TypeError, ValueError, OverflowError):
+        return "?"
+    if not math.isfinite(value):
+        return "?"
     for unit in ("bit/s", "kbit/s", "Mbit/s", "Gbit/s"):
         if value < 1000 or unit == "Gbit/s":
             return f"{value:.0f} {unit}" if unit == "bit/s" else f"{value:.2f} {unit}"
@@ -97,7 +107,12 @@ def human_bitrate(bits_per_sec: float | int | None) -> str:
 def human_duration(seconds: float | None, milliseconds: bool = False) -> str:
     if seconds is None or seconds < 0:
         return "?"
-    total_ms = int(round(seconds * 1000))
+    try:
+        if not math.isfinite(seconds):
+            return "?"
+        total_ms = int(round(seconds * 1000))
+    except (OverflowError, TypeError, ValueError):
+        return "?"
     ms = total_ms % 1000
     total_s = total_ms // 1000
     s = total_s % 60
@@ -113,7 +128,11 @@ def human_duration(seconds: float | None, milliseconds: bool = False) -> str:
 def parse_time(value: str | float | int) -> float:
     """Parse '90', '1:30', '00:01:30.5', '250ms', '2m', '1m30s' into seconds."""
     if isinstance(value, (int, float)):
-        seconds = float(value)
+        try:
+            seconds = float(value)
+        except OverflowError:
+            raise ValueError(
+                f"cannot understand time {value!r} (use a finite number such as 90)") from None
     else:
         text = str(value).strip().lower()
         if not text:

@@ -117,6 +117,12 @@ FFmpeg 7.0.2 engine.
   hundreds-of-digits hour field, is now refused with the finite-number
   message. The component arithmetic used to raise `OverflowError` and print a
   traceback instead of a usage error.
+- Absurdly large numbers in recipes and probe metadata are refused or shown as
+  unknown instead of leaking `OverflowError`. A huge `start`/`duration` value
+  now gets the time parser's finite-number message, other recipe numbers say
+  the field is too large for a media setting, and non-finite or oversized
+  duration, bitrate, size, frame-rate and rotation metadata no longer crashes
+  the probe's human-readable output.
 - Batch, watch, Studio and recipe outputs are now exact paths. If a folder
   (or a symlink to one) already occupies the computed output name, the job is
   refused instead of silently writing a generated file inside that folder —

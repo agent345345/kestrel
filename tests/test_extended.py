@@ -74,7 +74,7 @@ class ExtendedUtilTests(unittest.TestCase):
 
     def test_parse_time_rejects_non_finite_and_negative_values(self):
         for value in ("9" * 400, "9" * 400 + ":00", "1:" + "9" * 400 + ":00",
-                      "9" * 400 + ":00:00", float("inf"), float("nan"), -1,
+                      "9" * 400 + ":00:00", 10**400, float("inf"), float("nan"), -1,
                       "1:-30", "1:-1:00", "0:-0.5"):
             with self.assertRaises(ValueError, msg=repr(value)[:20]) as caught:
                 util.parse_time(value)
@@ -82,6 +82,43 @@ class ExtendedUtilTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             util.parse_time("9" * 400 + ":00")
         self.assertIn("finite number", str(caught.exception))
+
+    def test_human_formatters_survive_unusable_numbers(self):
+        for formatter in (util.human_bytes, util.human_bitrate, util.human_duration):
+            for value in (float("inf"), float("-inf"), float("nan"), 10**400):
+                self.assertEqual(formatter(value), "?", (formatter.__name__, value))
+
+    def test_probe_ignores_unusable_metadata_numbers(self):
+        from kestrel import probe
+        big = 10**400
+
+        class FakeEngine:
+            def __init__(self, raw):
+                self.raw = raw
+
+            def probe_json(self, path):
+                return self.raw
+
+        self.assertIsNone(probe._float("inf"))
+        self.assertIsNone(probe._float("nan"))
+        self.assertIsNone(probe._int(big))
+        self.assertIsNone(probe._fps(f"{big}/1"))
+        self.assertIsNone(probe._rotation({"side_data_list": [{"rotation": big}]}))
+        raw = {
+            "format": {"duration": "inf", "size": big, "bit_rate": big},
+            "streams": [{"codec_type": "video", "width": big, "height": 1,
+                         "avg_frame_rate": f"{big}/1",
+                         "side_data_list": [{"rotation": big}]}],
+        }
+        sample = ROOT / "tests" / "media" / "sample.mp4"
+        info = probe.summarize(FakeEngine(raw), sample)
+        self.assertIsNone(info["duration"])
+        self.assertIsNone(info["bitrate"])
+        self.assertEqual(info["size"], sample.stat().st_size)
+        self.assertIsNone(info["video"]["width"])
+        self.assertEqual(info["video"]["height"], 1)
+        self.assertIsNone(info["video"]["fps"])
+        self.assertIsNone(info["video"]["rotation"])
 
     def test_parse_size_rejects_oversized_values(self):
         for value in ("9" * 400 + "G", 1 << 60, -5):
@@ -3949,6 +3986,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, (value, result.stderr))
             self.assertIn("recipe vars must be an object", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
+
+    def test_recipe_huge_numbers_are_refused_cleanly(self):
+        big = int("9" * 400)
+        recipe = self.tmp / "recipe-huge-number.json"
+        cases = (
+            ({"op": "trim", "start": big}, "finite number"),
+            ({"op": "convert", "preset": "web", "fps": big}, "too large"),
+            ({"op": "gif", "fps": big}, "too large"),
+        )
+        for index, (step, needle) in enumerate(cases):
+            step = dict(step)
+            step["output"] = str(self.tmp / f"huge-{index}.mp4")
+            recipe.write_text(json.dumps({"input": str(self.sample),
+                                          "steps": [step]}))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, (step, result.stderr))
+            self.assertIn(needle, result.stderr, step)
+            self.assertNotIn("Traceback", result.stderr, step)
+            self.assertNotIn("OverflowError", result.stderr, step)
 
     def test_recipe_refuses_unknown_top_level_fields(self):
         recipe = self.tmp / "recipe-unknown-top.json"

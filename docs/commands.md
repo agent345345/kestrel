@@ -209,7 +209,8 @@ the full metadata document. Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
-path.
+path. Metadata that is not a usable number — infinite, not-a-number, or
+absurdly large — is shown as unknown instead of breaking the report.
 
 ## trim
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from fractions import Fraction
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -10,32 +11,39 @@ from urllib.parse import urlsplit
 from .engine import Engine, KestrelError
 from .util import Palette, human_bitrate, human_bytes, human_duration
 
+# Metadata beyond this magnitude is not a real media property and cannot be
+# converted to a float without risking an OverflowError downstream.
+MAX_METADATA_INT = 1 << 63
+
 
 def _float(value) -> float | None:
     try:
         if value is None:
             return None
-        return float(value)
-    except (TypeError, ValueError):
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return result if math.isfinite(result) else None
 
 
 def _int(value) -> int | None:
     try:
         if value is None:
             return None
-        return int(value)
-    except (TypeError, ValueError):
+        result = int(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return result if abs(result) <= MAX_METADATA_INT else None
 
 
 def _fps(value: str | None) -> float | None:
     if not value or value in ("0/0", "N/A"):
         return None
     try:
-        return float(Fraction(value))
-    except (ValueError, ZeroDivisionError):
+        result = float(Fraction(value))
+    except (ValueError, ZeroDivisionError, OverflowError):
         return None
+    return result if math.isfinite(result) else None
 
 
 def _rotation(stream: dict) -> int | None:
@@ -43,11 +51,11 @@ def _rotation(stream: dict) -> int | None:
         if "rotation" in side:
             try:
                 return int(float(side["rotation"])) % 360
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return None
     try:
         return int(float(stream.get("tags", {}).get("rotate", 0))) % 360 or None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
