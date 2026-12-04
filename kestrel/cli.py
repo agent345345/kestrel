@@ -103,9 +103,15 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
     def add(path: Path) -> None:
         if path.is_dir():
             if expand_dirs:
-                paths.extend(sorted(
-                    child for child in path.iterdir()
-                    if child.is_file() and child.suffix.lower() in MEDIA_EXTENSIONS))
+                try:
+                    children = sorted(
+                        child for child in path.iterdir()
+                        if child.is_file() and child.suffix.lower() in MEDIA_EXTENSIONS)
+                except OSError as exc:
+                    raise KestrelError(
+                        f"cannot read folder {path}: {exc.strerror or exc}",
+                        "check the folder permissions, or pass the media files directly") from None
+                paths.extend(children)
             else:
                 paths.append(path)
         else:

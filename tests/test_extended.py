@@ -3487,6 +3487,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no media files found", result.stderr)
 
+    def test_unreadable_input_folder_fails_without_a_traceback(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignores folder permission bits")
+        inbox = self.tmp / "locked-inbox"
+        inbox.mkdir()
+        inbox.chmod(0)
+        try:
+            if os.access(inbox, os.R_OK):
+                self.skipTest("this filesystem does not enforce folder permissions")
+            for command, extra in (
+                ("batch", ["-o", str(self.tmp / "locked-batch-out")]),
+                ("watch", ["-o", str(self.tmp / "locked-watch-out"), "--once"]),
+            ):
+                result = self.run_kestrel(command, str(inbox), *extra)
+                self.assertEqual(result.returncode, 2, (command, result.stderr))
+                self.assertIn("cannot read folder", result.stderr, command)
+                self.assertNotIn("Traceback", result.stderr, command)
+        finally:
+            inbox.chmod(0o755)
+
     def test_batch_manifest_and_resume(self):
         outdir = self.tmp / "batch"
         result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),

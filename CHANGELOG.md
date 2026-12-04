@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- An unreadable input folder no longer crashes `batch` with a Python traceback
+  or lets `watch --once` report a successful scan of nothing. Both now stop
+  with a clear permission error.
 - Audio metadata that cannot be real is no longer trusted. A file whose WAV
   header claims a one-gigahertz sample rate used to make `concat --reencode`
   normalise to that rate and, worse, assemble an "empty" join of almost no

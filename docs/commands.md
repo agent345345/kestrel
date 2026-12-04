@@ -386,7 +386,8 @@ kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M | --targ
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
 and with `--resume` skips jobs already recorded as done. Inputs may be files,
 quoted globs, or a folder, which expands to the media files directly inside it
-(subfolders need a glob such as `'clips/**/*.mov'`). Resume is make-like:
+(subfolders need a glob such as `'clips/**/*.mov'`). An unreadable folder stops
+the run with a clear error instead of being reported as an empty one. Resume is make-like:
 the output must still exist at the same path, the source's size and
 modification time must
 match the recorded run, and the preset, quality and size/bitrate target must
@@ -428,7 +429,9 @@ kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M | --target
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
-`.kestrel-watch.json` in the output folder. The output folder must not be the
+`.kestrel-watch.json` in the output folder. The watched folder must be
+readable: an unreadable one is refused at startup instead of reporting a
+successful scan of zero files. The output folder must not be the
 watched folder or one of its parents: either choice would hide every source
 from the scan. A damaged state file (including a
 file that is not UTF-8) is rebuilt

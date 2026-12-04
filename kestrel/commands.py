@@ -1850,6 +1850,15 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                           "add --once to preview a single scan and exit")
     if not opts.input_dir.is_dir():
         raise KestrelError(f"not a folder: {opts.input_dir}", "pass an existing folder to watch")
+    try:
+        # pathlib's glob silently yields nothing for a folder it cannot open,
+        # so a one-shot watch would report a successful scan of zero files.
+        # Ask for the first entry now and surface the real error instead.
+        next(opts.input_dir.iterdir(), None)
+    except OSError as exc:
+        raise KestrelError(
+            f"cannot read folder {opts.input_dir}: {exc.strerror or exc}",
+            "check the folder permissions, or watch another folder") from None
     _validate_targets(opts.target_size, opts.target_bitrate)
     if opts.outdir.resolve() == opts.input_dir.resolve():
         raise KestrelError("the output folder is the same as the watched folder",
