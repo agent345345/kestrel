@@ -3022,6 +3022,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["metric"], "ssim")
         self.assertGreater(payload["score"], 0.0)
+        identical = self.run_kestrel("compare", str(self.sample), str(self.sample),
+                                     "--metric", "psnr", "--json")
+        self.assertEqual(identical.returncode, 0, identical.stderr)
+        self.assertEqual(json.loads(identical.stdout)["score"], "inf")
+        psnr = self.run_kestrel("compare", str(self.sample), str(encoded),
+                                "--metric", "psnr", "--json")
+        self.assertEqual(psnr.returncode, 0, psnr.stderr)
+        self.assertGreater(json.loads(psnr.stdout)["score"], 0.0)
         bench = self.run_kestrel("bench", str(self.sample), "--presets", "preview",
                                  "--seconds", "0.4", "--json")
         self.assertEqual(bench.returncode, 0, bench.stderr)

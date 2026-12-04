@@ -1902,7 +1902,7 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
             result = engine.run(args, progress=False)
         finally:
             engine.verbose = previous
-        match = re.search(r"average:([0-9.]+)", result.stderr)
+        match = re.search(r"average:(inf|[0-9.]+)", result.stderr, re.IGNORECASE)
         score = float(match.group(1)) if match else None
         frames = None
     else:
@@ -1916,7 +1916,9 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         verdict = "visually transparent" if score >= 0.98 else ("good" if score >= 0.95 else "visible loss")
     payload = {
         "reference": str(opts.reference), "encoded": str(opts.encoded),
-        "metric": metric, "score": round(float(score), 4), "frames": frames,
+        "metric": metric,
+        "score": "inf" if math.isinf(score) else round(float(score), 4),
+        "frames": frames,
         "seconds": round(time.monotonic() - started, 2), "verdict": verdict,
     }
     if note:
@@ -1924,7 +1926,10 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     if opts.json:
         print(json.dumps(payload, indent=2))
     elif not opts.quiet:
-        shown = f"{score:.2f}" if metric == "vmaf" else f"{score:.4f}"
+        if math.isinf(score):
+            shown = "inf"
+        else:
+            shown = f"{score:.2f}" if metric == "vmaf" else f"{score:.4f}"
         print(f"  {palette.amber(metric.upper())}  {palette.bold(shown)}  {palette.dim(verdict)}")
         print(palette.dim(f"  {opts.reference.name} vs {opts.encoded.name} · {payload['seconds']}s"))
         if note:

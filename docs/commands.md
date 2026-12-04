@@ -444,6 +444,9 @@ Scores are interpreted as:
 | SSIM | ≥ 0.98 | ≥ 0.95 | < 0.95 |
 | PSNR | — | higher is better | — |
 
+PSNR is reported as `inf` when the files are identical (the JSON `score` is
+the string `"inf"`); a finite score means the encode changed pixels.
+
 ## bench
 
 ```sh
