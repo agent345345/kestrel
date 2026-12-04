@@ -4275,6 +4275,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(outputs), 1)
         self.assertLessEqual(outputs[0].stat().st_size, 130 * 1024)
 
+    def test_batch_failure_keeps_its_hint(self):
+        inbox = self.tmp / "batch-hint"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        human = self.run_kestrel("batch", str(inbox), "-o",
+                                 str(self.tmp / "batch-hint-out"),
+                                 "--target-size", "1k")
+        self.assertEqual(human.returncode, 1, human.stderr)
+        self.assertIn("too small", human.stdout)
+        self.assertIn("try at least", human.stdout)
+        machine = self.run_kestrel("batch", str(inbox), "-o",
+                                   str(self.tmp / "batch-hint-out"),
+                                   "--target-size", "1k", "--json")
+        self.assertEqual(machine.returncode, 1, machine.stderr)
+        row = json.loads(machine.stdout)["results"][0]
+        self.assertIn("too small", row["error"])
+        self.assertIn("try at least", row["hint"])
+        self.assertNotIn("Traceback", machine.stderr)
+        manifest = json.loads(
+            (self.tmp / "batch-hint-out" / "kestrel-batch.json").read_text())
+        entry = next(iter(manifest["jobs"].values()))
+        self.assertIn("try at least", entry["hint"])
+
     def test_batch_and_watch_target_bitrate(self):
         inbox = self.tmp / "bitrate-in"
         inbox.mkdir()
@@ -4432,6 +4455,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         events = [json.loads(line) for line in failed.stdout.splitlines()]
         self.assertEqual(events[0]["event"], "failed")
         self.assertIn("too small", events[0]["error"])
+        self.assertIn("try at least", events[0]["hint"])
         self.assertEqual(events[-1]["event"], "summary")
         self.assertEqual(events[-1]["failed"], 1)
         self.assertNotIn("Traceback", failed.stderr)
@@ -4445,6 +4469,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--once", "--target-size", "1k", "--quiet")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("too small", result.stdout)
+        self.assertIn("try at least", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_watch_recovers_from_corrupt_state(self):

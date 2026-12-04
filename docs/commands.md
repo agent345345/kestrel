@@ -430,7 +430,9 @@ overrides `--resume` and redoes every job. If the manifest is damaged
 warns and rebuilds it instead of failing.
 A failure does not
 stop the other jobs; the summary reports both counts and the exit code is `1`
-if anything failed. `--target-size` applies the two-pass size budget to every
+if anything failed. A failed job prints the error and its hint, and the JSON
+result and manifest entry keep the hint as well, so unattended runs retain the
+next step rather than only the symptom. `--target-size` applies the two-pass size budget to every
 file independently, which is useful for per-file upload limits, while
 `--target-bitrate` gives every file a fixed rate for streaming ladders. They
 are mutually exclusive, and an invalid value is refused before the folder is
@@ -504,7 +506,9 @@ folder or changing watch state, which is useful for checking a preset or folder
 layout before letting the watch run.
 `--json` turns stdout into newline-delimited JSON: one `planned`, `converted`,
 `failed` or `skipped` object per file, then a `summary` object with `scanned`,
-`converted`, `planned`, `failed` and `skipped` counts. The human banner is
+`converted`, `planned`, `failed` and `skipped` counts. A failed event includes
+its `hint` when one is available, and human output prints that hint on the
+next line. The human banner is
 suppressed and state-recovery warnings go to stderr, so every stdout line stays
 parseable.
 

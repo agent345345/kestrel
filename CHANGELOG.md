@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch` and `watch` failures now print their hint in human output instead of
+  only the error. Failed watch events include `"hint"`, and batch JSON results
+  and manifest entries keep it too, so unattended runs say what to fix. An
+  unreadable input during a batch now also suggests checking permissions.
 - Every literal `KestrelError` in the package now carries a hint, enforced by a
   source-contract test. Studio request rejections (no files, a folder instead
   of a file, unknown preset or quality, malformed JSON, empty upload) and a

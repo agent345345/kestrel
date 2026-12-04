@@ -1749,12 +1749,13 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         try:
             input_stat = input_path.stat()
         except OSError as exc:
+            hint = "check permissions and that the file still exists"
             result = {"input": str(input_path), "output": str(output), "status": "error",
-                      "error": str(exc)}
+                      "error": str(exc), "hint": hint}
             with lock:
                 manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
                                          "status": "error", "error": str(exc),
-                                         "updated": time.time()}
+                                         "hint": hint, "updated": time.time()}
                 atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
             result["status"] = "error"
             return result
@@ -1787,6 +1788,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         with lock:
             manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
                                      "status": status, "error": error,
+                                     "hint": result.get("hint"),
                                      "settings": settings,
                                      "input_mtime_ns": input_stat.st_mtime_ns,
                                      "input_size": input_stat.st_size,
@@ -1851,6 +1853,8 @@ def _print_batch_line(result: dict, palette: Palette, quiet: bool,
             name = output.name
     if result["status"] == "error":
         print(f"  {palette.red('✗')} {name}  {result.get('error', 'failed')}")
+        if result.get("hint"):
+            print(palette.dim(f"             {result['hint']}"))
     elif result["status"] == "skipped":
         print(f"  {palette.dim('·')} {name}  {palette.dim('already done')}")
     else:
@@ -2181,16 +2185,20 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                     processed[key] = {"mtime": stamp, "status": "error",
                                       "output": str(output.resolve()),
                                       "settings": settings, "generation": generation,
-                                      "error": exc.message}
+                                      "error": exc.message, "hint": exc.hint}
                     failures += 1
                     if opts.json:
-                        print(json.dumps({"event": "failed",
-                                          "input": str(path.resolve()),
-                                          "output": str(output.resolve()),
-                                          "error": exc.message},
-                                         ensure_ascii=False))
+                        payload = {"event": "failed",
+                                   "input": str(path.resolve()),
+                                   "output": str(output.resolve()),
+                                   "error": exc.message}
+                        if exc.hint:
+                            payload["hint"] = exc.hint
+                        print(json.dumps(payload, ensure_ascii=False))
                     else:
                         print(f"  {palette.red('✗')} {path.name}  {exc.message}")
+                        if exc.hint:
+                            print(palette.dim(f"             {exc.hint}"))
                 atomic_write_text(state_path, json.dumps(state, indent=2))
             if opts.once:
                 if opts.json:
