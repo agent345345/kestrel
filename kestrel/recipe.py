@@ -139,6 +139,10 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     except json.JSONDecodeError as exc:
         raise KestrelError(f"cannot parse recipe {path.name}: {exc}",
                           "recipes are JSON; see docs/recipes.md") from exc
+    except ValueError as exc:
+        raise KestrelError(
+            f"recipe {path.name} contains a number that is too large",
+            "use an ordinary media setting; absurdly long integers are not valid settings") from exc
     if not isinstance(recipe, dict) or "steps" not in recipe:
         raise KestrelError("a recipe needs a `steps` list", "see docs/recipes.md for the format")
     _reject_nul(recipe)

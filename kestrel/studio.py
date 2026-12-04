@@ -72,6 +72,30 @@ def request_guard(headers, loopback_only: bool) -> str | None:
     return None
 
 
+def _ascii_digits(text: str) -> bool:
+    """True for a non-empty run of ASCII digits.
+
+    ``str.isdigit`` also accepts non-ASCII numerals, whose code points are
+    not offset from ``"0"`` and would silently corrupt a byte offset.
+    """
+    return bool(text) and all("0" <= char <= "9" for char in text)
+
+
+def _bounded_uint(text: str, cap: int) -> int:
+    """Parse ASCII digits, stopping once the value is known to exceed ``cap``.
+
+    HTTP headers are untrusted and Python refuses to convert integers longer
+    than a few thousand digits. A range offset never needs more precision than
+    the file size, so cap the work instead of letting ``int()`` raise.
+    """
+    value = 0
+    for char in text:
+        value = value * 10 + (ord(char) - 48)
+        if value > cap:
+            return cap + 1
+    return value
+
+
 def parse_byte_range(header: str | None, size: int) -> tuple[int, int, int] | None:
     """Parse one HTTP byte range into an inclusive ``(start, end, status)``.
 
@@ -91,20 +115,21 @@ def parse_byte_range(header: str | None, size: int) -> tuple[int, int, int] | No
     if not dash:
         return None
     begin, finish = begin.strip(), finish.strip()
+    cap = max(size, 0)
     if begin == "":
-        if not finish.isdigit():
+        if not _ascii_digits(finish):
             return None
-        suffix = int(finish)
+        suffix = _bounded_uint(finish, cap)
         if suffix <= 0 or size <= 0:
             return (0, -1, 416)
         return (max(size - suffix, 0), size - 1, 206)
-    if not begin.isdigit():
+    if not _ascii_digits(begin):
         return None
-    start = int(begin)
+    start = _bounded_uint(begin, cap)
     if finish == "":
         end = size - 1
-    elif finish.isdigit():
-        end = int(finish)
+    elif _ascii_digits(finish):
+        end = _bounded_uint(finish, cap)
     else:
         return None
     if size <= 0 or start >= size:
@@ -489,9 +514,10 @@ class Handler(BaseHTTPRequestHandler):
         raw = self._body()
         try:
             payload = json.loads(raw or b"{}")
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            # A request body is untrusted bytes. Invalid UTF-8 is a bad
-            # request, not a server fault.
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+            # A request body is untrusted bytes. Invalid UTF-8, malformed
+            # JSON and an integer too long for Python's parser are all bad
+            # requests, not server faults.
             raise KestrelError("invalid JSON request") from None
         if not isinstance(payload, dict):
             raise KestrelError("JSON request must be an object",

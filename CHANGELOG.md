@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio now treats an absurdly long `Range` offset as a valid but
+  unsatisfiable range (HTTP 416) or a clamp to the file size, and a request
+  body with an integer too long for Python's JSON parser as `400 invalid JSON`
+  instead of logging a server error. Recipe JSON with such an integer is
+  refused with a clear "number that is too large" message, and probe metadata
+  with one is reported as malformed instead of escaping as a raw parser error.
 - `trim` stream copy no longer forces `-avoid_negative_ts make_zero`. With a
   nonzero `--start` that setting exposed the decoder's keyframe pre-roll and
   could stretch a requested `--duration` into the rest of the clip; with

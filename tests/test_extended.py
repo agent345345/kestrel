@@ -923,6 +923,36 @@ class PlanTests(unittest.TestCase):
 
 
 class StudioRequestTests(unittest.TestCase):
+    def test_byte_ranges_are_parsed_without_crashing(self):
+        from kestrel.studio import parse_byte_range
+        self.assertIsNone(parse_byte_range(None, 100))
+        self.assertIsNone(parse_byte_range("items=0-1", 100))
+        self.assertIsNone(parse_byte_range("bytes=0-1,5-6", 100))
+        self.assertEqual(parse_byte_range("bytes=0-9", 100), (0, 9, 206))
+        self.assertEqual(parse_byte_range("bytes=50-", 100), (50, 99, 206))
+        self.assertEqual(parse_byte_range("bytes=-10", 100), (90, 99, 206))
+        self.assertEqual(parse_byte_range("bytes=0-200", 100), (0, 99, 206))
+        self.assertEqual(parse_byte_range("bytes=200-", 100), (0, -1, 416))
+        # Python refuses to convert integers longer than a few thousand
+        # digits; an untrusted header must not turn that into a 500.
+        huge = "9" * 5000
+        self.assertEqual(parse_byte_range("bytes=" + huge + "-", 100),
+                         (0, -1, 416))
+        self.assertEqual(parse_byte_range("bytes=0-" + huge, 100),
+                         (0, 99, 206))
+        self.assertEqual(parse_byte_range("bytes=-" + huge, 100),
+                         (0, 99, 206))
+        # Non-ASCII numerals are not byte offsets.
+        self.assertIsNone(parse_byte_range("bytes=１２-", 100))
+
+    def test_json_body_rejects_oversized_integer_as_bad_request(self):
+        from kestrel.studio import Handler
+        handler = object.__new__(Handler)
+        handler._body = lambda: b'{"x":' + b"9" * 5000 + b"}"
+        with self.assertRaises(KestrelError) as caught:
+            handler._json_body()
+        self.assertIn("invalid JSON", caught.exception.message)
+
     def test_target_bitrate_is_accepted(self):
         from kestrel.studio import requested_job
         preset, quality, options = requested_job(
@@ -1630,6 +1660,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, name)
             self.assertNotIn("Traceback", result.stderr, name)
             self.assertIn("kestrel: error", result.stderr, name)
+
+    def test_recipe_refuses_absurd_json_integers_cleanly(self):
+        recipe = self.tmp / "huge-int.json"
+        recipe.write_text('{"steps":[{"op":"engine","args":['
+                          + "9" * 5000 + '],"output":"out.mp4"}]}')
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("number that is too large", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_trim_copy_with_start_respects_duration(self):
         out = self.tmp / "cut-start.mp4"
