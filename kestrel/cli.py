@@ -6,6 +6,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -123,6 +124,31 @@ def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]
         if key not in seen:
             seen.add(key)
             unique.append(path)
+    return unique
+
+
+_URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
+
+def _probe_inputs(patterns: list[str]) -> list[Path | str]:
+    """Keep URLs as strings; expand local paths and globs as usual.
+
+    ``Path`` normalises ``https://host/a`` to ``https:/host/a`` on POSIX,
+    which breaks streaming probes, so a URL must not be wrapped in ``Path``.
+    """
+    items: list[Path | str] = []
+    for pattern in patterns:
+        if _URL_RE.match(pattern):
+            items.append(pattern)
+        else:
+            items.extend(_expand_inputs([pattern]))
+    unique: list[Path | str] = []
+    seen: set[str] = set()
+    for item in items:
+        key = item if isinstance(item, str) else str(item.resolve())
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
     return unique
 
 
@@ -490,7 +516,7 @@ def cmd_convert(args) -> int:
 
 
 def cmd_probe(args) -> int:
-    return probe_paths(_engine(args), _expand_inputs(args.inputs),
+    return probe_paths(_engine(args), _probe_inputs(args.inputs),
                        as_json=args.json, summary=args.summary)
 
 

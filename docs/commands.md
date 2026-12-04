@@ -207,7 +207,9 @@ a playback-compatibility score with notes (for example "10-bit HEVC is not
 universe on the web"). `--summary` prints one line per file; `--json` returns
 the full metadata document. Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
-pass files instead of probing the directory itself.
+pass files instead of probing the directory itself. An `http://`, `https://`
+or other URL is streamed by the engine instead of being treated as a local
+path.
 
 ## trim
 

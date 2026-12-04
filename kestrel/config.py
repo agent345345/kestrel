@@ -7,6 +7,7 @@ env vars still win for one-off runs.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import tempfile
@@ -46,12 +47,34 @@ def config_path() -> Path:
     return base / "kestrel" / "config.toml"
 
 
+def _strip_toml_comment(line: str) -> str:
+    """Remove a trailing comment, ignoring `#` inside quoted strings."""
+    quote: str | None = None
+    escaped = False
+    for index, character in enumerate(line):
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                quote = None
+        elif quote == "'":
+            if character == "'":
+                quote = None
+        elif character in ('"', "'"):
+            quote = character
+        elif character == "#":
+            return line[:index]
+    return line
+
+
 def _simple_parse(text: str) -> dict[str, Any]:
     """A deliberately tiny TOML subset for Python 3.9/3.10."""
     data: dict[str, Any] = {}
     section: dict[str, Any] = data
     for raw in text.splitlines():
-        line = raw.split("#", 1)[0].strip()
+        line = _strip_toml_comment(raw).strip()
         if not line:
             continue
         if line.startswith("[") and line.endswith("]"):
@@ -65,8 +88,16 @@ def _simple_parse(text: str) -> dict[str, Any]:
             continue
         key, _, value = line.partition("=")
         key, value = key.strip(), value.strip()
-        if value.startswith(('"', "'")) and value.endswith(('"', "'")):
-            parsed: Any = value[1:-1]
+        if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+            # ``save`` writes double-quoted, JSON-compatible strings. Decode
+            # the escapes so a path containing a backslash or quote survives
+            # the round trip on Python versions without tomllib.
+            try:
+                parsed: Any = json.loads(value)
+            except ValueError:
+                parsed = value[1:-1]
+        elif len(value) >= 2 and value.startswith("'") and value.endswith("'"):
+            parsed = value[1:-1]
         elif value.lower() in ("true", "false"):
             parsed = value.lower() == "true"
         else:
@@ -189,6 +220,11 @@ def validate_value(key: str, value: Any) -> Any:
     text = str(value).strip()
     if "\x00" in text:
         raise ValueError(f"{key} must not contain a NUL character")
+    # The config is TOML text. A raw newline (or other control byte) cannot be
+    # written inside a basic string, so accepting one would save a file that
+    # Kestrel can no longer read. Refuse it before the atomic write.
+    if any(ord(character) < 0x20 or ord(character) == 0x7f for character in text):
+        raise ValueError(f"{key} must not contain control characters")
     if key in ("preset", "quality", "progress"):
         text = text.lower()
     if key == "preset":

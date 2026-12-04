@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from fractions import Fraction
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .engine import Engine, KestrelError
 from .util import Palette, human_bitrate, human_bytes, human_duration
@@ -64,16 +65,42 @@ def _format_name(value: str | None) -> str:
     return aliases.get(value, value.split(",")[0].upper())
 
 
-def summarize(engine: Engine, path: Path) -> dict:
+def _is_url(value: Path | str) -> bool:
+    text = str(value)
+    scheme, separator, _rest = text.partition("://")
+    return bool(separator and scheme
+                and scheme[0].isalpha()
+                and all(character.isalnum() or character in "+-." for character in scheme))
+
+
+def _url_name(value: str) -> str:
+    path = urlsplit(value).path.rstrip("/")
+    name = path.rsplit("/", 1)[-1]
+    return name or urlsplit(value).netloc or value
+
+
+def _suffix(value: str) -> str:
+    text = str(value)
+    if _is_url(text):
+        text = urlsplit(text).path
+    return Path(text).suffix.lower()
+
+
+def summarize(engine: Engine, path: Path | str) -> dict:
     # A local folder, FIFO or device node is not media, and opening a FIFO or
     # device can block the probe (and the whole command) forever. URLs are
     # streamed by the probe and are exempt.
-    if "://" not in str(path):
-        if not path.exists():
-            raise KestrelError(f"no such file: {path}", "check the path and try again")
-        if not path.is_file():
-            raise KestrelError(f"not a media file: {path}",
+    local: Path | None = None
+    if _is_url(path):
+        name = _url_name(str(path))
+    else:
+        local = Path(path)
+        if not local.exists():
+            raise KestrelError(f"no such file: {local}", "check the path and try again")
+        if not local.is_file():
+            raise KestrelError(f"not a media file: {local}",
                               "pass a media file, not a folder, pipe or device")
+        name = local.name
     raw = engine.probe_json(path)
     fmt = raw.get("format") or {}
     streams = raw.get("streams") or []
@@ -87,14 +114,14 @@ def summarize(engine: Engine, path: Path) -> dict:
             duration = parsed
             break
     size = _int(fmt.get("size"))
-    if size is None:
+    if size is None and local is not None:
         try:
-            size = path.stat().st_size
+            size = local.stat().st_size
         except OSError:
             size = None
     result = {
         "path": str(path),
-        "name": path.name,
+        "name": name,
         "container": fmt.get("format_long_name") or _format_name(fmt.get("format_name")),
         "format": fmt.get("format_name"),
         "duration": duration,
@@ -160,7 +187,7 @@ def compatibility(info: dict) -> dict:
     container = (info.get("format") or "").lower()
     codec = (video.get("codec") or "").lower()
     acodec = (audio.get("codec") or "").lower()
-    suffix = Path(info.get("path") or "").suffix.lower()
+    suffix = _suffix(str(info.get("path") or ""))
     notes: list[str] = []
     score = 100
 
@@ -266,16 +293,12 @@ def one_line(info: dict) -> str:
     return "  ".join(bits)
 
 
-def probe_paths(engine: Engine, paths: list[Path], as_json: bool = False, summary: bool = False) -> int:
+def probe_paths(engine: Engine, paths: list[Path | str],
+                as_json: bool = False, summary: bool = False) -> int:
     infos = []
     for path in paths:
-        if not path.exists() and "://" not in str(path):
-            raise KestrelError(f"no such file: {path}", "check the path and try again")
-        # URLs are streamed by the probe. A local folder, FIFO or device node
-        # is not media and could block forever, so only regular files pass.
-        if "://" not in str(path) and not path.is_file():
-            raise KestrelError(f"not a media file: {path}",
-                              "pass a file, or list the media files you want to inspect")
+        # summarize() performs the local regular-file guard and exempts URLs,
+        # which the engine streams.
         infos.append(summarize(engine, path))
     if as_json:
         print(json.dumps(infos if len(infos) > 1 else infos[0], indent=2, ensure_ascii=False))

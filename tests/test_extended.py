@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -342,6 +343,25 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("NUL", str(caught.exception))
         values = config.load(strict=False)
         self.assertEqual(values["output_dir"], config.DEFAULTS["output_dir"])
+
+    def test_control_characters_are_refused(self):
+        for value in ("a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb"):
+            with self.assertRaises(ValueError, msg=repr(value)) as caught:
+                config.set_value("output_dir", value)
+            self.assertIn("control characters", str(caught.exception))
+        self.assertFalse(self.path.exists())
+        config.set_value("output_dir", "/tmp/out")
+        with self.assertRaises(ValueError):
+            config.set_value("output_dir", "a\nb")
+        self.assertEqual(config.load()["output_dir"], "/tmp/out")
+
+    def test_simple_parser_round_trips_escaped_paths(self):
+        value = 'a\\b"c#d'
+        config.set_value("output_dir", value)
+        self.assertIn('#', self.path.read_text())
+        with mock.patch.object(config, "tomllib", None):
+            values = config.load()
+        self.assertEqual(values["output_dir"], value)
 
     def test_set_alias_and_types(self):
         config.set_value("output", "/tmp/out")
@@ -982,11 +1002,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         payload = json.loads(result.stdout.decode("utf-8"))
         self.assertEqual(payload["name"], name)
 
+    def test_probe_streams_a_url_without_normalising_the_scheme(self):
+        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+        from functools import partial
+
+        class QuietHandler(SimpleHTTPRequestHandler):
+            def log_message(self, *args, **kwargs):
+                pass
+
+        handler = partial(QuietHandler, directory=str(self.sample.parent))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/{self.sample.name}"
+            result = self.run_kestrel("probe", url, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(payload["path"], url)
+            self.assertEqual(payload["name"], self.sample.name)
+            self.assertEqual(payload["video"]["codec"], "h264")
+            self.assertNotIn("http:/127.0.0.1", result.stdout)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_probe_refuses_a_folder(self):
         result = self.run_kestrel("probe", str(self.tmp))
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("not a media file", result.stderr)
-        self.assertIn("pass a file", result.stderr)
+        self.assertIn("pass a media file", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_non_regular_inputs_are_refused_without_blocking(self):

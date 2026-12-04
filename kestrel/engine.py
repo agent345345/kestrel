@@ -357,7 +357,9 @@ class Engine:
         return found
 
     # ------------------------------------------------------------------ probing
-    def probe_json(self, path: Path) -> dict:
+    def probe_json(self, path: Path | str) -> dict:
+        text = str(path)
+        name = Path(text).name or text
         cmd = [
             str(self.probe_path), "-v", "error", "-print_format", "json",
             "-show_format", "-show_streams", str(path),
@@ -380,7 +382,7 @@ class Engine:
                 # cannot be the output folder.
                 hint = ("check that the file is readable; fix its permissions "
                         "or copy it somewhere readable")
-            raise KestrelError(f"cannot read {path.name}: {detail}",
+            raise KestrelError(f"cannot read {name}: {detail}",
                               hint or "check the file is complete and supported")
         try:
             return json.loads(stdout)

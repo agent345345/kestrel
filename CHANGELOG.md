@@ -38,6 +38,11 @@ FFmpeg 7.0.2 engine.
 - A NUL character (`\u0000`) in a recipe is refused with a clear message before
   any step runs, instead of surfacing as `embedded null byte` or an `lstat`
   error midway through the pipeline. Config values refuse NUL as well.
+- Config values also refuse raw newlines and other control characters instead
+  of writing a TOML file that Kestrel can no longer parse. The small fallback
+  parser used on Python 3.9/3.10 now decodes quoted escapes and ignores `#`
+  inside strings, so a saved path containing a backslash, quote or hash
+  survives a round trip.
 - The Studio folder browser skips a broken symlink or a file removed
   mid-listing instead of returning a 500 for the whole folder, and an
   explicitly blank `dir` query is refused instead of listing the home folder.
@@ -70,6 +75,11 @@ FFmpeg 7.0.2 engine.
 - Probe diagnostics now decode the engine's output leniently. A corrupt file
   whose name is not valid UTF-8 used to fail with a decoding message instead
   of reporting that the media could not be read.
+- `probe` now really streams URLs, as documented. The command wrapped every
+  argument in a `Path`, which rewrote `https://host/a.mp4` to
+  `https:/host/a.mp4` and failed with "no such file" before the engine ever
+  saw the URL. URL titles and suffixes are derived without local filesystem
+  access, so a stream has no misleading local size or extension checks.
 - Timestamp components can no longer be negative. A value such as `1:-30`
   used to be accepted as 30 seconds because only the total was checked; each
   component is now validated.
