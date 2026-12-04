@@ -591,9 +591,11 @@ clickjacking/CSP headers. The `--host` value must be a name or address, not a
 URL or a `host:port` string; write IPv6 addresses without brackets. If you
 point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. The folder
-browser skips broken symlinks and files that vanish mid-listing instead of
-failing the whole request; an explicitly blank folder path is refused while
-omitting it lists your home folder. Uploaded names are reduced to a safe file
+browser skips broken symlinks, files that vanish mid-listing and non-regular
+entries such as pipes or device nodes instead of failing the whole request;
+an explicitly blank folder path is refused while omitting it lists your home
+folder. Thumbnailing also refuses a non-regular input before starting the
+engine, so a pipe in the inbox cannot block a request thread. Uploaded names are reduced to a safe file
 name inside the inbox, and a duplicate name gets `(2)`, `(3)` and so on
 instead of overwriting the earlier upload. The file list shows names as plain
 text, so a file called `<img onerror=...>.mp4` cannot run script in the page.

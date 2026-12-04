@@ -374,15 +374,26 @@ class Studio:
     # ------------------------------------------------------------ thumbnails
     def thumbnail(self, job: Job) -> Path | None:
         source = Path(job.input)
-        key = f"{source}:{source.stat().st_mtime if source.exists() else 0}"
+        # The thumbnailer calls the engine directly, unlike a normal job that
+        # probes first. Opening a FIFO or device there would block a server
+        # thread forever, so only regular files may reach it.
+        try:
+            source_ok = source.is_file()
+            source_stat = source.stat() if source_ok else None
+        except OSError:
+            source_stat = None
+        if source_stat is None:
+            return None
+        key = f"{source}:{source_stat.st_mtime}"
         with self._thumb_lock:
             cached = self.thumb_cache.get(key)
-        if cached and cached.exists():
+        if cached and cached.is_file():
             return cached
-        if not source.exists():
-            return None
         cache_dir = self.directory / ".thumbnails"
-        cache_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return None
         target = cache_dir / f"{uuid.uuid4().hex[:12]}.jpg"
         try:
             args = ["-ss", "1", "-i", str(source), "-frames:v", "1",
@@ -395,6 +406,8 @@ class Studio:
                 self.engine.run(args, progress=False)
             except KestrelError:
                 return None
+        if not target.is_file():
+            return None
         with self._thumb_lock:
             self.thumb_cache[key] = target
         return target
@@ -627,10 +640,15 @@ class Handler(BaseHTTPRequestHandler):
             self._error("no such job", status=404)
             return
         thumb = self.studio.thumbnail(job)
-        if not thumb:
+        if not thumb or not thumb.is_file():
             self._error("no thumbnail", status=404)
             return
-        self._send(200, thumb.read_bytes(), "image/jpeg")
+        try:
+            body = thumb.read_bytes()
+        except OSError:
+            self._error("no thumbnail", status=404)
+            return
+        self._send(200, body, "image/jpeg")
 
     def _serve_media(self, path: str) -> None:
         job = self.studio.get(path.split("/")[3])
@@ -713,13 +731,17 @@ class Handler(BaseHTTPRequestHandler):
                     entries.append({"name": item.name, "path": str(item), "type": "dir"})
                 elif item.suffix.lower() in ALLOWED_EXTENSIONS:
                     try:
-                        size = item.stat().st_size
+                        details = item.stat()
                     except OSError:
                         # A broken symlink or a file removed mid-listing must
                         # not make the whole folder unreadable.
                         continue
+                    if not stat.S_ISREG(details.st_mode):
+                        # Pipes and device nodes can look like media by name
+                        # but would block or stream forever when opened.
+                        continue
                     entries.append({"name": item.name, "path": str(item), "type": "file",
-                                    "size": size})
+                                    "size": details.st_size})
         except PermissionError:
             self._error("permission denied", status=403)
             return

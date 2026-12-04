@@ -949,6 +949,38 @@ class StudioRequestTests(unittest.TestCase):
         # Non-ASCII numerals are not byte offsets.
         self.assertIsNone(parse_byte_range("bytes=１２-", 100))
 
+    def test_folder_browser_skips_pipes_and_devices(self):
+        import urllib.parse
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from kestrel.studio import Handler
+
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("this platform has no named pipes")
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-browse-") as raw:
+            folder = Path(raw)
+            (folder / "clip.mp4").write_bytes(b"not really a video")
+            os.mkfifo(folder / "pipe.mp4")
+            handler = type("BoundHandler", (Handler,),
+                           {"studio": object(), "loopback_only": True})
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = (f"http://127.0.0.1:{server.server_port}/api/browse?dir="
+                       + urllib.parse.quote(str(folder)))
+                with urllib.request.urlopen(url, timeout=10) as response:
+                    payload = json.loads(response.read())
+                names = {entry["name"] for entry in payload["entries"]}
+                self.assertIn("clip.mp4", names)
+                # A pipe with a media suffix must not be offered as a file:
+                # selecting it would block or stream forever.
+                self.assertNotIn("pipe.mp4", names)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
     def test_media_endpoint_refuses_a_replaced_folder(self):
         import urllib.error
         import urllib.request
@@ -2286,6 +2318,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
                 self.assertTrue(Path(job.output).is_file(), job.output)
             self.assertIsNone(self.probe(Path(jobs["song.m4a"].output)).get("video"))
             self.assertFalse(Path(jobs["photo.jpg"].output).name.endswith(".mp4"))
+        finally:
+            studio.pool.shutdown()
+
+    def test_studio_thumbnail_skips_non_regular_inputs(self):
+        from kestrel.studio import Job, Studio
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("this platform has no named pipes")
+        studio = Studio(self.engine, self.tmp / "studio-pipe")
+        try:
+            pipe = studio.inbox / "pipe.mp4"
+            os.mkfifo(pipe)
+            job = Job(id="pipe", input=str(pipe), name=pipe.name,
+                      output=str(studio.directory / "pipe-out.mp4"),
+                      preset="web", quality="balanced")
+            with mock.patch.object(self.engine, "run") as run:
+                # Opening the pipe in the engine would block forever, so the
+                # thumbnailer must refuse it before starting a process.
+                self.assertIsNone(studio.thumbnail(job))
+                run.assert_not_called()
         finally:
             studio.pool.shutdown()
 

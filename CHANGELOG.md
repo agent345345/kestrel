@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio's folder browser no longer offers pipes or device nodes as media
+  files, and thumbnailing refuses a non-regular input before starting the
+  engine. Selecting a pipe with a media suffix could block a request thread
+  forever while the engine waited to open it.
 - `probe` now treats a zero, negative or absurdly high frame rate as unknown
   metadata. Such a value used to be displayed as if it were real and, with
   `concat --reencode`, built an invalid `fps` filter instead of normalising
