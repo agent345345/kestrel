@@ -652,7 +652,11 @@ name inside the inbox, and a duplicate name gets `(2)`, `(3)` and so on
 instead of overwriting the earlier upload. The file list shows names as plain
 text, so a file called `<img onerror=...>.mp4` cannot run script in the page.
 Interrupted uploads are removed instead of being left as partial media files,
-and Ctrl-C stops the active encode and cancels queued jobs. If the inbox
+and Ctrl-C stops the active encode and cancels queued jobs. A missing,
+unreadable or replaced `index.html` produces a clean JSON 500 with a reinstall
+hint rather than a raw server error. If an uploaded file disappears in the
+instant between being saved and being measured, the upload still succeeds
+with an unknown size instead of returning a misleading 500. If the inbox
 becomes unreadable after startup (for example its permissions change), the
 page still loads: `/api/info` returns the presets with an empty upload list
 and an `inbox_warning` explaining which folder to fix. Only regular files

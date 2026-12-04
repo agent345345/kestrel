@@ -1108,6 +1108,31 @@ class StudioRequestTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=5)
 
+    def test_upload_survives_a_file_vanishing_before_stat(self):
+        import io
+        from kestrel.studio import Handler
+
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-upload-") as raw:
+            target = Path(raw) / "clip.mp4"
+            target.write_bytes(b"data")
+
+            class FakeStudio:
+                def save_upload(self, filename, stream, length):
+                    assert stream.read(length) == b"data"
+                    target.unlink()
+                    return target
+
+            handler = object.__new__(Handler)
+            handler.studio = FakeStudio()
+            handler.headers = {"X-Filename": "clip.mp4", "Content-Length": "4"}
+            handler.rfile = io.BytesIO(b"data")
+            calls = []
+            handler._json = lambda payload, status=200: calls.append((payload, status))
+            handler._upload()
+        self.assertEqual(calls[0][1], 200)
+        self.assertEqual(calls[0][0]["name"], "clip.mp4")
+        self.assertIsNone(calls[0][0]["size"])
+
     def test_malformed_request_targets_are_bad_requests(self):
         import socket
         from http.server import ThreadingHTTPServer

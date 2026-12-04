@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio now reports a missing, unreadable or replaced `index.html` as a clean
+  JSON 500 with a reinstall hint, and an upload whose file vanishes before it
+  is measured still succeeds with an unknown size. A failed cleanup while
+  deleting a partial upload can no longer hide the original error.
 - Studio's Host-header parser now rejects malformed bracketed values such as
   `[::1]evil` or `[::1` and non-numeric ports. It used to slice at the first
   `]` and treat those values as the loopback address. Valid hosts, including

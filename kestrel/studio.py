@@ -473,12 +473,20 @@ class Studio:
                     remaining -= len(chunk)
         except OSError as exc:
             if target is not None:
-                target.unlink(missing_ok=True)
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    # A second permission error while cleaning up must not
+                    # hide the original upload failure.
+                    pass
             raise KestrelError(
                 f"could not save the upload: {exc.strerror or exc}",
                 "check free disk space and permissions for the studio folder") from None
         if remaining:
-            target.unlink(missing_ok=True)
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise KestrelError("upload ended before the whole file arrived",
                               "check the connection and try again")
         return target
@@ -699,10 +707,21 @@ class Handler(BaseHTTPRequestHandler):
     # --------------------------------------------------------------- handlers
     def _serve_index(self) -> None:
         index = WEB_DIR / "index.html"
-        if not index.exists():
+        if not index.is_file():
             self._error("Studio UI is missing", "reinstall Kestrel Studio", 500)
             return
-        self._send(200, index.read_bytes(), "text/html; charset=utf-8")
+        try:
+            body = index.read_bytes()
+        except OSError as exc:
+            # A corrupt install can leave index.html unreadable or replaced
+            # by a directory; answer with JSON, not a raw server error.
+            self._error(
+                f"cannot read the Studio UI: {exc.strerror or exc}",
+                "reinstall Kestrel Studio",
+                status=500,
+            )
+            return
+        self._send(200, body, "text/html; charset=utf-8")
 
     def _serve_thumb(self, path: str) -> None:
         job = self.studio.get(path.split("/")[3])
@@ -828,7 +847,14 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_UPLOAD:
             raise KestrelError("upload too large", "8 GiB per-file limit")
         target = self.studio.save_upload(urllib.parse.unquote(filename), self.rfile, length)
-        self._json({"path": str(target), "name": target.name, "size": target.stat().st_size})
+        try:
+            size = target.stat().st_size
+        except OSError:
+            # The upload is safely on disk; a file removed or replaced in the
+            # tiny gap before stat should not turn a completed upload into a
+            # 500 that invites the client to upload it again.
+            size = None
+        self._json({"path": str(target), "name": target.name, "size": size})
 
     def _create_jobs(self) -> None:
         payload = self._json_body()

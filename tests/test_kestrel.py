@@ -710,6 +710,28 @@ class StudioTests(unittest.TestCase):
         # A deliberate LAN bind accepts its own address.
         self.assertIsNone(request_guard({"Host": "192.168.1.5:8765"}, False))
 
+    def test_studio_index_read_failure_is_a_clean_error(self):
+        from unittest import mock
+        from kestrel import studio
+
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-index-") as raw:
+            web = Path(raw)
+            (web / "index.html").write_text("<html>test</html>")
+            handler = object.__new__(studio.Handler)
+            calls = []
+            handler._error = lambda message, hint="", status=400: calls.append(
+                (message, hint, status))
+            handler._send = lambda *args, **kwargs: calls.append(("sent",))
+            with mock.patch.object(studio, "WEB_DIR", web), \
+                    mock.patch.object(Path, "read_bytes",
+                                      side_effect=OSError(13, "Permission denied")):
+                handler._serve_index()
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn("cannot read the Studio UI", calls[0][0])
+        self.assertIn("Permission denied", calls[0][0])
+        self.assertEqual(calls[0][1], "reinstall Kestrel Studio")
+        self.assertEqual(calls[0][2], 500)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
