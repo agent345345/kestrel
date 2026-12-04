@@ -55,7 +55,18 @@ def ensure_dir(path: Path, label: str = "output folder", create: bool = True) ->
         # fine for a dry run, but an ancestor that is a file can never become
         # one, so previewing it must fail just like the real run would.
         probe = path
-        while not probe.exists() and probe != probe.parent:
+        while probe != probe.parent:
+            # A broken symlink reports exists() == False but cannot become a
+            # folder: mkdir(parents=True) fails on it. A symlink loop behaves
+            # the same way, so treat any non-directory link as a blocker.
+            if probe.is_symlink() and not probe.is_dir():
+                raise KestrelError(f"{label} is not a folder: {path}",
+                                  "remove the file or choose a different path")
+            if probe.exists():
+                if not probe.is_dir():
+                    raise KestrelError(f"{label} is not a folder: {path}",
+                                      "remove the file or choose a different path")
+                return
             probe = probe.parent
         if probe.exists() and not probe.is_dir():
             raise KestrelError(f"{label} is not a folder: {path}",

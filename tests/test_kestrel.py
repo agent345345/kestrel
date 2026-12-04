@@ -516,6 +516,21 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_non_utf8_json_body_is_a_bad_request(self):
+        from kestrel import studio
+        from kestrel.engine import KestrelError
+        handler = object.__new__(studio.Handler)
+        handler.headers = {"Content-Length": "1"}
+        handler.rfile = io.BytesIO(b"\xff")
+        with self.assertRaises(KestrelError) as caught:
+            handler._json_body()
+        self.assertIn("invalid JSON", caught.exception.message)
+        handler.headers = {"Content-Length": "5"}
+        handler.rfile = io.BytesIO(b'["x"]')
+        with self.assertRaises(KestrelError) as caught:
+            handler._json_body()
+        self.assertIn("must be an object", caught.exception.message)
+
     def test_long_upload_names_are_shortened(self):
         from kestrel import studio
         directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-long-"))

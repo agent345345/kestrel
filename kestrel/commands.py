@@ -833,6 +833,10 @@ def _read_concat_list(path: Path) -> list[Path]:
         text = line.strip()
         if not text or text.startswith("#"):
             continue
+        if "\x00" in text:
+            raise KestrelError(
+                f"concat list {path.name} contains a NUL character",
+                "remove the NUL byte; list one plain text path per line")
         candidate = Path(text)
         if not candidate.is_absolute():
             candidate = path.parent / candidate

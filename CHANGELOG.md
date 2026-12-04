@@ -52,6 +52,8 @@ FFmpeg 7.0.2 engine.
 - Studio job paths, probe paths, browse folders and upload names that contain a
   NUL byte are now refused with a 400 and a clear message. Before, the stat or
   open call raised a raw "embedded null byte" error that escaped as a 500.
+- A Studio request body that is not valid UTF-8 is reported as invalid JSON
+  instead of escaping as a 500 from the JSON decoder.
 - Studio uploads reserve their file name with an exclusive create, so two
   simultaneous uploads with the same name get `(2)` instead of overwriting
   each other.
@@ -125,7 +127,9 @@ FFmpeg 7.0.2 engine.
 - `probe` refuses a folder with a hint to pass files, instead of reporting a
   generic unreadable-media error.
 - `concat` list errors distinguish an empty or one-entry list from a missing
-  path, and a folder entry is refused as not a media file.
+  path, and a folder entry is refused as not a media file. A NUL byte in a
+  list path is refused by name instead of reaching a stat call and appearing
+  as a missing file with an invisible control byte.
 - `bench` refuses a folder input, an empty `--resolution` or a malformed size
   once instead of repeating the same failure in every preset row.
 - `batch` and `watch` accept `--target-bitrate`, matching `convert` for
@@ -300,7 +304,9 @@ FFmpeg 7.0.2 engine.
 - `--dry-run` is now side-effect-free for `convert`, `trim`, `gif`, `thumb`,
   `audio`, `concat`, `batch` and `watch`: it validates the destination but does
   not create output folders or write watch state. A file where a folder
-  belongs is refused by every command, not only `convert` and `concat`.
+  belongs is refused by every command, not only `convert` and `concat`, and a
+  broken or looping symlink on the output path is now refused during the
+  preview instead of passing and failing only when the real run tries mkdir.
 - `audio song.m4a` and `gif animation.gif` no longer choose the input itself
   as the default output; they write `song-kestrel.m4a` or
   `animation-kestrel.gif`, matching `convert`.

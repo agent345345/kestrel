@@ -1254,6 +1254,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("not a folder", result.stderr, args)
             self.assertNotIn("Traceback", result.stderr, args)
 
+        broken = self.tmp / "dry-broken-link"
+        try:
+            os.symlink(self.tmp / "missing-target", broken)
+        except (OSError, NotImplementedError):
+            return
+        linked = [
+            ("convert", str(self.sample), "-o", str(broken / "out.mp4"),
+             "-p", "web"),
+            ("trim", str(self.sample), "-o", str(broken / "out.mp4"),
+             "--duration", "0.2"),
+            ("batch", str(self.sample), "-o", str(broken)),
+            ("watch", str(watch_in), "-o", str(broken), "--once"),
+        ]
+        for args in linked:
+            result = self.run_kestrel(*args, "--dry-run")
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("not a folder", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+            self.assertFalse(broken.exists(), args)
+
     def test_trailing_slash_output_creates_a_folder(self):
         root = self.tmp / "slash-output"
         sample = str(self.sample)
@@ -2005,6 +2025,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   str(self.tmp / "folder-entry.mp4"))
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("not a media file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        nul_entry = folder / "nul-entry.txt"
+        nul_entry.write_bytes(b"a.mp4\nb\x00.mp4\n")
+        result = self.run_kestrel("concat", str(nul_entry), "-o",
+                                  str(self.tmp / "nul-list.mp4"), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("contains a NUL character", result.stderr)
+        self.assertIn("plain text path", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_concat_stream_copy_checks_audio(self):

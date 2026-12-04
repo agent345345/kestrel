@@ -489,7 +489,9 @@ class Handler(BaseHTTPRequestHandler):
         raw = self._body()
         try:
             payload = json.loads(raw or b"{}")
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # A request body is untrusted bytes. Invalid UTF-8 is a bad
+            # request, not a server fault.
             raise KestrelError("invalid JSON request") from None
         if not isinstance(payload, dict):
             raise KestrelError("JSON request must be an object",
