@@ -1680,6 +1680,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
                             for part in payload["outputs"]))
         self.assertFalse(outdir.exists())
 
+    def test_split_dry_run_prints_runnable_commands(self):
+        outdir = self.tmp / "split-print"
+        result = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                  "--parts", "2", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("sample-part001.mp4", result.stdout)
+        self.assertIn("sample-part002.mp4", result.stdout)
+        self.assertFalse(outdir.exists())
+
+        reencode = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                    "--parts", "2", "--reencode", "--preset",
+                                    "web", "--dry-run")
+        self.assertEqual(reencode.returncode, 0, reencode.stderr)
+        self.assertIn("sample-part001.mp4", reencode.stdout)
+        self.assertEqual(reencode.stdout.count("kestrel-core"), 2,
+                         reencode.stdout)
+
     def test_split_refuses_bad_requests_without_writing(self):
         outdir = self.tmp / "split-bad"
         cases = [

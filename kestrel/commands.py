@@ -499,7 +499,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                               "dry_run": True, "outputs": previews}, indent=2))
         elif not opts.quiet:
             for preview in previews:
-                print("\n".join(preview["commands"]))
+                print("\n".join(shell_join(command)
+                                for command in preview["commands"]))
         return 0
     results = []
     for index, (output, start, length) in enumerate(outputs, 1):
