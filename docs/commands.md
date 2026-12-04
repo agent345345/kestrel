@@ -80,9 +80,11 @@ command) forever. `probe` still accepts URLs, which the engine streams.
   length.
 - `--log FILE` (convert) writes a JSON record of the run. The destination is
   checked before encoding, so a folder path is refused instead of crashing
-  after the media has been written. A log path that names an input, a subtitle
-  file or one of the outputs is refused too, because the log would otherwise
-  replace that file with JSON.
+  after the media has been written. A pipe or device is refused because it
+  would block or swallow the log, and a dangling symlink is refused because
+  writing through it would create a file at the link target. A log path that
+  names an input, a subtitle file or one of the outputs is refused too,
+  because the log would otherwise replace that file with JSON.
 - Ctrl-C and SIGTERM stop cleanly: the engine is killed, temporary outputs are
   removed, and the exit status is `130`. Parallel batch and Studio cancel
   queued work as well.

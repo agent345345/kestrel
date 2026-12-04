@@ -1699,6 +1699,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
         record = json.loads((logs / "run.json").read_text())
         self.assertEqual(record["output"], str(output))
 
+    def test_log_destination_refuses_a_pipe(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("this platform has no named pipes")
+        fifo = self.tmp / "run-log.fifo"
+        os.mkfifo(fifo)
+        output = self.tmp / "log-fifo-out.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--log", str(fifo), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("log path is not a regular file", result.stderr)
+        self.assertIn("choose a file name", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_log_destination_refuses_a_dangling_symlink(self):
+        link = self.tmp / "run-log.json"
+        target = self.tmp / "missing-log-target.json"
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("this platform cannot create symlinks")
+        output = self.tmp / "log-link-out.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(output),
+                                  "--log", str(link), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("log path is not a regular file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(target.exists())
+        self.assertFalse(output.exists())
+
     def test_dry_run_json_is_machine_readable(self):
         sample = str(self.sample)
         cases = [

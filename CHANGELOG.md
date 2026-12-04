@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `convert --log` now refuses a named pipe, device or dangling symlink before
+  encoding. A FIFO at the log path used to hang the command after the media
+  was already written, waiting for a reader that never came.
 - If the output path changes while an encode is running (for example another
   process creates a folder there), the final rename now fails with a clean
   "cannot write" error and removes the temporary file. It used to leak an

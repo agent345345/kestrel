@@ -1021,6 +1021,11 @@ def _validate_log_destination(path: Path | None) -> None:
     if path.exists() and path.is_dir():
         raise KestrelError(f"log path is a folder: {path}",
                           "choose a file name such as run.json, or drop --log")
+    if not path.is_file() and (path.exists() or path.is_symlink()):
+        # A pipe or device would block or swallow the log, and a dangling
+        # symlink would make write_text create a file at its target.
+        raise KestrelError(f"log path is not a regular file: {path}",
+                          "choose a file name such as run.json, or drop --log")
     if path.parent.exists() and not path.parent.is_dir():
         raise KestrelError(f"log folder is a file: {path.parent}",
                           "choose a different --log path, or drop --log")
@@ -1142,9 +1147,17 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         result["target_hit"] = result["size"] <= plan.target_bytes * 1.10
     if opts.log_file:
         try:
+            # Check again right before writing: the log path may have been
+            # replaced by a pipe during a long encode.
+            _validate_log_destination(opts.log_file)
             ensure_dir(opts.log_file.parent, "log folder")
             opts.log_file.write_text(json.dumps(result, indent=2) + "\n",
                                      encoding="utf-8")
+        except KestrelError as exc:
+            raise KestrelError(
+                f"media written to {output}, but the run log could not be saved: "
+                f"{exc.message}",
+                exc.hint or "choose a writable --log path, or drop --log") from None
         except OSError as exc:
             raise KestrelError(
                 f"media written to {output}, but the run log could not be saved: "
