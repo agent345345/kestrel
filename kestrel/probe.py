@@ -171,6 +171,7 @@ def summarize(engine: Engine, path: Path | str) -> dict:
             "color_transfer": video.get("color_transfer"),
             "color_primaries": video.get("color_primaries"),
             "color_space": video.get("color_space"),
+            "color_range": video.get("color_range"),
             "rotation": _rotation(video),
             "language": tags.get("language"),
             "title": tags.get("title"),

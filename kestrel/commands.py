@@ -1139,6 +1139,26 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     f"{video.get('pix_fmt') or 'unknown'} would be decoded with the "
                     "first clip's colour layout and corrupt the join; use "
                     "`--reencode` to convert every clip to one pixel format")
+            if first_has_video and bool(video.get("hdr")) != bool(first.get("hdr")):
+                raise KestrelError(
+                    "some inputs are HDR and some are SDR",
+                    "stream copy cannot change colour interpretation between clips; "
+                    "tone-map the HDR clip with `kestrel convert --tonemap` first, "
+                    "or deliver the two ranges separately")
+            if first_has_video:
+                for key, label in (
+                    ("color_transfer", "transfer"),
+                    ("color_primaries", "primaries"),
+                    ("color_space", "matrix"),
+                    ("color_range", "range"),
+                ):
+                    first_value, next_value = first.get(key), video.get(key)
+                    if first_value and next_value and first_value != next_value:
+                        raise KestrelError(
+                            "the inputs do not share colour metadata",
+                            f"{label} {first_value} vs {next_value} would show one "
+                            "clip with the wrong colours; re-encode them to a "
+                            "common colour space before joining")
             if first_has_video and video.get("rotation") != first.get("rotation"):
                 raise KestrelError(
                     "the inputs are rotated differently",

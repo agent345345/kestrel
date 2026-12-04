@@ -2574,6 +2574,48 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("rotated differently", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_stream_copy_checks_colour_metadata(self):
+        def make(name, pix_fmt, *colour):
+            path = self.tmp / name
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+                "-t", "0.5", "-c:v", "libx264", "-preset", "ultrafast",
+                "-crf", "31", "-pix_fmt", pix_fmt, *colour, str(path),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            return path
+
+        sd = make("colour-sdr.mp4", "yuv420p10le", "-color_primaries",
+                  "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                  "-color_range", "tv")
+        hdr = make("colour-hdr.mp4", "yuv420p10le", "-color_primaries",
+                   "bt2020", "-color_trc", "smpte2084", "-colorspace",
+                   "bt2020nc", "-color_range", "tv")
+        self.assertFalse(self.probe(sd)["video"]["hdr"])
+        self.assertTrue(self.probe(hdr)["video"]["hdr"])
+        result = self.run_kestrel("concat", str(sd), str(hdr),
+                                  "-o", str(self.tmp / "mixed-hdr.mp4"),
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("some inputs are HDR and some are SDR", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+        limited = make("colour-tv.mp4", "yuv420p10le", "-color_primaries",
+                       "bt709", "-color_trc", "bt709", "-colorspace",
+                       "bt709", "-color_range", "tv")
+        full = make("colour-pc.mp4", "yuv420p10le", "-color_primaries",
+                    "bt709", "-color_trc", "bt709", "-colorspace",
+                    "bt709", "-color_range", "pc")
+        self.assertEqual(self.probe(full)["video"]["color_range"], "pc")
+        result = self.run_kestrel("concat", str(limited), str(full),
+                                  "-o", str(self.tmp / "mixed-range.mp4"),
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("do not share colour metadata", result.stderr)
+        self.assertIn("range tv vs pc", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_concat_reencode_keeps_first_frame_rate(self):
         first = self.tmp / "first-30.mp4"
         second = self.tmp / "second-15.mp4"

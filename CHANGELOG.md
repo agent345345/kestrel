@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` stream copy now refuses inputs whose colour metadata differs:
+  HDR versus SDR, or a different transfer, primaries, matrix or range. Joining
+  them used to succeed with the first clip's tags applied to every frame, so
+  the second half played with the wrong colours or brightness. `probe --json`
+  now also reports `color_range` so the mismatch is visible. Tone-map an HDR
+  clip with `kestrel convert --tonemap` before joining it to SDR material.
 - `concat` stream copy now refuses inputs whose audio channel layouts differ.
   Joining a 5.1 clip with a 5.1(side) clip used to succeed and label the second
   half with the first clip's layout, so those channels played through the wrong
