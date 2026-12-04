@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `probe` now actually asks the engine for chapter markers. The report already
+  had a chapter field and the human display already printed it, but the probe
+  command never requested chapters, so a film with named chapters always
+  showed `chapters 0`. The count and the human `chapters` line now match the
+  file.
 - `concat` no longer drops tracks without a word. Stream copy maps streams by
   position, so a second audio track or a subtitle track in only one clip used
   to vanish from the join; it is now refused, while clips that share the same

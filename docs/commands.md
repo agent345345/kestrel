@@ -233,8 +233,9 @@ run is refused even with `--force` rather than replacing that source.
 kestrel probe INPUT... [--json] [--summary]
 ```
 
-Prints container, duration, size, bitrate, video and audio stream details, and
-a playback-compatibility score with notes (for example "10-bit HEVC is not
+Prints container, duration, size, bitrate, video and audio stream details,
+the chapter count (with chapter titles when present), and a
+playback-compatibility score with notes (for example "10-bit HEVC is not
 universe on the web"). `--summary` prints one line per file; `--json` returns
 the full metadata document. Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to

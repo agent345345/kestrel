@@ -1681,6 +1681,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertTrue(pipe.exists(), command)
             self.assertFalse(pipe.is_file(), command)
 
+    def test_probe_reports_chapter_markers(self):
+        metadata = self.tmp / "probe-chapters.txt"
+        metadata.write_text(
+            ";FFMETADATA1\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Main\n",
+            encoding="utf-8")
+        chaptered = self.tmp / "probe-chapters.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(metadata), "-map", "0",
+            "-map_metadata", "1", "-map_chapters", "1", "-c", "copy",
+            str(chaptered),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(
+            len(json.loads(subprocess.run([
+                str(self.engine.probe_path), "-v", "error", "-show_chapters",
+                "-print_format", "json", str(chaptered),
+            ], capture_output=True, text=True).stdout)["chapters"]), 2)
+
+        reported = self.run_kestrel("probe", str(chaptered), "--json")
+        self.assertEqual(reported.returncode, 0, reported.stderr)
+        payload = json.loads(reported.stdout)
+        self.assertEqual(payload["chapters"], 2)
+        human = self.run_kestrel("probe", str(chaptered))
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("chapters", human.stdout)
+        self.assertIn("2", human.stdout)
+        self.assertNotIn("Traceback", human.stderr)
+
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"
         empty.write_bytes(b"")

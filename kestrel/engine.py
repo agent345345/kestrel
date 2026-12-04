@@ -378,7 +378,7 @@ class Engine:
         name = Path(text).name or text
         cmd = [
             str(self.probe_path), "-v", "error", "-print_format", "json",
-            "-show_format", "-show_streams", str(path),
+            "-show_format", "-show_streams", "-show_chapters", str(path),
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=120)
