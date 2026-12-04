@@ -47,6 +47,18 @@ from .util import Palette, expand_user, human_bytes, json_print
 
 
 _CONFIG_WARNINGS: set[str] = set()
+# Every rejected config value gets a concrete next step rather than only the
+# constraint that was violated.
+_CONFIG_HINTS = {
+    "workers": "choose a whole number of parallel jobs from 1 to 64",
+    "studio_port": "choose a port from 1 to 65535, such as 8765",
+    "studio_host": "use a name or address such as 127.0.0.1, not a URL",
+    "preset": "run `kestrel presets` to list the available presets",
+    "quality": "choose high, balanced or small",
+    "progress": "choose auto, bar, plain, json or none",
+    "output_dir": "use a folder path, or an empty value to use the default",
+    "studio_dir": "use a folder path, or an empty value to use the inbox default",
+}
 
 
 def _prepare_standard_streams() -> None:
@@ -771,7 +783,9 @@ def cmd_config(args) -> int:
             text = args.key.strip()
             key = config_mod.ALIASES.get(text, text)
             if key not in values:
-                raise KestrelError(f"unknown config key {key!r}")
+                raise KestrelError(
+                    f"unknown config key {key!r}",
+                    "run `kestrel config get` to list every key")
             if as_json:
                 print(json.dumps({"key": key, "value": values[key]}, indent=2))
             else:
@@ -788,9 +802,18 @@ def cmd_config(args) -> int:
         key = args.key.strip()
         try:
             path = config_mod.set_value(key, args.value)
-        except (KeyError, ValueError) as exc:
-            message = exc.args[0] if isinstance(exc, KeyError) and exc.args else str(exc)
-            raise KestrelError(message) from None
+        except KeyError as exc:
+            message = exc.args[0] if exc.args else str(exc)
+            raise KestrelError(
+                message, "run `kestrel config get` to list every key") from None
+        except ValueError as exc:
+            canonical = config_mod.ALIASES.get(key, key)
+            raise KestrelError(
+                str(exc),
+                _CONFIG_HINTS.get(
+                    canonical,
+                    "fix the value, or run `kestrel config get` to see the current settings"),
+            ) from None
         if as_json:
             values = _config()
             key = config_mod.ALIASES.get(key, key)

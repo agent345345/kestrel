@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `config set` rejections and `config get` with an unknown key now include a
+  concrete hint (the usable range, the preset list, or the command that lists
+  every key). They previously printed only the constraint and exited `2`.
 - `kestrel bench` now keeps the hint from a failed preset in both the JSON row
   (`"hint"`) and the human table. Choosing a video preset for an audio file
   used to say only "has no video track", dropping the explanation that

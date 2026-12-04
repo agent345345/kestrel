@@ -1762,6 +1762,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(created.returncode, 0, created.stderr)
         self.assertTrue(config.exists())
 
+    def test_config_rejections_carry_a_hint(self):
+        config = self.tmp / "hint-config.toml"
+        env = {"KESTREL_CONFIG": str(config)}
+        cases = (
+            (("config", "set", "workers", "0"), "choose a whole number"),
+            (("config", "set", "port", "0"), "choose a port"),
+            (("config", "set", "preset", "nope"), "run `kestrel presets`"),
+            (("config", "get", "nope"), "run `kestrel config get`"),
+        )
+        for args, hint in cases:
+            result = self.run_kestrel(*args, env=env)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("hint:", result.stderr, args)
+            self.assertIn(hint, result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+        self.assertFalse(config.exists())
+
     def test_config_set_unknown_key_has_a_clean_message(self):
         config = self.tmp / "unknown-config.toml"
         result = self.run_kestrel("config", "set", "theme", "dark",

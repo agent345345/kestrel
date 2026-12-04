@@ -602,8 +602,10 @@ refused instead of being coerced to `1` or truncated. Preset aliases
 such as `webm` or `mp3` are accepted and stored under their canonical name.
 Enumerated values are case-insensitive and surrounding whitespace is ignored,
 so `" WEB "` becomes `web` and a pasted path cannot silently gain a trailing
-space. Config key names are trimmed too. A NUL character is refused in a
-config value, since it cannot be used in a folder or host name. `studio_host`
+space. Config key names are trimmed too. A rejected value or unknown key exits
+`2` with a hint naming the usable range or the command that lists valid keys.
+A NUL character is refused in a config value, since it cannot be used in a
+folder or host name. `studio_host`
 must be a bindable name or address: a hostname, an IPv4
 literal, or an IPv6 literal written without brackets. URLs, paths and
 `host:port` strings are refused, as are blank values. Empty
