@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `--force` no longer replaces a named pipe, socket or device at the output
+  path. Only ordinary files are overwritten, so a live special file cannot be
+  silently unlinked by a conversion.
 - `kestrel engine` now reports a file that exists but cannot start (wrong
   executable format, missing interpreter or lost execute permission) as a
   clean error with a hint instead of a Python traceback.

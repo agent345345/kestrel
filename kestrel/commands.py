@@ -169,6 +169,13 @@ def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
         raise KestrelError(
             f"output path is a folder: {output}",
             "rename or remove the folder, or choose a different output name")
+    if output.exists() and not output.is_file():
+        # A pipe, socket or device can look like a file by name. Replacing it
+        # would silently break whatever is using it, so --force only ever
+        # replaces ordinary files.
+        raise KestrelError(
+            f"output path is not a regular file: {output}",
+            "remove the special file, or choose a different output name")
     if output.exists() and not force:
         raise KestrelError(f"{output} already exists",
                           "choose another name, or pass --force to replace it")

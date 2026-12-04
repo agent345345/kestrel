@@ -1366,6 +1366,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("not a media file", result.stderr, args)
             self.assertNotIn("Traceback", result.stderr, args)
 
+    def test_force_never_replaces_a_special_output(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("this platform has no named pipes")
+        pipe = self.tmp / "special-output.mp4"
+        os.mkfifo(pipe)
+        for command, extra in (
+            ("convert", ["--preset", "mobile"]),
+            ("trim", ["--start", "0", "--end", "1"]),
+        ):
+            result = self.run_kestrel(command, str(self.sample), *extra,
+                                      "-o", str(pipe), "--force", timeout=20)
+            self.assertEqual(result.returncode, 2, (command, result.stderr))
+            self.assertIn("not a regular file", result.stderr, command)
+            self.assertNotIn("Traceback", result.stderr, command)
+            self.assertTrue(pipe.exists(), command)
+            self.assertFalse(pipe.is_file(), command)
+
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"
         empty.write_bytes(b"")
