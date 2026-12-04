@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` stream copy now refuses inputs whose pixel formats or rotation
+  differ. Joining an 8-bit clip with a 10-bit clip used to succeed and write a
+  file that played, but decoded the second half incorrectly because the first
+  clip's stream parameters were used throughout. Differing rotations likewise
+  showed part of the join in the wrong orientation. Both are refused with a
+  `--reencode` hint that normalises the clips.
 - Studio now treats an absurdly long `Range` offset as a valid but
   unsatisfiable range (HTTP 416) or a clamp to the file size, and a request
   body with an integer too long for Python's JSON parser as `400 invalid JSON`

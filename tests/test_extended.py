@@ -2510,6 +2510,44 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertAlmostEqual(float(info["video"]["fps"]), 24.0, delta=0.1)
         self.assertAlmostEqual(info["duration"], 2.0, delta=0.3)
 
+    def test_concat_stream_copy_checks_pixel_format_and_rotation(self):
+        tenbit = self.tmp / "tenbit-24.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+            "-pix_fmt", "yuv420p10le", "-c:a", "aac", "-b:a", "64k", str(tenbit),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(tenbit)["video"]["pix_fmt"], "yuv420p10le")
+        result = self.run_kestrel("concat", str(self.sample), str(tenbit),
+                                  "-o", str(self.tmp / "mixed-depth.mp4"), "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("do not share a pixel format", result.stderr)
+        self.assertIn("yuv420p10le", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        joined = self.tmp / "mixed-depth-reencoded.mp4"
+        result = self.run_kestrel("concat", str(self.sample), str(tenbit),
+                                  "-o", str(joined), "--reencode", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(joined)["video"]["pix_fmt"], "yuv420p")
+
+        rotated = self.tmp / "rotated.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-display_rotation", "90", "-i", str(self.sample), "-c", "copy",
+            str(rotated),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(rotated)["video"]["rotation"], 90)
+        result = self.run_kestrel("concat", str(self.sample), str(rotated),
+                                  "-o", str(self.tmp / "mixed-rotation.mp4"),
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("rotated differently", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_concat_reencode_keeps_first_frame_rate(self):
         first = self.tmp / "first-30.mp4"
         second = self.tmp / "second-15.mp4"

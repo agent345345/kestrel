@@ -332,9 +332,11 @@ kestrel concat A.mp4 B.mp4 ... -o joined.mp4 [--reencode] [-p web]
 kestrel concat list.txt -o joined.mp4
 ```
 
-Stream copy requires matching codecs, resolutions and frame rates and is
-refused otherwise; mismatched frame rates would distort timing, so use
-`--reencode` to normalise them. Passing a non-default `--preset` or `--quality`
+Stream copy requires matching codecs, resolutions, frame rates, pixel formats
+and orientation and is refused otherwise; mismatched frame rates would distort
+timing, and mixing pixel formats or rotations would corrupt or misorient part
+of the join, so use `--reencode` to normalise them. Passing a non-default
+`--preset` or `--quality`
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate and
 channel count; mixing AAC with MP3 (or a silent clip with an audible one) is

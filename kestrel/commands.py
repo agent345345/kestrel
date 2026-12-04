@@ -1132,6 +1132,18 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                                     or video.get("height") != first.get("height")):
                 raise KestrelError("the inputs do not share codec/resolution",
                                   "use `--reencode` to join mismatched files safely")
+            if first_has_video and video.get("pix_fmt") != first.get("pix_fmt"):
+                raise KestrelError(
+                    "the inputs do not share a pixel format",
+                    f"{first.get('pix_fmt') or 'unknown'} vs "
+                    f"{video.get('pix_fmt') or 'unknown'} would be decoded with the "
+                    "first clip's colour layout and corrupt the join; use "
+                    "`--reencode` to convert every clip to one pixel format")
+            if first_has_video and video.get("rotation") != first.get("rotation"):
+                raise KestrelError(
+                    "the inputs are rotated differently",
+                    "stream copy would show one clip with the wrong orientation; "
+                    "use `--reencode` to normalise rotation")
             first_fps, next_fps = first.get("fps"), video.get("fps")
             if first_has_video and first_fps and next_fps and abs(float(first_fps) - float(next_fps)) > 0.01:
                 raise KestrelError(
