@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel bench` now keeps the hint from a failed preset in both the JSON row
+  (`"hint"`) and the human table. Choosing a video preset for an audio file
+  used to say only "has no video track", dropping the explanation that
+  `--preset audio` is the right choice.
 - Studio now reports a missing, unreadable or replaced `index.html` as a clean
   JSON 500 with a reinstall hint, and an upload whose file vanishes before it
   is measured still succeeds with an unknown size. A failed cleanup while

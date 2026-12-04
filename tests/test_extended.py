@@ -4698,6 +4698,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(still_rows[0]["preset"], "thumbnail")
         self.assertNotIn("error", still_rows[0])
 
+    def test_bench_reports_failure_hints(self):
+        audio = self.tmp / "bench-audio-only.m4a"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-vn", "-t", "0.5", "-c:a", "aac", str(audio),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        result = self.run_kestrel("bench", str(audio), "--presets", "web",
+                                  "--seconds", "0.2", "--json")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        row = json.loads(result.stdout)[0]
+        self.assertIn("no video track", row["error"])
+        self.assertIn("--preset audio", row["hint"])
+        human = self.run_kestrel("bench", str(audio), "--presets", "web",
+                                 "--seconds", "0.2")
+        self.assertEqual(human.returncode, 1, human.stderr)
+        self.assertIn("for audio files use `--preset audio`", human.stdout)
+
     def test_compare_scales_a_same_aspect_delivery_encode(self):
         small = self.tmp / "compare-small.mp4"
         made = self.run_kestrel("convert", str(self.sample), "-o", str(small),

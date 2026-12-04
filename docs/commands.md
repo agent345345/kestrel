@@ -559,8 +559,10 @@ resolved against the input first, so an audio-only file benchmarks the audio
 preset instead of failing for a missing video track; the JSON row records both
 the requested name (`auto`) and the resolved preset. The `thumbnail` preset
 benchmarks a single still frame, so the sample length does not apply to it. A
-preset that cannot encode the input is reported as `failed`; the exit code is
-`1` if any selected preset failed.
+preset that cannot encode the input is reported as `failed`, keeping the
+original hint in both the JSON row and the human table (for example, a video
+preset on audio explains that `--preset audio` is the right choice); the exit
+code is `1` if any selected preset failed.
 
 ## doctor
 

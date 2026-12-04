@@ -2472,7 +2472,10 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
                                 "codec": ((result.get("video") or result.get("audio") or {})
                                           .get("codec"))})
             except KestrelError as exc:
-                results.append({"preset": requested, "error": exc.message})
+                row = {"preset": requested, "error": exc.message}
+                if exc.hint:
+                    row["hint"] = exc.hint
+                results.append(row)
     if opts.json:
         print(json.dumps(results, indent=2))
     elif not opts.quiet:
@@ -2481,6 +2484,8 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
         for row in results:
             if row.get("error"):
                 print(f"  {row['preset']:<10}  {palette.red('failed')}   {row['error']}")
+                if row.get("hint"):
+                    print(palette.dim(f"             {row['hint']}"))
                 continue
             print(f"  {row['preset']:<10}  {row['seconds']:6.2f}s  "
                   f"{(row.get('speed') or 0):5.2f}×  {row.get('size_human') or '?':>8}  "
