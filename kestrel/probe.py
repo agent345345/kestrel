@@ -115,16 +115,29 @@ def _is_url(value: Path | str) -> bool:
                 and all(character.isalnum() or character in "+-." for character in scheme))
 
 
+def _split_url(value: str):
+    """Split a URL, turning urllib's bare ValueError into a Kestrel error."""
+    try:
+        return urlsplit(value)
+    except ValueError as exc:
+        raise KestrelError(
+            f"invalid URL: {value} ({exc})",
+            "check for a stray bracket or invalid host, "
+            "for example http://[::1]/clip.mp4",
+        ) from None
+
+
 def _url_name(value: str) -> str:
-    path = urlsplit(value).path.rstrip("/")
+    split = _split_url(value)
+    path = split.path.rstrip("/")
     name = path.rsplit("/", 1)[-1]
-    return name or urlsplit(value).netloc or value
+    return name or split.netloc or value
 
 
 def _suffix(value: str) -> str:
     text = str(value)
     if _is_url(text):
-        text = urlsplit(text).path
+        text = _split_url(text).path
     return Path(text).suffix.lower()
 
 

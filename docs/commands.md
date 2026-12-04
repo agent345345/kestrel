@@ -224,7 +224,9 @@ the full metadata document. Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
-path. Metadata that is not a usable number — infinite, not-a-number, absurdly
+path. A malformed URL (for example an unclosed IPv6 bracket) is refused
+with a hint to fix the URL syntax before the engine is contacted. Metadata
+that is not a usable number — infinite, not-a-number, absurdly
 large, a zero/negative frame rate, a frame rate that is not a string or
 number, a sample rate beyond 768 kHz, or a channel count beyond 512 — is
 shown as unknown instead of breaking the report or feeding an invalid filter

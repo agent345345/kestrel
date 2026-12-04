@@ -253,6 +253,9 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `probe` now refuses a malformed URL such as `http://[::1` with a clean
+  "invalid URL" error and a URL-syntax hint. It used to print urllib's bare
+  `Invalid IPv6 URL` message without telling you what to change.
 - `convert --log` now refuses a named pipe, device or dangling symlink before
   encoding. A FIFO at the log path used to hang the command after the media
   was already written, waiting for a reader that never came.

@@ -1463,6 +1463,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_probe_refuses_a_malformed_url_cleanly(self):
+        for url in ("http://[::1", "http://[bad]"):
+            result = self.run_kestrel("probe", url, "--json")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("invalid URL", result.stderr)
+            self.assertIn("check for a stray bracket", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_probe_refuses_a_folder(self):
         result = self.run_kestrel("probe", str(self.tmp))
         self.assertEqual(result.returncode, 2, result.stderr)
