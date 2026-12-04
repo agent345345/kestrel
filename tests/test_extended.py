@@ -1133,6 +1133,28 @@ class StudioRequestTests(unittest.TestCase):
         self.assertEqual(calls[0][0]["name"], "clip.mp4")
         self.assertIsNone(calls[0][0]["size"])
 
+    def test_studio_request_rejections_explain_what_is_wrong(self):
+        from kestrel.engine import KestrelError
+        from kestrel.studio import requested_job, requested_paths
+
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-hints-") as raw:
+            folder = Path(raw)
+            cases = (
+                (lambda: requested_paths({"paths": [str(folder)]}),
+                 "regular media file"),
+                (lambda: requested_paths({"paths": []}),
+                 "add a file path"),
+                (lambda: requested_job({"preset": "nope"}),
+                 "choose from"),
+                (lambda: requested_job({"preset": "web", "quality": "nope"}),
+                 "high, balanced or small"),
+            )
+            for call, text in cases:
+                with self.assertRaises(KestrelError) as caught:
+                    call()
+                self.assertTrue(caught.exception.hint, text)
+                self.assertIn(text, caught.exception.hint, text)
+
     def test_malformed_request_targets_are_bad_requests(self):
         import socket
         from http.server import ThreadingHTTPServer
@@ -5578,6 +5600,12 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ep07.mp4", result.stdout)
         self.assertNotIn("default.mp4", result.stdout)
+
+        result = self.run_kestrel("recipe", str(recipe), "--var", "novalue",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("use --var NAME=VALUE", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
         result = self.run_kestrel("recipe", str(recipe), "--var", "bad-name=x",
                                   "--dry-run")

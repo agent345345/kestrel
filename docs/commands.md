@@ -644,7 +644,10 @@ clickjacking/CSP headers. A malformed Host value (an unclosed IPv6 bracket,
 trailing junk such as `[::1]evil`, or a non-numeric port) is refused instead
 of being mistaken for a loopback address. A malformed absolute request target (for example a
 bad IPv6 literal) or a malformed Origin header gets a clean JSON 400 or 403
-instead of a server traceback and a dropped connection. The `--host` value must be a name or address, not a
+instead of a server traceback and a dropped connection. Every rejected Studio
+request includes both an `error` and a `hint`: an unknown preset lists the
+accepted names, and a non-file path explains that a regular media file is
+required. The `--host` value must be a name or address, not a
 URL or a `host:port` string; write IPv6 addresses without brackets. If you
 point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. The folder

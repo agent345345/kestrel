@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Every literal `KestrelError` in the package now carries a hint, enforced by a
+  source-contract test. Studio request rejections (no files, a folder instead
+  of a file, unknown preset or quality, malformed JSON, empty upload) and a
+  malformed `--var` now explain what to send instead of stating only the
+  failure.
 - Recipe type errors now carry a hint describing the expected JSON shape:
   quoted strings for paths and names, `true`/`false` for booleans, a list for
   `metadata`, and a list of strings or numbers for engine `args`. Missing

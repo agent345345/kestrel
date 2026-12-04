@@ -733,5 +733,24 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(calls[0][2], 500)
 
 
+class SourceContractTests(unittest.TestCase):
+    def test_every_literal_kestrel_error_has_a_hint(self):
+        """A user-facing failure must say what to do next, not only what broke."""
+        import ast
+
+        missing = []
+        for path in sorted((ROOT / "kestrel").glob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            for node in ast.walk(ast.parse(text)):
+                if (isinstance(node, ast.Raise)
+                        and isinstance(node.exc, ast.Call)
+                        and isinstance(node.exc.func, ast.Name)
+                        and node.exc.func.id == "KestrelError"
+                        and len(node.exc.args) < 2):
+                    missing.append(f"{path.name}:{node.lineno}")
+        self.assertEqual(missing, [],
+                         "KestrelError without a hint: " + ", ".join(missing))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

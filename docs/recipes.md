@@ -47,7 +47,9 @@ Unknown top-level fields are refused with the allowed list, so a misspelled
 Variables can be written `$name` or `${name}`. Names start with a letter or
 underscore and contain only letters, digits and underscores; an invalid name
 in the recipe or on `--var` is refused instead of being silently unusable.
-Unknown variables are an error, not an empty string. Relative paths in the
+Unknown variables are an error, not an empty string. `--var` needs
+`NAME=VALUE`; a bare word is refused with the expected form rather than being
+ignored. Relative paths in the
 recipe are resolved against the
 recipe file, not the caller's working directory, including `subtitle_file`.
 Path fields (`input`, `output`, `subtitle_file` and per-step paths) and

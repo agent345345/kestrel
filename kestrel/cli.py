@@ -665,7 +665,9 @@ def cmd_recipe(args) -> int:
     variables: dict[str, str] = {}
     for item in args.var:
         if "=" not in item:
-            raise KestrelError(f"--var expects KEY=VALUE, got {item!r}")
+            raise KestrelError(
+                f"--var expects KEY=VALUE, got {item!r}",
+                "use --var NAME=VALUE, such as --var name=demo")
         key, _, value = item.partition("=")
         validate_variable_name(key, "--var name")
         variables[key] = value

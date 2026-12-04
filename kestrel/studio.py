@@ -189,10 +189,12 @@ def requested_paths(payload: dict) -> list[Path]:
         if not path.exists():
             raise KestrelError(f"no such file: {path}", "upload it first or pick another path")
         if not path.is_file():
-            raise KestrelError(f"not a file: {path}")
+            raise KestrelError(f"not a file: {path}",
+                              "choose a regular media file, not a folder or device")
         paths.append(path)
     if not paths:
-        raise KestrelError("choose at least one file")
+        raise KestrelError("choose at least one file",
+                          "add a file path before starting a job")
     return paths
 
 
@@ -210,10 +212,13 @@ def requested_job(payload: dict) -> tuple[str, str, dict]:
     """Validate preset, quality and conversion options for a Studio job."""
     preset = payload.get("preset", "web")
     if not isinstance(preset, str) or preset not in PRESETS:
-        raise KestrelError(f"unknown preset: {preset}")
+        raise KestrelError(
+            f"unknown preset: {preset}",
+            "choose from " + ", ".join(sorted(PRESETS)))
     quality = payload.get("quality", "balanced")
     if not isinstance(quality, str) or quality not in ("high", "balanced", "small"):
-        raise KestrelError(f"unknown quality: {quality}")
+        raise KestrelError(f"unknown quality: {quality}",
+                          "choose high, balanced or small")
     options: dict = {}
     for key in ("resolution", "target_size", "target_bitrate", "start", "end", "duration",
                 "audio_bitrate"):
@@ -582,7 +587,8 @@ class Handler(BaseHTTPRequestHandler):
             # A request body is untrusted bytes. Invalid UTF-8, malformed
             # JSON and an integer too long for Python's parser are all bad
             # requests, not server faults.
-            raise KestrelError("invalid JSON request") from None
+            raise KestrelError("invalid JSON request",
+                              "send a JSON object in the request body") from None
         if not isinstance(payload, dict):
             raise KestrelError("JSON request must be an object",
                               'send a named object such as {"paths": [...]}') from None
@@ -843,7 +849,8 @@ class Handler(BaseHTTPRequestHandler):
         filename = self.headers.get("X-Filename") or "upload"
         length = self._content_length()
         if length <= 0:
-            raise KestrelError("empty upload")
+            raise KestrelError("empty upload",
+                              "choose a file with content")
         if length > MAX_UPLOAD:
             raise KestrelError("upload too large", "8 GiB per-file limit")
         target = self.studio.save_upload(urllib.parse.unquote(filename), self.rfile, length)
