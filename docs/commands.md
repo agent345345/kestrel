@@ -539,9 +539,11 @@ point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. The folder
 browser skips broken symlinks and files that vanish mid-listing instead of
 failing the whole request; an explicitly blank folder path is refused while
-omitting it lists your home folder. Interrupted uploads are removed instead of
-being left as partial media files, and Ctrl-C stops the active encode and
-cancels queued jobs.
+omitting it lists your home folder. Uploaded names are reduced to a safe file
+name inside the inbox, and a duplicate name gets `(2)`, `(3)` and so on
+instead of overwriting the earlier upload. Interrupted uploads are removed
+instead of being left as partial media files, and Ctrl-C stops the active
+encode and cancels queued jobs.
 
 ## completion
 

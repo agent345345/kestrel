@@ -41,6 +41,9 @@ FFmpeg 7.0.2 engine.
 - The Studio folder browser skips a broken symlink or a file removed
   mid-listing instead of returning a 500 for the whole folder, and an
   explicitly blank `dir` query is refused instead of listing the home folder.
+- Studio uploads reserve their file name with an exclusive create, so two
+  simultaneous uploads with the same name get `(2)` instead of overwriting
+  each other.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.

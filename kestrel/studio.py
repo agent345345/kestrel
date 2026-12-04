@@ -235,6 +235,7 @@ class Studio:
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kestrel-job")
         self.thumb_cache: dict[str, Path] = {}
         self._thumb_lock = threading.Lock()
+        self._upload_lock = threading.Lock()
 
     # ------------------------------------------------------------------ jobs
     def unique_output(self, input_path: Path, preset_name: str) -> Path:
@@ -372,14 +373,23 @@ class Studio:
                               f"supported: {', '.join(sorted(ALLOWED_EXTENSIONS))}")
         # Keep the actual file name comfortably inside common 255-byte limits.
         stem = stem[:120].strip(" .") or f"upload-{int(time.time())}"
-        target = self.inbox / f"{stem}{suffix}"
-        index = 2
-        while target.exists():
-            target = self.inbox / f"{stem} ({index}){suffix}"
-            index += 1
-        remaining = length
+        target = None
         try:
-            with open(target, "wb") as handle:
+            # Reserve the name with an exclusive create so two uploads with the
+            # same file name cannot both choose it and overwrite each other.
+            with self._upload_lock:
+                candidate = self.inbox / f"{stem}{suffix}"
+                index = 2
+                while True:
+                    try:
+                        handle = open(candidate, "xb")
+                        target = candidate
+                        break
+                    except FileExistsError:
+                        candidate = self.inbox / f"{stem} ({index}){suffix}"
+                        index += 1
+            remaining = length
+            with handle:
                 while remaining > 0:
                     chunk = stream.read(min(1024 * 1024, remaining))
                     if not chunk:
@@ -387,7 +397,8 @@ class Studio:
                     handle.write(chunk)
                     remaining -= len(chunk)
         except OSError as exc:
-            target.unlink(missing_ok=True)
+            if target is not None:
+                target.unlink(missing_ok=True)
             raise KestrelError(
                 f"could not save the upload: {exc.strerror or exc}",
                 "check free disk space and permissions for the studio folder") from None

@@ -480,6 +480,21 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_uploads_stay_in_the_inbox_and_do_not_overwrite(self):
+        from kestrel import studio
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-dupes-"))
+        try:
+            app = studio.Studio(None, directory)
+            first = app.save_upload("../../evil.mp4", io.BytesIO(b"one"), 3)
+            second = app.save_upload("evil.mp4", io.BytesIO(b"two"), 3)
+            self.assertEqual(first.parent, directory / "inbox")
+            self.assertEqual(first.name, "evil.mp4")
+            self.assertEqual(second.name, "evil (2).mp4")
+            self.assertEqual(first.read_bytes(), b"one")
+            self.assertEqual(second.read_bytes(), b"two")
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
     def test_interrupted_upload_removes_partial_file(self):
         from kestrel import studio
         from kestrel.engine import KestrelError
