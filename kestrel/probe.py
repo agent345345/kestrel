@@ -121,6 +121,13 @@ def _suffix(value: str) -> str:
     return Path(text).suffix.lower()
 
 
+def _malformed(detail: str) -> KestrelError:
+    return KestrelError(
+        "the probe returned malformed metadata",
+        f"{detail}; check that KESTREL_PROBE points at a working "
+        "ffprobe-compatible binary")
+
+
 def summarize(engine: Engine, path: Path | str) -> dict:
     # A local folder, FIFO or device node is not media, and opening a FIFO or
     # device can block the probe (and the whole command) forever. URLs are
@@ -137,8 +144,31 @@ def summarize(engine: Engine, path: Path | str) -> dict:
                               "pass a media file, not a folder, pipe or device")
         name = local.name
     raw = engine.probe_json(path)
-    fmt = raw.get("format") or {}
-    streams = raw.get("streams") or []
+    if not isinstance(raw, dict):
+        raise _malformed("the report is not a JSON object")
+    fmt_value = raw.get("format")
+    fmt = {} if fmt_value is None else fmt_value
+    if not isinstance(fmt, dict):
+        raise _malformed("`format` is not a JSON object")
+    streams_value = raw.get("streams")
+    streams = [] if streams_value is None else streams_value
+    if (not isinstance(streams, list)
+            or any(not isinstance(stream, dict) for stream in streams)):
+        raise _malformed("`streams` is not a list of JSON objects")
+    for stream in streams:
+        tags = stream.get("tags")
+        if tags is not None and not isinstance(tags, dict):
+            raise _malformed("a stream's `tags` is not a JSON object")
+        side_data = stream.get("side_data_list")
+        if side_data is not None and (
+                not isinstance(side_data, list)
+                or any(not isinstance(item, dict) for item in side_data)):
+            raise _malformed("a stream's `side_data_list` is not a list of JSON objects")
+    chapters_value = raw.get("chapters")
+    chapters = [] if chapters_value is None else chapters_value
+    if (not isinstance(chapters, list)
+            or any(not isinstance(item, dict) for item in chapters)):
+        raise _malformed("`chapters` is not a list of JSON objects")
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     subtitles = [s for s in streams if s.get("codec_type") == "subtitle"]
@@ -176,7 +206,7 @@ def summarize(engine: Engine, path: Path | str) -> dict:
             }
             for item in subtitles
         ],
-        "chapters": len(raw.get("chapters") or []),
+        "chapters": len(chapters),
     }
     if video:
         tags = video.get("tags") or {}

@@ -1393,6 +1393,30 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("not really a media file", result.stderr)
         self.assertNotIn("try `kestrel probe`", result.stderr)
 
+    def test_probe_refuses_structurally_malformed_metadata(self):
+        probe = self.tmp / "malformed-probe"
+        probe.write_text("#!/bin/sh\nprintf '%s\\n' \"$FAKE_PROBE_JSON\"\n")
+        probe.chmod(0o755)
+        payloads = [
+            "[1, 2, 3]",
+            '{"format": [], "streams": []}',
+            '{"format": {}, "streams": "abc"}',
+            '{"format": {}, "streams": [null]}',
+            '{"format": {}, "streams": [{"codec_type": "video", "tags": []}]}',
+            '{"format": {}, "streams": [{"codec_type": "video", '
+            '"side_data_list": [1]}]}',
+            '{"format": {}, "streams": [], "chapters": 5}',
+        ]
+        for payload in payloads:
+            result = self.run_kestrel(
+                "probe", str(self.sample), "--json",
+                env={"KESTREL_PROBE": str(probe),
+                     "FAKE_PROBE_JSON": payload})
+            self.assertEqual(result.returncode, 2, (payload, result.stderr))
+            self.assertIn("malformed metadata", result.stderr, payload)
+            self.assertIn("KESTREL_PROBE", result.stderr, payload)
+            self.assertNotIn("Traceback", result.stderr, payload)
+
     def test_huge_metadata_duration_does_not_crash_convert(self):
         probe = self.tmp / "huge-duration-probe"
         probe.write_text(

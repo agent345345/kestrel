@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Probe reports with the wrong structure (a top-level list, non-object streams,
+  non-object tags, side data or chapters) are refused as malformed metadata
+  with a hint to check `KESTREL_PROBE`, instead of crashing with an
+  `AttributeError`.
 - `compare --metric vmaf` now reports a missing or malformed engine report as a
   clean error that suggests SSIM or PSNR, instead of a Python traceback or a
   bare JSON parser message. Odd report shapes and non-numeric scores are

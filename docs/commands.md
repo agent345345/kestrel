@@ -219,7 +219,10 @@ or other URL is streamed by the engine instead of being treated as a local
 path. Metadata that is not a usable number — infinite, not-a-number, absurdly
 large, a zero/negative frame rate, a sample rate beyond 768 kHz, or a channel
 count beyond 512 — is shown as unknown instead of breaking the report or
-feeding an invalid filter to `concat`.
+feeding an invalid filter to `concat`. A report with the wrong JSON shape (a
+list at the top level, streams that are not objects, or tags/side data that are
+not objects) is refused as malformed metadata with a hint to check
+`KESTREL_PROBE`, instead of crashing on an unexpected type.
 
 ## trim
 
