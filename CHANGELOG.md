@@ -253,6 +253,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A recipe numeric field explicitly set to JSON `null` now uses its normal
+  default instead of passing `None` into the command. A GIF step with
+  `width`, `fps`, `colors` or `loop` set to null and a thumbnail step with a
+  null `width` used to crash while comparing numbers; they now produce the
+  documented defaults.
 - A probe stream whose `tags` value is JSON null no longer crashes the
   rotation parser with `AttributeError`; null tags are treated as having no
   rotation, and a valid `rotate` tag still works.

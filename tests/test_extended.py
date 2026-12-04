@@ -4883,6 +4883,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("recipe", str(valid), "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_recipe_null_numeric_fields_use_defaults(self):
+        cases = [
+            ("gif", {"width": None, "fps": None, "colors": None,
+                     "loop": None},
+             ("scale=720", "fps=12"), ".gif"),
+            ("thumb", {"width": None}, ("scale=480",), ".jpg"),
+        ]
+        for index, (op, fields, needles, suffix) in enumerate(cases):
+            step = {"op": op, "output": str(self.tmp / f"null-default{index}{suffix}")}
+            step.update(fields)
+            recipe = self.tmp / f"null-default-{index}.json"
+            recipe.write_text(json.dumps({
+                "input": str(self.sample), "steps": [step]}))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 0, (op, result.stderr))
+            for needle in needles:
+                self.assertIn(needle, result.stdout, (op, needle))
+            self.assertNotIn("Traceback", result.stderr, op)
+
     def test_recipe_refuses_zero_grid_instead_of_single_frame(self):
         recipe = self.tmp / "zero-grid.json"
         recipe.write_text(json.dumps({

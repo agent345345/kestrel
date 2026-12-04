@@ -89,9 +89,12 @@ def _step_string(step: dict, index: int, key: str) -> str | None:
 
 
 def _step_number(step: dict, index: int, key: str, default=None, whole: bool = False):
-    value = step.get(key, default)
+    value = step.get(key)
     if value is None:
-        return None
+        # An explicit JSON null means "use the default", just like an absent
+        # field; passing None into the command would compare a number with
+        # None and crash.
+        return default
     kind = "a whole number" if whole else "a number"
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise KestrelError(f"step {index}: `{key}` must be {kind}")

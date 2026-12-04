@@ -115,7 +115,9 @@ With `copy: false` the cut is frame-accurate and re-encoded.
 
 Numeric `at` and `every` values are real times, not flags: `at: 0` grabs the
 first frame, and `every: 0` is refused rather than silently replaced by a
-default grid.
+default grid. A JSON `null` for a numeric field means "use the default" (for
+example `"width": null` keeps the normal width); it is not passed to the
+command as a missing number.
 
 ### `engine`
 
