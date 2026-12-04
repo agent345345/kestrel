@@ -610,7 +610,14 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
             "choose .m4a, .mp3, .opus, .ogg, .flac or .wav",
         )
     codec, default_bitrate = AUDIO_CODECS[suffix]
-    codec = opts.codec or codec
+    if opts.codec is not None:
+        if not isinstance(opts.codec, str):
+            raise KestrelError(f"cannot understand audio codec {opts.codec!r}",
+                              "use an encoder name such as aac or libopus")
+        if not opts.codec.strip():
+            raise KestrelError("--codec must not be empty",
+                              "use an encoder name such as aac or libopus, or drop the flag")
+        codec = opts.codec
     if not isinstance(codec, str) or not codec.strip():
         raise KestrelError(f"cannot understand audio codec {codec!r}",
                           "use an encoder name such as aac or libopus")

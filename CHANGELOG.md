@@ -23,7 +23,8 @@ FFmpeg 7.0.2 engine.
   empty `--grid` is refused while a bare `--grid` still means 3x3.
 - Empty time windows (`--start`, `--end`, `--duration`, `--at`, `--every`)
   and resolutions are refused instead of being treated as if the flag was
-  omitted; recipe steps validate the same fields.
+  omitted; recipe steps validate the same fields. An empty audio `--codec`
+  no longer falls back to the container default.
 - `compare` refuses a still image against a timed clip instead of scoring only
   the opening frames; still-to-still comparisons still work.
 - Blank recipe path fields (`input`, `output`, step paths) are refused instead

@@ -263,7 +263,9 @@ kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16l
                         [--channels N] [--sample-rate N] [--start/--end/--duration]
 ```
 
-The output extension picks a sensible codec; overrides are explicit. Without
+The output extension picks a sensible codec; overrides are explicit. An
+explicitly empty `--codec` is refused instead of falling back to the container
+default. Without
 `-o`, an input that already has the chosen extension (for example a `.m4a`
 source and a `.m4a` output) produces `song-kestrel.m4a` instead of replacing
 the source. With
