@@ -253,6 +253,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat` now refuses chapter markers and data tracks instead of mishandling
+  them. Stream copy dropped all chapters and any data track, while re-encoding
+  copied only the first clip's chapters with times that did not describe the
+  rest of the join. Both modes now stop with an error naming the input. The
+  new `--strip-metadata` flag drops tags, chapters and data tracks explicitly
+  before joining, for users who want that trade-off.
 - `probe` now actually asks the engine for chapter markers. The report already
   had a chapter field and the human display already printed it, but the probe
   command never requested chapters, so a film with named chapters always

@@ -375,8 +375,15 @@ extension.
 
 ```sh
 kestrel concat A.mp4 B.mp4 ... -o joined.mp4 [--reencode] [-p web]
-kestrel concat list.txt -o joined.mp4
+kestrel concat list.txt -o joined.mp4 [--strip-metadata]
 ```
+
+`concat` refuses inputs with chapter markers or tracks other than video, audio
+and subtitles, because it does not merge chapters and cannot carry data tracks
+such as timecode or telemetry. Pass `--strip-metadata` to drop tags, chapters
+and data tracks before joining; this is the explicit way to accept that loss.
+Chapter markers used to disappear from a stream copy, while a re-encode copied
+only the first clip's chapters, so the default is now a clean error.
 
 Stream copy requires matching codecs, resolutions, frame rates, pixel formats,
 orientation and colour metadata and is refused otherwise; mismatched frame

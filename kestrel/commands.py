@@ -1066,6 +1066,7 @@ class ConcatOptions:
     output: Path | None = None
     output_is_dir: bool = False
     reencode: bool = False
+    strip_metadata: bool = False
     preset: str = "web"
     quality: str = "balanced"
     force: bool = False
@@ -1172,6 +1173,29 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     total_duration = sum((info.get("duration") or 0.0) for info in infos)
     total_us = int(total_duration * 1_000_000)
     layouts = [info.get("stream_layout") or [] for info in infos]
+
+    if not opts.strip_metadata:
+        for path, info, layout in zip(inputs, infos, layouts):
+            chapters = int(info.get("chapters") or 0)
+            if chapters:
+                raise KestrelError(
+                    f"{path.name} has {chapters} chapter "
+                    f"marker{'s' if chapters != 1 else ''}, and concat does "
+                    "not merge them",
+                    "pass --strip-metadata to drop chapters, tags and data "
+                    "tracks before joining")
+            kinds = sorted({
+                str(entry.get("type") or "unknown")
+                for entry in layout
+                if entry.get("type") not in ("video", "audio", "subtitle")
+            })
+            if kinds:
+                what = (f"a {kinds[0]} track" if len(kinds) == 1
+                        else f"{'/'.join(kinds)} tracks")
+                raise KestrelError(
+                    f"{path.name} has {what}, which concat cannot carry",
+                    "pass --strip-metadata to drop chapters, tags and data "
+                    "tracks before joining")
 
     if opts.reencode:
         # The filter graph carries one video and one audio track. Copying
@@ -1318,8 +1342,16 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 "check the temporary folder and free space (TMPDIR)",
             ) from None
         try:
-            args = ["-f", "concat", "-safe", "0", "-i", str(listfile), "-map", "0",
-                    "-c", "copy", "-avoid_negative_ts", "make_zero", str(output)]
+            if opts.strip_metadata:
+                args = ["-f", "concat", "-safe", "0", "-i", str(listfile),
+                        "-map", "0:v?", "-map", "0:a?", "-map", "0:s?",
+                        "-map_metadata", "-1", "-map_chapters", "-1",
+                        "-c", "copy", "-avoid_negative_ts", "make_zero",
+                        str(output)]
+            else:
+                args = ["-f", "concat", "-safe", "0", "-i", str(listfile),
+                        "-map", "0", "-c", "copy", "-avoid_negative_ts",
+                        "make_zero", str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -1487,6 +1519,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 args += ["-c:a", acodec]
                 if abitrate:
                     args += ["-b:a", abitrate]
+        if opts.strip_metadata:
+            args += ["-map_metadata", "-1", "-map_chapters", "-1"]
         if suffix in (".mp4", ".m4v", ".mov"):
             args += ["-movflags", "+faststart"]
         args.append(str(output))

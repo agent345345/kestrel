@@ -3138,6 +3138,68 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_refuses_chapters_and_data_tracks(self):
+        metadata = self.tmp / "concat-chapters.txt"
+        metadata.write_text(
+            ";FFMETADATA1\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Main\n",
+            encoding="utf-8")
+        chaptered = self.tmp / "concat-chapters.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(metadata), "-map", "0",
+            "-map_metadata", "1", "-map_chapters", "1", "-c", "copy",
+            str(chaptered),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(chaptered)["chapters"], 2)
+
+        timecode = self.tmp / "concat-timecode.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-timecode", "01:00:00:00", "-c", "copy",
+            str(timecode),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(timecode)["streams"], 3)
+
+        for source, needle in (
+                (chaptered, "chapter marker"),
+                (timecode, "data track"),
+        ):
+            for extra in ((), ("--reencode",)):
+                refused = self.run_kestrel(
+                    "concat", str(source), str(source), "-o",
+                    str(self.tmp / "concat-lossy.mkv"), "--dry-run", *extra)
+                self.assertEqual(refused.returncode, 2, refused.stderr)
+                self.assertIn(needle, refused.stderr)
+                self.assertIn("--strip-metadata", refused.stderr)
+                self.assertNotIn("Traceback", refused.stderr)
+                self.assertFalse((self.tmp / "concat-lossy.mkv").exists())
+
+        stripped = self.tmp / "concat-stripped.mkv"
+        kept = self.run_kestrel("concat", str(chaptered), str(chaptered),
+                                "-o", str(stripped), "--strip-metadata",
+                                "--force")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertEqual(self.probe(stripped)["chapters"], 0)
+
+        stripped_mp4 = self.tmp / "concat-stripped.mp4"
+        kept = self.run_kestrel("concat", str(timecode), str(timecode),
+                                "-o", str(stripped_mp4), "--strip-metadata",
+                                "--force")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        info = self.probe(stripped_mp4)
+        self.assertEqual(info["streams"], 2)
+        self.assertEqual(info["chapters"], 0)
+
+        dry = self.run_kestrel("concat", str(timecode), str(timecode), "-o",
+                               str(self.tmp / "concat-stripped-re.mkv"),
+                               "--reencode", "--strip-metadata", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("-map_chapters -1", dry.stdout)
+
     def test_concat_track_layouts_are_never_silently_dropped(self):
         captions = self.tmp / "layout-captions.srt"
         captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n",

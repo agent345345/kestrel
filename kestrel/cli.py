@@ -415,6 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="files, or a .txt list")
     p.add_argument("-o", "--output", type=_path_value)
     p.add_argument("--reencode", action="store_true", help="join mismatched inputs")
+    p.add_argument("--strip-metadata", action="store_true",
+                   help="drop tags, chapters and data tracks before joining")
     p.add_argument("-p", "--preset", default="web")
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("-f", "--force", action="store_true")
@@ -648,7 +650,8 @@ def cmd_concat(args) -> int:
         inputs=[expand_user(p) for p in args.inputs],
         output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
-        reencode=args.reencode, preset=args.preset, quality=args.quality,
+        reencode=args.reencode, strip_metadata=args.strip_metadata,
+        preset=args.preset, quality=args.quality,
         force=args.force, dry_run=args.dry_run, json=args.json, quiet=args.quiet,
         progress=args.progress,
     ), _palette(args))
