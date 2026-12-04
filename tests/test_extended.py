@@ -3820,6 +3820,64 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("reserved", result.stderr)
         self.assertTrue(marker.exists())
+        recipe.write_text(json.dumps({
+            "input": str(self.sample), "work": str(keep),
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": "$work/out.mp4"}]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("reserved", result.stderr)
+        self.assertIn("top-level work", result.stderr)
+        self.assertTrue(marker.exists())
+
+    def test_recipe_level_output_and_relative_subtitles(self):
+        folder = self.tmp / "recipe-defaults"
+        folder.mkdir()
+        captions = folder / "captions.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:01,500\nhello\n")
+        final = folder / "out" / "final.mp4"
+        recipe = folder / "recipe.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "output": "out/final.mp4",
+            "steps": [{"op": "convert", "preset": "web", "quality": "small",
+                       "burn_subtitles": True, "subtitle_file": "captions.srt"}],
+        }))
+        dry = self.run_kestrel("recipe", str(recipe), "--dry-run", "--json")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        planned = json.loads(dry.stdout)["steps"][0]
+        self.assertEqual(planned["output"], str(final))
+        commands = " ".join(item for command in planned["commands"] for item in command)
+        self.assertIn(str(captions), commands)
+        self.assertFalse(final.exists())
+        result = self.run_kestrel("recipe", str(recipe), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(final.exists())
+
+        # An output on the final step is more specific than the recipe default.
+        step_wise = folder / "out" / "step.mp4"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "output": "out/default.mp4",
+            "steps": [{"op": "convert", "preset": "web", "quality": "small",
+                       "output": "out/step.mp4"}],
+        }))
+        dry = self.run_kestrel("recipe", str(recipe), "--dry-run", "--json")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(json.loads(dry.stdout)["steps"][0]["output"], str(step_wise))
+
+    def test_recipe_vars_must_be_an_object_even_when_empty(self):
+        recipe = self.tmp / "recipe-empty-vars.json"
+        for value in ([], "", 0, False):
+            recipe.write_text(json.dumps({
+                "vars": value, "input": str(self.sample),
+                "steps": [{"op": "convert", "preset": "web",
+                           "output": str(self.tmp / "empty-vars.mp4")}],
+            }))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, (value, result.stderr))
+            self.assertIn("recipe vars must be an object", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
 
     def test_recipe_never_overwrites_a_source(self):
         source = self.tmp / "recipe-source.mp4"
@@ -3856,6 +3914,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("would overwrite a recipe source", result.stderr)
         self.assertEqual(other.read_bytes(), other_before)
+        # An external subtitle is read by the step that burns it, so no step
+        # may replace it with an output.
+        captions = self.tmp / "recipe-captions.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nhello\n")
+        captions_before = captions.read_bytes()
+        recipe.write_text(json.dumps({
+            "input": str(source),
+            "steps": [
+                {"op": "convert", "preset": "web", "burn_subtitles": True,
+                 "subtitle_file": "recipe-captions.srt",
+                 "output": "$work/burned.mp4"},
+                {"op": "engine", "args": ["-i", "{input}", "-c", "copy",
+                                          "{output}"],
+                 "output": "recipe-captions.srt"},
+            ]}))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite a recipe source", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(captions.read_bytes(), captions_before)
 
     def test_recipe_refuses_a_folder_output(self):
         folder = self.tmp / "recipe-folder.mp4"

@@ -37,6 +37,7 @@ Top-level fields:
 |---|---|
 | `name` | Human label used in reports |
 | `input` | Default input for the first step; resolved relative to the recipe |
+| `output` | Default output for the final step when it omits `output` |
 | `vars` | Default variables; `--var key=value` overrides them |
 | `steps` | Ordered list of operations (at least one) |
 
@@ -45,10 +46,12 @@ underscore and contain only letters, digits and underscores; an invalid name
 in the recipe or on `--var` is refused instead of being silently unusable.
 Unknown variables are an error, not an empty string. Relative paths in the
 recipe are resolved against the
-recipe file, not the caller's working directory. Path fields (`input`,
-`output` and per-step paths) and string options such as `hw`, `flip`,
-`subtitle_file` and `grid` must not be blank; omit a field to use its
-default rather than setting it to an empty string. A NUL character (`\u0000`)
+recipe file, not the caller's working directory, including `subtitle_file`.
+Path fields (`input`, `output`, `subtitle_file` and per-step paths) and
+string options such as `hw`, `flip` and `grid` must not be blank; omit a field
+to use its default rather than setting it to an empty string. A recipe-level
+`output` is the default destination for the final step; an explicit step
+`output` wins. A NUL character (`\u0000`)
 anywhere in the recipe is refused before any work starts: it cannot appear in
 a file name or a process argument. Recipes are UTF-8 JSON; a UTF-8 BOM from a
 Windows editor is accepted, but other encodings are refused with a clear
@@ -56,15 +59,16 @@ error.
 
 `$work` is a fresh temporary directory, created for the run and removed at the
 end unless `--keep-work` is passed. Intermediate files should go there. The
-name is reserved: defining `work` in `vars` or passing `--var work=...` is
-refused, so cleanup can never remove a folder Kestrel did not create.
+name is reserved: defining `work` at the top level, in `vars` or passing
+`--var work=...` is refused, so cleanup can never remove a folder Kestrel did
+not create.
 
 Each step inherits the previous step's output as its input when `input` is
 omitted. This makes simple chains short. A step never writes over a file that
-existed before the run: the recipe input and every per-step input are
-protected, so a later step cannot replace a source that an earlier step — or
-the other way around — was told to read. Intermediate files belong in
-`$work`.
+existed before the run: the recipe input, every per-step input and every
+external `subtitle_file` are protected, so a later step cannot replace a
+source that an earlier step — or the other way around — was told to read.
+Intermediate files belong in `$work`.
 
 ## Operations
 

@@ -139,7 +139,9 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
         raise KestrelError("a recipe needs a `steps` list", "see docs/recipes.md for the format")
     _reject_nul(recipe)
     _reject_nul(cli_vars)
-    raw_vars = recipe.get("vars") or {}
+    raw_vars = recipe.get("vars")
+    if raw_vars is None:
+        raw_vars = {}
     if not isinstance(raw_vars, dict):
         raise KestrelError("recipe vars must be an object",
                           'use {"name": "value"} pairs')
@@ -149,6 +151,10 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
         raise KestrelError(
             "`work` is reserved for Kestrel's temporary folder",
             "use another variable name, or pass --keep-work to keep intermediates")
+    if "work" in recipe:
+        raise KestrelError(
+            "`work` is reserved for Kestrel's temporary folder",
+            "remove the top-level work field; write intermediates to $work")
     variables = {str(key): str(value) for key, value in raw_vars.items()}
     variables.update(cli_vars)
     work = Path(tempfile.mkdtemp(prefix="kestrel-recipe-"))
@@ -156,7 +162,7 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     base = path.parent
     try:
         # Make relative paths relative to the recipe, not the caller's cwd.
-        for key in ("input", "output", "work"):
+        for key in ("input", "output"):
             if key in recipe and recipe[key] is not None and not isinstance(recipe[key], str):
                 raise KestrelError(f"recipe `{key}` must be a path string")
             if key in recipe and isinstance(recipe[key], str):
@@ -165,8 +171,7 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
                         f"recipe `{key}` must not be empty",
                         "give a file path, or remove the field to use the default")
                 recipe[key] = _expand(recipe[key], variables)
-                if key != "work":
-                    recipe[key] = str((base / recipe[key]).resolve() if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
+                recipe[key] = str((base / recipe[key]).resolve() if not Path(recipe[key]).is_absolute() else Path(recipe[key]))
     except BaseException:
         # A recipe that fails before run_recipe owns the work folder must not
         # leave that folder behind.
@@ -189,6 +194,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
         if not steps:
             raise KestrelError("the recipe has no steps", "add at least one step to `steps`")
         default_input = recipe.get("input")
+        default_output = recipe.get("output")
         previous = Path(default_input) if default_input else None
         planned: set[Path] = set()
         last_info: dict | None = None
@@ -214,6 +220,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 continue  # the main loop reports the malformed step
             if isinstance(preview_step, dict):
                 protect(preview_step.get("input"))
+                protect(preview_step.get("subtitle_file"))
 
         def guard_output(candidate: Path | None, index: int) -> None:
             if candidate is not None and candidate.is_dir():
@@ -267,6 +274,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 raise KestrelError(f"step {index} input does not exist: {input_path}")
             last_info = step_info
             output = step.get("output")
+            if output is None and index == len(steps) and default_output:
+                # A recipe-level output is the default destination for the
+                # final step. An explicit per-step output always wins.
+                output = Path(default_output)
             if output:
                 output = Path(output)
                 if not output.is_absolute():
@@ -277,6 +288,12 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
 
             if op == "convert":
                 from .convert import ConvertOptions, build_plan, _execute
+                subtitle_file = _step_string(step, index, "subtitle_file")
+                if subtitle_file:
+                    subtitle_path = Path(subtitle_file).expanduser()
+                    if not subtitle_path.is_absolute():
+                        subtitle_path = (base / subtitle_path).resolve()
+                    subtitle_file = str(subtitle_path)
                 opts = ConvertOptions(
                     inputs=[input_path], output=output, preset=step.get("preset", "auto"),
                     quality=step.get("quality", "balanced"),
@@ -291,7 +308,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     loudnorm=_step_bool(step, index, "loudnorm"),
                     loudnorm_target=_step_number(step, index, "loudnorm_target", -16.0),
                     burn_subtitles=_step_bool(step, index, "burn_subtitles"),
-                    subtitle_file=_step_string(step, index, "subtitle_file"),
+                    subtitle_file=subtitle_file,
                     tonemap=_step_bool(step, index, "tonemap"),
                     rotate=_step_number(step, index, "rotate", whole=True),
                     flip=_step_string(step, index, "flip"),

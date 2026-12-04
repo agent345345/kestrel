@@ -30,6 +30,14 @@ FFmpeg 7.0.2 engine.
 - Blank recipe path fields (`input`, `output`, step paths) are refused instead
   of falling back to the previous input or a generated name; blank `hw`,
   `flip`, `subtitle_file` and thumb `grid` values are refused too.
+- A relative `subtitle_file` in a recipe is resolved against the recipe's own
+  folder like every other path, so a recipe kept beside its captions no longer
+  fails with "subtitle file not found" when run from another directory.
+- A recipe-level `output` now means the default destination for the final step
+  when that step omits its own `output`; previously the path was resolved and
+  then silently ignored. An explicit step output still wins.
+- Recipe `vars` must be an object even when empty: `[]`, `""`, `0` and `false`
+  are refused instead of being treated as if the field was omitted.
 - `config set studio_host` and `studio --host` reject URLs, paths, `host:port`
   strings and bracketed IPv6 up front instead of storing a value that fails
   when the server tries to bind.
@@ -60,9 +68,10 @@ FFmpeg 7.0.2 engine.
 - `bench --presets thumbnail` now benchmarks a still frame instead of always
   failing with "--start/--end/--duration do not apply to a still frame"; the
   sample length is applied only to timed presets.
-- `work` is reserved for the recipe's own temporary folder. Defining it in
-  `vars` or with `--var work=...` is refused, so cleanup can no longer delete
-  an unrelated folder under `/tmp` that the user pointed it at.
+- `work` is reserved for the recipe's own temporary folder. Defining it at the
+  top level, in `vars` or with `--var work=...` is refused, so cleanup can no
+  longer delete an unrelated folder under `/tmp` that the user pointed it at,
+  and a top-level `work` path is no longer resolved and ignored.
 - Multi-input `convert` now refuses a generated output name that lands on a
   different input. Before, `convert a.mov a.mp4 --outdir . --force` encoded
   `a.mov` over the existing `a.mp4`; the guard also follows symlinked inputs.
@@ -72,7 +81,8 @@ FFmpeg 7.0.2 engine.
 - A recipe step can no longer write over a file that existed before the run.
   Previously a later step could target the recipe's original input, or an
   earlier step could consume a file that a later step still needed, even
-  though each step could not overwrite its own input.
+  though each step could not overwrite its own input. External
+  `subtitle_file` paths are protected in the same way.
 - Local inputs must now be regular files. A folder, FIFO or device node is
   refused before probing, so passing a named pipe can no longer block the
   command forever. URLs are still accepted by `probe`.
