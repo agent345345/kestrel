@@ -363,6 +363,23 @@ class ConfigTests(unittest.TestCase):
             values = config.load()
         self.assertEqual(values["output_dir"], value)
 
+    def test_invalid_utf8_config_names_the_file(self):
+        self.path.write_bytes(b'output_dir = "\xff"\n')
+        with self.assertRaises(ValueError) as caught:
+            config.load()
+        self.assertIn(str(self.path), str(caught.exception))
+        self.assertIn("not valid UTF-8", str(caught.exception))
+        self.assertNotIn("codec can't decode", str(caught.exception))
+        # Even a lenient read cannot invent values from an undecodable file,
+        # and a failed set must leave the file untouched rather than replace
+        # a config the user may want to repair.
+        with self.assertRaises(ValueError):
+            config.load(strict=False)
+        with self.assertRaises(ValueError) as caught:
+            config.set_value("workers", "3")
+        self.assertIn("not valid UTF-8", str(caught.exception))
+        self.assertEqual(self.path.read_bytes(), b'output_dir = "\xff"\n')
+
     def test_set_alias_and_types(self):
         config.set_value("output", "/tmp/out")
         config.set_value("workers", "7")
@@ -1023,6 +1040,12 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(payload["name"], self.sample.name)
             self.assertEqual(payload["video"]["codec"], "h264")
             self.assertNotIn("http:/127.0.0.1", result.stdout)
+            missing = f"http://127.0.0.1:{server.server_port}/missing.mp4"
+            refused = self.run_kestrel("probe", missing)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn("Server returned 404", refused.stderr)
+            self.assertIn("URL is correct", refused.stderr)
+            self.assertNotIn("complete and supported", refused.stderr)
         finally:
             server.shutdown()
             server.server_close()

@@ -118,6 +118,9 @@ def load(strict: bool = True) -> dict[str, Any]:
     if path.exists():
         try:
             text = path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError:
+            raise ValueError(
+                f"cannot read {path}: the file is not valid UTF-8 text") from None
         except OSError as exc:
             raise ValueError(f"cannot read {path}: {exc.strerror or exc}") from None
         try:

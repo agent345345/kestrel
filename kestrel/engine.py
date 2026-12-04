@@ -382,6 +382,11 @@ class Engine:
                 # cannot be the output folder.
                 hint = ("check that the file is readable; fix its permissions "
                         "or copy it somewhere readable")
+            elif re.search(r"Server returned [45]\d\d", stderr):
+                # The engine streams URLs itself; only a remote fetch reports
+                # an HTTP status, so a local-file hint would mislead.
+                hint = ("check the URL is correct and that the server allows "
+                        "this client to fetch it")
             raise KestrelError(f"cannot read {name}: {detail}",
                               hint or "check the file is complete and supported")
         try:
