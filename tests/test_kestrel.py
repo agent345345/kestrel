@@ -690,7 +690,13 @@ class StudioTests(unittest.TestCase):
     def test_studio_request_guard_blocks_cross_origin_and_rebinding(self):
         from kestrel.studio import header_hostname, request_guard
         self.assertEqual(header_hostname("[::1]:8765"), "::1")
+        self.assertEqual(header_hostname("[::1]"), "::1")
         self.assertEqual(header_hostname("localhost:8765"), "localhost")
+        # A malformed bracketed host must not be mistaken for loopback.
+        for host in ("[::1", "[::1]evil", "[::1]evil.com", "[::1]:",
+                     "127.0.0.1:port", "::1"):
+            self.assertEqual(header_hostname(host), "", host)
+            self.assertIsNotNone(request_guard({"Host": host}, True), host)
         self.assertIsNone(request_guard({"Host": "127.0.0.1:8765"}, True))
         self.assertIsNone(request_guard({"Host": "localhost:8765",
                                          "Sec-Fetch-Site": "same-origin"}, True))

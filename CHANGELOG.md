@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio's Host-header parser now rejects malformed bracketed values such as
+  `[::1]evil` or `[::1` and non-numeric ports. It used to slice at the first
+  `]` and treat those values as the loopback address. Valid hosts, including
+  `[::1]:8765`, are unchanged.
 - A malformed or absurdly large `--target-size` (for example `nope`, or a
   number above 1 PiB) now gets a clean Kestrel error with a size hint in
   every caller, including Studio jobs. `convert` used to print the bare

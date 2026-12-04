@@ -45,12 +45,30 @@ def studio_url(host: str, port: int) -> str:
 
 
 def header_hostname(value: str | None) -> str:
-    """Extract the host from a Host header, handling IPv6 brackets and ports."""
+    """Extract the host from a Host header, handling IPv6 brackets and ports.
+
+    The value is untrusted. An unclosed bracket, trailing junk after the
+    bracket or a non-numeric port returns an empty host, which never matches
+    the loopback allowlist. Slicing at the first ``]`` used to accept values
+    such as ``[::1]evil`` as the loopback address.
+    """
     host = (value or "").strip().lower()
     if host.startswith("["):
-        return host[1:].split("]", 1)[0]
-    if host.count(":") == 1:
-        return host.rsplit(":", 1)[0]
+        end = host.find("]")
+        if end < 0:
+            return ""
+        remainder = host[end + 1:]
+        if remainder.startswith(":"):
+            if not _ascii_digits(remainder[1:]):
+                return ""
+        elif remainder:
+            return ""
+        return host[1:end]
+    if ":" in host:
+        name, _, port = host.partition(":")
+        if ":" in port or not _ascii_digits(port):
+            return ""
+        return name
     return host
 
 
