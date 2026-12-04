@@ -73,10 +73,15 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertAlmostEqual(util.parse_time("0.5"), 0.5)
 
     def test_parse_time_rejects_non_finite_and_negative_values(self):
-        for value in ("9" * 400, float("inf"), float("nan"), -1,
+        for value in ("9" * 400, "9" * 400 + ":00", "1:" + "9" * 400 + ":00",
+                      "9" * 400 + ":00:00", float("inf"), float("nan"), -1,
                       "1:-30", "1:-1:00", "0:-0.5"):
-            with self.assertRaises(ValueError, msg=repr(value)[:20]):
+            with self.assertRaises(ValueError, msg=repr(value)[:20]) as caught:
                 util.parse_time(value)
+            self.assertNotIsInstance(caught.exception, OverflowError)
+        with self.assertRaises(ValueError) as caught:
+            util.parse_time("9" * 400 + ":00")
+        self.assertIn("finite number", str(caught.exception))
 
     def test_parse_size_rejects_oversized_values(self):
         for value in ("9" * 400 + "G", 1 << 60, -5):
@@ -2605,6 +2610,15 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--subtitle-file", str(subtitles), "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("subtitles=", result.stdout)
+
+    def test_huge_time_component_is_a_clean_error(self):
+        result = self.run_kestrel("trim", str(self.sample),
+                                  "-o", str(self.tmp / "huge-time.mp4"),
+                                  "--start", "9" * 400 + ":00", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("finite number", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("OverflowError", result.stderr)
 
     def test_watch_and_bench_reject_bad_intervals(self):
         result = self.run_kestrel("watch", str(self.tmp), "--once", "--interval", "0")

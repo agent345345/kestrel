@@ -113,6 +113,10 @@ FFmpeg 7.0.2 engine.
 - Timestamp components can no longer be negative. A value such as `1:-30`
   used to be accepted as 30 seconds because only the total was checked; each
   component is now validated.
+- A time whose colon-separated component is too large for a float, such as a
+  hundreds-of-digits hour field, is now refused with the finite-number
+  message. The component arithmetic used to raise `OverflowError` and print a
+  traceback instead of a usage error.
 - Batch, watch, Studio and recipe outputs are now exact paths. If a folder
   (or a symlink to one) already occupies the computed output name, the job is
   refused instead of silently writing a generated file inside that folder —

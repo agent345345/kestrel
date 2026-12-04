@@ -137,6 +137,10 @@ def parse_time(value: str | float | int) -> float:
             except ValueError:
                 raise ValueError(
                     f"cannot understand time {value!r} (try 90, 1:30 or 00:01:30)") from None
+            except OverflowError:
+                # A component can be a valid integer too large for a float;
+                # report it as non-finite rather than leaking the traceback.
+                seconds = math.inf
         elif re.fullmatch(r"(?:\d+(?:\.\d+)?\s*[hms])+", text):
             # 1h2m3.5s, 2m30s, 250ms, 90s
             seconds = 0.0
@@ -149,7 +153,12 @@ def parse_time(value: str | float | int) -> float:
             amount = float(match.group(1))
             unit = match.group(2) or "s"
             seconds = amount * {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[unit]
-    if not math.isfinite(seconds):
+    try:
+        finite = math.isfinite(seconds)
+    except OverflowError:
+        # math.isfinite converts an arbitrarily large int to float.
+        finite = False
+    if not finite:
         raise ValueError(f"cannot understand time {value!r} (use a finite number such as 90)")
     if seconds < 0:
         raise ValueError(f"cannot understand time {value!r} (time cannot be negative)")
