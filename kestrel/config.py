@@ -231,6 +231,16 @@ def validate_value(key: str, value: Any) -> Any:
     # not create a folder that differs only by invisible whitespace, and the
     # enumerated values are case-insensitive like the CLI's own choices.
     text = str(value).strip()
+    # The config file is UTF-8. A shell argument can contain bytes that are
+    # not valid UTF-8 (Python represents them as lone surrogates), and writing
+    # one would raise a low-level UnicodeEncodeError later. Refuse it here
+    # with a message that names the setting instead.
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError(
+            f"{key} must be UTF-8 text; this value contains bytes that are "
+            "not valid UTF-8") from None
     if "\x00" in text:
         raise ValueError(f"{key} must not contain a NUL character")
     # The config is TOML text. A raw newline (or other control byte) cannot be

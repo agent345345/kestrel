@@ -619,7 +619,10 @@ Enumerated values are case-insensitive and surrounding whitespace is ignored,
 so `" WEB "` becomes `web` and a pasted path cannot silently gain a trailing
 space. Config key names are trimmed too. A rejected value or unknown key exits
 `2` with a hint naming the usable range or the command that lists valid keys.
-A NUL character is refused in a config value, since it cannot be used in a
+A config value must be valid UTF-8 text: a shell argument containing bytes
+that are not UTF-8 is refused with a message naming the setting, instead of
+failing later with a codec error while saving. A NUL character is refused in
+a config value, since it cannot be used in a
 folder or host name. `studio_host`
 must be a bindable name or address: a hostname, an IPv4
 literal, or an IPv6 literal written without brackets. URLs, paths and

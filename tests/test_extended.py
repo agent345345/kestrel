@@ -492,6 +492,18 @@ class ConfigTests(unittest.TestCase):
         values = config.load(strict=False)
         self.assertEqual(values["output_dir"], config.DEFAULTS["output_dir"])
 
+    def test_unencodable_config_values_name_the_setting(self):
+        # A shell argument can carry bytes that are not UTF-8. The failure
+        # must name the setting instead of leaking a UnicodeEncodeError.
+        value = os.fsdecode(b"bad\xffpath")
+        with self.assertRaises(ValueError) as caught:
+            config.set_value("output_dir", value)
+        message = str(caught.exception)
+        self.assertIn("output_dir", message)
+        self.assertIn("UTF-8", message)
+        self.assertNotIn("codec can't encode", message)
+        self.assertFalse(self.path.exists())
+
     def test_control_characters_are_refused(self):
         for value in ("a\nb", "a\rb", "a\tb", "a\x1bb", "a\x7fb"):
             with self.assertRaises(ValueError, msg=repr(value)) as caught:

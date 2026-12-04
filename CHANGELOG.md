@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A config value containing bytes that are not valid UTF-8 (for example an
+  `output_dir` pasted from a shell with a broken byte) is refused with a
+  message naming the setting and a hint, instead of leaking Python's
+  `UnicodeEncodeError` while saving the file.
 - Deeply nested JSON no longer escapes as a `RecursionError` from caches and
   request bodies. A batch manifest or watch state file nested beyond Python's
   parser budget is treated as damaged: Kestrel warns and rebuilds it. A
