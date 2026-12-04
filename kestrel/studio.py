@@ -11,6 +11,7 @@ import mimetypes
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 import urllib.parse
@@ -637,32 +638,53 @@ class Handler(BaseHTTPRequestHandler):
             self._error("no finished media for this job", status=404)
             return
         media = Path(job.output)
-        if not media.exists():
+        try:
+            mode = media.stat().st_mode
+        except FileNotFoundError:
             self._error("output file is gone", status=404)
             return
-        size = media.stat().st_size
-        content_type = mimetypes.guess_type(media.name)[0] or "application/octet-stream"
-        parsed = None if self.command == "HEAD" else parse_byte_range(
-            self.headers.get("Range"), size)
-        if parsed and parsed[2] == 416:
-            self.send_response(416)
-            self.send_header("Content-Range", f"bytes */{size}")
+        except OSError:
+            self._error("cannot read the output file", status=404)
+            return
+        if not stat.S_ISREG(mode):
+            # A job output can be replaced by a folder, pipe or device after
+            # it finishes. Opening that as a file used to raise a 500 (or
+            # block forever on a FIFO); report it as missing media instead.
+            self._error("output is not a regular file",
+                        "the job output was replaced; encode the file again", status=404)
+            return
+        try:
+            handle = open(media, "rb")
+        except OSError:
+            self._error("output file is gone", status=404)
+            return
+        with handle:
+            try:
+                size = os.fstat(handle.fileno()).st_size
+            except OSError:
+                self._error("output file is gone", status=404)
+                return
+            content_type = mimetypes.guess_type(media.name)[0] or "application/octet-stream"
+            parsed = None if self.command == "HEAD" else parse_byte_range(
+                self.headers.get("Range"), size)
+            if parsed and parsed[2] == 416:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            start, end, status = parsed or (0, size - 1, 200)
+            length = max(0, end - start + 1)
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Length", "0")
+            self.send_header("Content-Length", str(length))
+            if status == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.end_headers()
-            return
-        start, end, status = parsed or (0, size - 1, 200)
-        length = max(0, end - start + 1)
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(length))
-        if status == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.end_headers()
-        if self.command == "HEAD":
-            return
-        with open(media, "rb") as handle:
+            if self.command == "HEAD":
+                return
             handle.seek(start)
             remaining = length
             while remaining > 0:

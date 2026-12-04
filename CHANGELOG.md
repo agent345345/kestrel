@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio's media endpoint now reports an output that was replaced by a folder,
+  pipe or device as `404 output is not a regular file` instead of opening it and
+  returning a server error (or blocking forever on a FIFO). A normal output is
+  still served with byte-range support.
 - Input paths that name an existing file are now used literally. A quoted path
   such as `take[1].mp4` used to be treated as a glob and could silently select
   `take1.mp4`, so `probe`, `convert`, `trim`, `gif`, `thumb`, `audio`, `concat`

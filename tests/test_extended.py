@@ -945,6 +945,50 @@ class StudioRequestTests(unittest.TestCase):
         # Non-ASCII numerals are not byte offsets.
         self.assertIsNone(parse_byte_range("bytes=１２-", 100))
 
+    def test_media_endpoint_refuses_a_replaced_folder(self):
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from kestrel.studio import Handler, Job
+
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-media-") as raw:
+            folder = Path(raw)
+            media = folder / "output.mp4"
+            media.write_bytes(b"kestrel-media")
+            job = Job(id="abc123", input=str(folder / "input.mp4"),
+                      name="input.mp4", output=str(media), preset="web",
+                      quality="balanced", status="done")
+
+            class FakeStudio:
+                def get(self, job_id):
+                    return job if job_id == job.id else None
+
+            handler = type("BoundHandler", (Handler,),
+                           {"studio": FakeStudio(), "loopback_only": True})
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/api/jobs/{job.id}/media"
+                with urllib.request.urlopen(url, timeout=10) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.read(), b"kestrel-media")
+                # The output existed when the job finished but was replaced
+                # by a folder before the browser asked for it.
+                media.unlink()
+                media.mkdir()
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(url, timeout=10)
+                error = caught.exception
+                self.assertEqual(error.code, 404)
+                payload = json.loads(error.read())
+                error.close()
+                self.assertIn("not a regular file", payload["error"])
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
     def test_json_body_rejects_oversized_integer_as_bad_request(self):
         from kestrel.studio import Handler
         handler = object.__new__(Handler)

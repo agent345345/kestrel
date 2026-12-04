@@ -597,7 +597,10 @@ name inside the inbox, and a duplicate name gets `(2)`, `(3)` and so on
 instead of overwriting the earlier upload. The file list shows names as plain
 text, so a file called `<img onerror=...>.mp4` cannot run script in the page.
 Interrupted uploads are removed instead of being left as partial media files,
-and Ctrl-C stops the active encode and cancels queued jobs.
+and Ctrl-C stops the active encode and cancels queued jobs. Downloading a
+finished job requires its output to still be a regular file: if the path was
+replaced by a folder, pipe or device, Studio reports a 404 instead of a server
+error or a blocked request.
 
 ## completion
 
