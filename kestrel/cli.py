@@ -114,6 +114,20 @@ def _path_value(text: str) -> str:
     return text
 
 
+def _time_value(text: str) -> str:
+    """Reject an empty timestamp instead of acting as if the flag was absent."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("time must not be empty")
+    return text
+
+
+def _nonempty_value(text: str) -> str:
+    """Reject an empty text option that would otherwise fall back silently."""
+    if not text.strip():
+        raise argparse.ArgumentTypeError("value must not be empty")
+    return text
+
+
 def _host_value(text: str) -> str:
     """Reject a blank host, which would otherwise bind every interface."""
     if not text.strip() or any(character.isspace() for character in text):
@@ -161,14 +175,16 @@ def build_parser() -> argparse.ArgumentParser:
                        help="quality target (default: balanced)")
         p.add_argument("--codec", help="override the video encoder, e.g. libx265")
         p.add_argument("--crf", type=int, help="override quality with an explicit CRF")
-        p.add_argument("--resolution", help="cap resolution: 1080p, 720p, 4k or 1280x720")
+        p.add_argument("--resolution", type=_nonempty_value,
+                       help="cap resolution: 1080p, 720p, 4k or 1280x720")
         p.add_argument("--fps", type=float, help="output frame rate")
         p.add_argument("--audio-codec", help="override the audio encoder, e.g. libopus")
         p.add_argument("--audio-bitrate", help="audio bitrate, e.g. 192k")
         p.add_argument("--no-audio", action="store_true", help="drop audio")
-        p.add_argument("--start", help="start timestamp (90, 1:30, 00:01:30.5)")
-        p.add_argument("--end", help="end timestamp")
-        p.add_argument("--duration", help="duration to keep")
+        p.add_argument("--start", type=_time_value,
+                       help="start timestamp (90, 1:30, 00:01:30.5)")
+        p.add_argument("--end", type=_time_value, help="end timestamp")
+        p.add_argument("--duration", type=_time_value, help="duration to keep")
         p.add_argument("--target-size", help="aim for a file size, e.g. 25M (2-pass)")
         p.add_argument("--target-bitrate", help="aim for a video bitrate, e.g. 4M")
         p.add_argument("--two-pass", action="store_true", help="force 2-pass for target bitrate")
@@ -188,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--strip-metadata", action="store_true", help="remove tags and chapters")
         p.add_argument("--faststart", action=argparse.BooleanOptionalAction, default=None,
                        help="web-friendly MP4 layout (on by default for MP4)")
-        p.add_argument("--at", help="timestamp for a thumbnail")
+        p.add_argument("--at", type=_time_value, help="timestamp for a thumbnail")
         p.add_argument("-f", "--force", action="store_true", help="replace an existing output")
         p.add_argument("--dry-run", action="store_true", help="print the engine command; do not encode")
         p.add_argument("--explain", action="store_true", help="explain the plan and the flags")
@@ -211,9 +227,9 @@ def build_parser() -> argparse.ArgumentParser:
             description="Cut media without re-encoding by default; use --reencode for exact frames.")
     p.add_argument("inputs", nargs="+", metavar="INPUT")
     p.add_argument("-o", "--output", type=_path_value, help="output file (or folder)")
-    p.add_argument("--start", help="start timestamp")
-    p.add_argument("--end", help="end timestamp")
-    p.add_argument("--duration", help="duration to keep")
+    p.add_argument("--start", type=_time_value, help="start timestamp")
+    p.add_argument("--end", type=_time_value, help="end timestamp")
+    p.add_argument("--duration", type=_time_value, help="duration to keep")
     p.add_argument("--reencode", action="store_true", help="re-encode instead of stream copy")
     p.add_argument("-p", "--preset", default="auto", help="preset for --reencode")
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
@@ -228,9 +244,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("gif", help="make a smooth, palette-optimised GIF")
     p.add_argument("input", metavar="INPUT")
     p.add_argument("-o", "--output", type=_path_value)
-    p.add_argument("--start")
-    p.add_argument("--end")
-    p.add_argument("--duration")
+    p.add_argument("--start", type=_time_value)
+    p.add_argument("--end", type=_time_value)
+    p.add_argument("--duration", type=_time_value)
     p.add_argument("--fps", type=float, default=12)
     p.add_argument("--width", type=int, default=720)
     p.add_argument("--colors", type=int, default=256)
@@ -246,9 +262,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("thumb", help="grab a still or build a contact sheet")
     p.add_argument("input", metavar="INPUT")
     p.add_argument("-o", "--output", type=_path_value)
-    p.add_argument("--at", help="timestamp (default: 10%% of the clip)")
+    p.add_argument("--at", type=_time_value, help="timestamp (default: 10%% of the clip)")
     p.add_argument("--grid", nargs="?", const="3x3", help="contact sheet, e.g. 3x3 or 9")
-    p.add_argument("--every", help="seconds between contact-sheet frames (implies --grid)")
+    p.add_argument("--every", type=_time_value, help="seconds between contact-sheet frames (implies --grid)")
     p.add_argument("--width", type=int, default=480, help="tile/frame width")
     p.add_argument("--smart", action="store_true", help="pick scene changes for the contact sheet")
     p.add_argument("-f", "--force", action="store_true")
@@ -271,9 +287,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="target loudness (default -16; implies --normalize)")
     p.add_argument("--channels", type=int, help="output channel count")
     p.add_argument("--sample-rate", type=int, help="output sample rate")
-    p.add_argument("--start")
-    p.add_argument("--end")
-    p.add_argument("--duration")
+    p.add_argument("--start", type=_time_value)
+    p.add_argument("--end", type=_time_value)
+    p.add_argument("--duration", type=_time_value)
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")
@@ -360,7 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("input", metavar="INPUT")
     p.add_argument("--presets", nargs="+", default=["preview", "web", "archive"])
     p.add_argument("--seconds", type=float, default=3.0)
-    p.add_argument("--resolution")
+    p.add_argument("--resolution", type=_nonempty_value)
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("--json", action="store_true")
     p.add_argument("--quiet", action="store_true")

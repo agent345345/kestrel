@@ -103,6 +103,9 @@ def _resolution_override(value: str) -> tuple[int, int] | None:
     if not isinstance(value, str):
         raise KestrelError("resolution must be text such as 1080p or 1280x720")
     text = value.lower().strip().replace("×", "x")
+    if not text:
+        raise KestrelError("resolution needs a value, such as 1080p",
+                          "give a name such as 720p, or pixels such as 1280x720")
     names = {"480p": (854, 480), "720p": (1280, 720), "1080p": (1920, 1080),
              "1440p": (2560, 1440), "4k": (3840, 2160), "2160p": (3840, 2160)}
     if text in names:
@@ -124,13 +127,24 @@ def _resolution_override(value: str) -> tuple[int, int] | None:
                       "try 1080p, 720p, 1280x720 or 4k")
 
 
+def _time_arg(value: str | float | int, flag: str) -> float:
+    """Parse a time option, refusing a blank value that would silently vanish."""
+    if not str(value).strip():
+        raise KestrelError(f"{flag} needs a time value",
+                          "use 90, 1:30, 00:01:30 or 2m30s")
+    try:
+        return parse_time(value)
+    except ValueError as exc:
+        raise KestrelError(str(exc), f"check the value after {flag}") from None
+
+
 def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
     if opts.end is not None and opts.duration is not None:
         raise KestrelError("--end and --duration cannot be combined",
                           "use --end for a stop time, or --duration for a length")
-    start = parse_time(opts.start) if opts.start else 0.0
-    duration = parse_time(opts.duration) if opts.duration else None
-    end = parse_time(opts.end) if opts.end else None
+    start = _time_arg(opts.start, "--start") if opts.start is not None else 0.0
+    duration = _time_arg(opts.duration, "--duration") if opts.duration is not None else None
+    end = _time_arg(opts.end, "--end") if opts.end is not None else None
     args: list[str] = []
     if start:
         args += ["-ss", f"{start:.6f}"]
@@ -403,6 +417,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         normalised["fps"] = fps
     if normalised:
         opts = replace(opts, **normalised)
+    if opts.resolution is not None:
+        _resolution_override(opts.resolution)
+    if opts.at is not None:
+        _time_arg(opts.at, "--at")
     if preset.name == "auto":
         preset = resolve_auto(engine, input_path, opts)
     if opts.crf is not None:

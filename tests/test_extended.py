@@ -1908,7 +1908,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("bench", str(self.sample), "--seconds", "0.1",
                                   "--resolution", "")
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("needs a value", result.stderr)
+        self.assertIn("must not be empty", result.stderr)
         result = self.run_kestrel("bench", str(self.sample), "--seconds", "0.1",
                                   "--resolution", "0x0")
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -3166,6 +3166,45 @@ class ExtendedEndToEndTests(unittest.TestCase):
             needle = "host must be" if "--host" in case else "must not be empty"
             self.assertIn(needle, result.stderr, case)
             self.assertNotIn("Traceback", result.stderr, case)
+
+    def test_empty_time_and_resolution_values_are_refused(self):
+        output = str(self.tmp / "empty-value.mp4")
+        cases = [
+            ("convert", str(self.sample), "-o", output, "--start", ""),
+            ("convert", str(self.sample), "-o", output, "--end", ""),
+            ("convert", str(self.sample), "-o", output, "--duration", ""),
+            ("convert", str(self.sample), "-o", output, "--at", ""),
+            ("convert", str(self.sample), "-o", output, "--resolution", ""),
+            ("trim", str(self.sample), "-o", output, "--start", ""),
+            ("gif", str(self.sample), "-o", str(self.tmp / "empty.gif"),
+             "--duration", ""),
+            ("audio", str(self.sample), "-o", str(self.tmp / "empty.m4a"),
+             "--end", ""),
+            ("thumb", str(self.sample), "-o", str(self.tmp / "empty.jpg"),
+             "--at", ""),
+            ("thumb", str(self.sample), "-o", str(self.tmp / "empty.jpg"),
+             "--every", ""),
+            ("bench", str(self.sample), "--seconds", "0.1", "--resolution", ""),
+        ]
+        for case in cases:
+            result = self.run_kestrel(*case)
+            self.assertEqual(result.returncode, 2, case)
+            self.assertIn("must not be empty", result.stderr, case)
+            self.assertNotIn("Traceback", result.stderr, case)
+
+    def test_recipe_refuses_blank_time_and_resolution_fields(self):
+        for field, needle in (("start", "needs a time value"),
+                              ("resolution", "needs a value")):
+            recipe = self.tmp / f"blank-{field}.json"
+            recipe.write_text(json.dumps({
+                "input": str(self.sample),
+                "steps": [{"op": "convert", field: "",
+                           "output": str(self.tmp / f"blank-{field}.mp4")}],
+            }))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(needle, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
 
     def test_recipe_engine_step_appends_output_once(self):
         from kestrel import recipe as recipe_mod

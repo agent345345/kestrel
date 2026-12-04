@@ -27,6 +27,7 @@ from .convert import (
     _execute,
     _parse_bitrate,
     _resolution_override,
+    _time_arg,
     _valid_bitrate,
     _valid_lufs,
     build_plan,
@@ -107,9 +108,9 @@ def _window(start: str | None, end: str | None, duration: str | None) -> tuple[f
     if end is not None and duration is not None:
         raise KestrelError("--end and --duration cannot be combined",
                           "use --end for a stop time, or --duration for a length")
-    start_s = parse_time(start) if start else 0.0
-    duration_s = parse_time(duration) if duration else None
-    end_s = parse_time(end) if end else None
+    start_s = _time_arg(start, "--start") if start is not None else 0.0
+    duration_s = _time_arg(duration, "--duration") if duration is not None else None
+    end_s = _time_arg(end, "--end") if end is not None else None
     if duration_s is None and end_s is not None:
         duration_s = max(0.0, end_s - start_s)
     if duration_s is not None and duration_s <= 0:
@@ -462,6 +463,10 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
           probe_info: dict | None = None) -> int:
     if not (16 <= opts.width <= 3840):
         raise KestrelError("--width must be between 16 and 3840 pixels")
+    if opts.at is not None:
+        _time_arg(opts.at, "--at")
+    if opts.every is not None:
+        _time_arg(opts.every, "--every")
     if opts.at and (opts.grid or opts.every or opts.smart):
         raise KestrelError("--at does not apply to a contact sheet",
                           "drop --at, or use one frame without --grid/--every/--smart")
