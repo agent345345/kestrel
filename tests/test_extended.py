@@ -2143,6 +2143,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, name)
             self.assertNotIn("Traceback", result.stderr, name)
             self.assertIn("kestrel: error", result.stderr, name)
+            self.assertIn("hint:", result.stderr, name)
+
+    def test_recipe_type_rejections_explain_the_format(self):
+        cases = (
+            ({"input": str(self.sample),
+              "steps": [{"op": "convert", "output": "x.mp4",
+                         "faststart": "yes"}]},
+             "use true or false without quotes"),
+            ({"input": str(self.sample), "steps": [42]},
+             "use a JSON object with an op"),
+            ({"input": str(self.sample),
+              "steps": [{"op": "engine", "output": "x.mp4", "args": "x"}]},
+             "use a JSON list of strings or numbers"),
+            ({"input": str(self.sample),
+              "steps": [{"op": "engine", "output": "x.mp4", "args": []}]},
+             "give the engine command a flag"),
+            ({"input": str(self.sample),
+              "steps": [{"op": "engine", "args": ["-version"]}]},
+             "add an `output` file path"),
+            ({"steps": [{"op": "convert", "input": "definitely-gone.mp4"}]},
+             "check the path relative to the recipe"),
+        )
+        for index, (payload, hint) in enumerate(cases):
+            recipe = self.tmp / f"bad-shape-{index}.json"
+            recipe.write_text(json.dumps(payload))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, (index, result.stderr))
+            self.assertIn("hint:", result.stderr, index)
+            self.assertIn(hint, result.stderr, index)
+            self.assertNotIn("Traceback", result.stderr, index)
 
     def test_recipe_refuses_absurd_json_integers_cleanly(self):
         recipe = self.tmp / "huge-int.json"

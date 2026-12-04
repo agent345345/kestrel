@@ -77,9 +77,11 @@ Intermediate files belong in `$work`.
 
 Each step is an object with an `op` and the fields that operation accepts.
 Unknown fields are refused, so a misspelled option cannot be silently ignored
-and leave the step running with a default. Numeric fields must be finite
-numbers; an absurdly large value is refused with a clear message instead of
-crashing the run.
+and leave the step running with a default. A field of the wrong JSON type also
+fails with a hint showing the expected shape (`"quote the path as a JSON
+string"`, `"use true or false without quotes"`, or a list example). Numeric
+fields must be finite numbers; an absurdly large value is refused with a clear
+message instead of crashing the run.
 
 ### `convert`
 

@@ -81,7 +81,8 @@ def _step_string(step: dict, index: int, key: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise KestrelError(f"step {index}: `{key}` must be a string")
+        raise KestrelError(f"step {index}: `{key}` must be a string",
+                          "quote the value as a JSON string")
     if not value.strip():
         raise KestrelError(
             f"step {index}: `{key}` must not be empty",
@@ -97,8 +98,10 @@ def _step_number(step: dict, index: int, key: str, default=None, whole: bool = F
         # None and crash.
         return default
     kind = "a whole number" if whole else "a number"
+    example = "3" if whole else "24"
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        raise KestrelError(f"step {index}: `{key}` must be {kind}")
+        raise KestrelError(f"step {index}: `{key}` must be {kind}",
+                          f"use a JSON number such as {example}")
     try:
         if whole:
             number = float(value)
@@ -112,15 +115,18 @@ def _step_number(step: dict, index: int, key: str, default=None, whole: bool = F
         return float(value)
     except OverflowError:
         raise KestrelError(
-            f"step {index}: `{key}` is too large for a media setting") from None
+            f"step {index}: `{key}` is too large for a media setting",
+            f"choose a smaller value such as {example}") from None
     except (TypeError, ValueError):
-        raise KestrelError(f"step {index}: `{key}` must be {kind}") from None
+        raise KestrelError(f"step {index}: `{key}` must be {kind}",
+                          f"use a JSON number such as {example}") from None
 
 
 def _step_bool(step: dict, index: int, key: str, default: bool = False) -> bool:
     value = step.get(key, default)
     if not isinstance(value, bool):
-        raise KestrelError(f"step {index}: `{key}` must be true or false")
+        raise KestrelError(f"step {index}: `{key}` must be true or false",
+                          "use true or false without quotes")
     return value
 
 
@@ -129,7 +135,8 @@ def _step_string_list(step: dict, index: int, key: str) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
-        raise KestrelError(f"step {index}: `{key}` must be a list of strings")
+        raise KestrelError(f"step {index}: `{key}` must be a list of strings",
+                          'use a JSON list such as ["key=value"]')
     return value
 
 
@@ -190,7 +197,8 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
         # Make relative paths relative to the recipe, not the caller's cwd.
         for key in ("input", "output"):
             if key in recipe and recipe[key] is not None and not isinstance(recipe[key], str):
-                raise KestrelError(f"recipe `{key}` must be a path string")
+                raise KestrelError(f"recipe `{key}` must be a path string",
+                                  "quote the path as a JSON string")
             if key in recipe and isinstance(recipe[key], str):
                 if not recipe[key].strip():
                     raise KestrelError(
@@ -261,11 +269,14 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
         for index, raw_step in enumerate(steps, 1):
             step = _expand(raw_step, variables)
             if not isinstance(step, dict):
-                raise KestrelError(f"step {index} is not an object")
+                raise KestrelError(f"step {index} is not an object",
+                                  'use a JSON object with an op, such as {"op": "convert"}')
             if step.get("input") is not None and not isinstance(step.get("input"), str):
-                raise KestrelError(f"step {index}: `input` must be a path string")
+                raise KestrelError(f"step {index}: `input` must be a path string",
+                                  "quote the path as a JSON string")
             if step.get("output") is not None and not isinstance(step.get("output"), str):
-                raise KestrelError(f"step {index}: `output` must be a path string")
+                raise KestrelError(f"step {index}: `output` must be a path string",
+                                  "quote the path as a JSON string")
             for key, hint in (
                 ("input", "give a file path, or omit it to reuse the previous output"),
                 ("output", "give a file path, or omit it for a generated name"),
@@ -297,7 +308,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 # source's probe report instead of demanding the file now.
                 step_info = last_info
             else:
-                raise KestrelError(f"step {index} input does not exist: {input_path}")
+                raise KestrelError(
+                    f"step {index} input does not exist: {input_path}",
+                    "check the path relative to the recipe, or use a previous "
+                    "step's output")
             last_info = step_info
             output = step.get("output")
             if output is None and index == len(steps) and default_output:
@@ -345,7 +359,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     force=True, dry_run=dry_run, quiet=True, progress="none",
                 )
                 if opts.faststart is not None and not isinstance(opts.faststart, bool):
-                    raise KestrelError(f"step {index}: `faststart` must be true or false")
+                    raise KestrelError(f"step {index}: `faststart` must be true or false",
+                                      "use true or false without quotes")
                 from .presets import get
                 try:
                     preset = get(opts.preset)
@@ -434,11 +449,14 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             elif op == "engine":
                 raw = step.get("args")
                 if not isinstance(raw, list):
-                    raise KestrelError(f"step {index}: engine steps need an `args` list")
+                    raise KestrelError(f"step {index}: engine steps need an `args` list",
+                                      "use a JSON list of strings or numbers")
                 if not raw:
-                    raise KestrelError(f"step {index}: engine steps need at least one argument")
+                    raise KestrelError(f"step {index}: engine steps need at least one argument",
+                                      "give the engine command a flag such as -version")
                 if not output:
-                    raise KestrelError(f"step {index}: engine steps need an `output`")
+                    raise KestrelError(f"step {index}: engine steps need an `output`",
+                                      "add an `output` file path to the engine step")
                 guard_output(output, index)
                 from .commands import _atomic_run
                 duration = step_info.get("duration") or 0

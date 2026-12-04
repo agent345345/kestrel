@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Recipe type errors now carry a hint describing the expected JSON shape:
+  quoted strings for paths and names, `true`/`false` for booleans, a list for
+  `metadata`, and a list of strings or numbers for engine `args`. Missing
+  engine outputs and missing step inputs also say what to add or check.
 - GIF colours, GIF frame rate and GIF/thumbnail width rejections now carry a
   hint naming the usable range or an example value. `--rotate`, `--flip` and
   a conversion `--fps` rejection do the same when reached through recipes or
