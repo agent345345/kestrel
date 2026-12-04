@@ -2258,15 +2258,53 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
                 "-lavfi", lavfi, "-f", "null", "-"]
         try:
             result = engine.run(args, progress=False)
-            data = json.loads(log_path.read_text(encoding="utf-8"))
-            pooled = data.get("pooled_metrics") or {}
+            try:
+                text = log_path.read_text(encoding="utf-8")
+            except OSError:
+                raise KestrelError(
+                    "the engine did not write a VMAF report",
+                    "try `--metric ssim` or `--metric psnr`; if this keeps "
+                    "happening, reinstall Kestrel") from None
+            try:
+                data = json.loads(text)
+            except ValueError:
+                raise KestrelError(
+                    "the engine wrote an unreadable VMAF report",
+                    "try `--metric ssim` or `--metric psnr`; if this keeps "
+                    "happening, reinstall Kestrel") from None
+            if not isinstance(data, dict):
+                raise KestrelError(
+                    "the engine wrote an unreadable VMAF report",
+                    "try `--metric ssim` or `--metric psnr`; if this keeps "
+                    "happening, reinstall Kestrel")
+            pooled = data.get("pooled_metrics")
+            pooled = pooled if isinstance(pooled, dict) else {}
             vmaf = pooled.get("vmaf") or pooled.get("VMAF") or {}
+            if not isinstance(vmaf, dict):
+                vmaf = {}
             score = vmaf.get("mean")
-            if score is None and data.get("frames"):
-                scores = [frame.get("metrics", {}).get("vmaf") for frame in data["frames"]]
-                scores = [value for value in scores if value is not None]
+            report_frames = data.get("frames")
+            report_frames = report_frames if isinstance(report_frames, list) else []
+            if score is None and report_frames:
+                scores = []
+                for frame in report_frames:
+                    metrics = frame.get("metrics") if isinstance(frame, dict) else None
+                    value = metrics.get("vmaf") if isinstance(metrics, dict) else None
+                    try:
+                        scores.append(float(value))
+                    except (TypeError, ValueError):
+                        continue
+                scores = [value for value in scores if not math.isnan(value)]
                 score = sum(scores) / len(scores) if scores else None
-            frames = len(data.get("frames") or [])
+            frames = len(report_frames)
+            if score is not None:
+                try:
+                    score = float(score)
+                except (TypeError, ValueError):
+                    score = None
+                else:
+                    if math.isnan(score):
+                        score = None
         finally:
             try:
                 if log_path:

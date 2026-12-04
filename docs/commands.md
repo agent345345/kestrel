@@ -499,8 +499,10 @@ another still image, but mixing a one-frame image with a timed clip is refused
 because the score would only cover the opening frames. `auto` uses VMAF when the
 engine has
 libvmaf, otherwise SSIM. When the durations differ, only the shared window is
-compared and the result says so rather than producing a meaningless score.
-Scores are interpreted as:
+compared and the result says so rather than producing a meaningless score. If
+the engine finishes without writing a readable VMAF report, the comparison
+fails with a clear error that suggests `--metric ssim` or `--metric psnr`
+instead of exposing a parser or file error. Scores are interpreted as:
 
 | Metric | Transparent | Good | Visible loss |
 |---|---|---|---|

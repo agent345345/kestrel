@@ -253,6 +253,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `compare --metric vmaf` now reports a missing or malformed engine report as a
+  clean error that suggests SSIM or PSNR, instead of a Python traceback or a
+  bare JSON parser message. Odd report shapes and non-numeric scores are
+  treated as no score rather than crashing.
 - `--force` no longer replaces a named pipe, socket or device at the output
   path. Only ordinary files are overwritten, so a live special file cannot be
   silently unlinked by a conversion.

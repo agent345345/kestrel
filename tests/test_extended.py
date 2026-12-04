@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -4351,6 +4352,38 @@ class ExtendedEndToEndTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertIn("durations differ", payload.get("note", ""))
         self.assertGreater(payload["score"], 0.5)
+
+    def test_compare_reports_a_broken_vmaf_report(self):
+        if not self.engine.has_filter("libvmaf"):
+            self.skipTest("this engine has no libvmaf filter")
+        for label, damage, expected in (
+            ("missing", 'rm -f "$path"', "did not write a VMAF report"),
+            ("malformed", "printf 'not json\\n' > \"$path\"",
+             "unreadable VMAF report"),
+        ):
+            wrapper = self.tmp / f"vmaf-{label}-engine"
+            wrapper.write_text(
+                "#!/bin/sh\n"
+                f"{shlex.quote(str(self.engine.path))} \"$@\"\n"
+                "rc=$?\n"
+                "for arg in \"$@\"; do\n"
+                "    case \"$arg\" in\n"
+                "        *log_path=*)\n"
+                "            path=${arg#*log_path=}\n"
+                "            path=${path%%:*}\n"
+                f"            {damage}\n"
+                "            ;;\n"
+                "    esac\n"
+                "done\n"
+                "exit $rc\n")
+            wrapper.chmod(0o755)
+            result = self.run_kestrel("compare", str(self.sample), str(self.sample),
+                                      "--metric", "vmaf",
+                                      env={"KESTREL_ENGINE": str(wrapper)})
+            self.assertEqual(result.returncode, 2, (label, result.stderr))
+            self.assertIn(expected, result.stderr, label)
+            self.assertIn("--metric ssim", result.stderr, label)
+            self.assertNotIn("Traceback", result.stderr, label)
 
     def test_bitrate_targets_are_bounded_and_honoured_for_audio(self):
         for option, value, needle in (
