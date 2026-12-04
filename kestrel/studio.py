@@ -480,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         try:
             if path in ("/", "/index.html"):
                 self._serve_index()
@@ -623,6 +623,9 @@ class Handler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
     def _serve_browse(self, query: dict) -> None:
+        if "dir" in query and not (query.get("dir") or [""])[0].strip():
+            raise KestrelError("folder path must not be empty",
+                              "omit dir to list your home folder")
         requested = (query.get("dir") or [""])[0]
         base = Path(requested).expanduser() if requested else Path.home()
         if not base.is_dir():
@@ -636,10 +639,19 @@ class Handler(BaseHTTPRequestHandler):
                 if item.is_dir():
                     entries.append({"name": item.name, "path": str(item), "type": "dir"})
                 elif item.suffix.lower() in ALLOWED_EXTENSIONS:
+                    try:
+                        size = item.stat().st_size
+                    except OSError:
+                        # A broken symlink or a file removed mid-listing must
+                        # not make the whole folder unreadable.
+                        continue
                     entries.append({"name": item.name, "path": str(item), "type": "file",
-                                    "size": item.stat().st_size})
+                                    "size": size})
         except PermissionError:
             self._error("permission denied", status=403)
+            return
+        except OSError as exc:
+            self._error(f"cannot read folder: {exc.strerror or exc}", status=400)
             return
         self._json({"dir": str(base), "parent": str(base.parent), "entries": entries})
 

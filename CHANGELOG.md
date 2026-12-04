@@ -38,6 +38,9 @@ FFmpeg 7.0.2 engine.
 - A NUL character (`\u0000`) in a recipe is refused with a clear message before
   any step runs, instead of surfacing as `embedded null byte` or an `lstat`
   error midway through the pipeline. Config values refuse NUL as well.
+- The Studio folder browser skips a broken symlink or a file removed
+  mid-listing instead of returning a 500 for the whole folder, and an
+  explicitly blank `dir` query is refused instead of listing the home folder.
 - `convert --log` now checks the destination before encoding: a folder path or
   a parent that is a file exits with a clear error instead of raising a
   traceback after the media has been written.

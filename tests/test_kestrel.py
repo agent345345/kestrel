@@ -453,6 +453,33 @@ class StudioTests(unittest.TestCase):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
 
+    def test_studio_browse_skips_broken_entries(self):
+        from kestrel import studio
+        directory = Path(tempfile.mkdtemp(prefix="kestrel-studio-browse-"))
+        try:
+            (directory / "clip.mp4").write_bytes(b"data")
+            (directory / "sub").mkdir()
+            os.symlink(directory / "missing.mp4", directory / "broken.mp4")
+            handler = object.__new__(studio.Handler)
+            handler.studio = studio.Studio(None, directory)
+            sent = {}
+            handler._error = lambda message, hint="", status=400: sent.update(
+                error=message, status=status)
+            handler._json = lambda payload, status=200: sent.update(
+                payload=payload, status=status)
+            handler._serve_browse({"dir": [str(directory)]})
+            self.assertEqual(sent["status"], 200, sent)
+            names = [entry["name"] for entry in sent["payload"]["entries"]]
+            self.assertIn("clip.mp4", names)
+            self.assertIn("sub", names)
+            self.assertNotIn("broken.mp4", names)
+            from kestrel.engine import KestrelError
+            with self.assertRaises(KestrelError) as caught:
+                handler._serve_browse({"dir": ["  "]})
+            self.assertIn("must not be empty", caught.exception.message)
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+
     def test_interrupted_upload_removes_partial_file(self):
         from kestrel import studio
         from kestrel.engine import KestrelError
