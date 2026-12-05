@@ -447,7 +447,8 @@ def _stream_copy_window_problem(info: dict, suffix: str) -> str | None:
 
 
 def trim(engine: Engine, opts: TrimOptions, palette: Palette,
-         probe_info: dict | None = None) -> int:
+         probe_info: dict | None = None,
+         warnings_out: list[str] | None = None) -> int:
     if opts.copy and (opts.preset not in (None, "auto")
                       or opts.quality not in (None, "balanced")):
         raise KestrelError("--preset and --quality only apply with --reencode",
@@ -570,6 +571,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                            "commands": [engine.build_command(args)]}
                 if chapter_warning:
                     planned["warnings"] = [chapter_warning]
+                    if warnings_out is not None:
+                        warnings_out.append(chapter_warning)
                 results.append(planned)
                 continue
             _atomic_run(engine, args, output, total_us, palette, opts.force,
@@ -587,6 +590,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 preset = resolve_auto(engine, input_path, conv)
                 conv.preset = preset.name
             plan = build_plan(engine, input_path, preset, conv)
+            if warnings_out is not None:
+                warnings_out.extend(plan.warnings)
             result = _execute(engine, plan, conv, palette, silent=opts.quiet or opts.json)
             if plan.warnings and not opts.json and not opts.quiet:
                 for message in plan.warnings:
@@ -603,6 +608,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                                    start, info)
         if chapter_warning:
             report["warnings"] = [chapter_warning, *report.get("warnings", ())]
+        if warnings_out is not None:
+            warnings_out.extend(report.get("warnings", ()))
         result.update(report)
         for message in report.get("warnings", ()):
             if not opts.quiet:
@@ -1389,7 +1396,8 @@ AUDIO_TRACK_TAG_CONTAINERS = {
 
 
 def audio(engine: Engine, opts: AudioOptions, palette: Palette,
-          probe_info: dict | None = None) -> int:
+          probe_info: dict | None = None,
+          warnings_out: list[str] | None = None) -> int:
     _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
     if opts.track is not None:
         if isinstance(opts.track, bool) or not isinstance(opts.track, int) or opts.track < 1:
@@ -1458,6 +1466,8 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
                 f"{input_path.name} track {track} has "
                 f"{' and '.join(lost)} that {suffix} cannot store; use .ogg "
                 "or .opus to keep per-track labels")
+        if warnings_out is not None:
+            warnings_out.extend(warnings)
         file_bitrate = bitrate
         if opts.target_size:
             target_bytes = parse_size(opts.target_size)

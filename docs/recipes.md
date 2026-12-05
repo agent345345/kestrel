@@ -153,7 +153,10 @@ deliverable.
 
 Steps run in order and stop at the first failure. Each step is atomic, so
 already-completed deliverables remain valid. `--dry-run` validates paths and
-prints commands without writing anything.
+prints commands without writing anything. Warnings are not swallowed: when a
+step has to drop chapter markers or per-track labels, the message is printed
+during a normal run and attached to that step as `warnings` in `--json`
+output. A dry run previews warnings whose loss is already known.
 
 ## Examples
 

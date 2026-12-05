@@ -463,6 +463,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if not output:
                     output = input_path.with_suffix(".m4a")
                 guard_output(output, index)
+                step_warnings: list[str] = []
                 opts = AudioOptions(inputs=[input_path], output=output,
                                     codec=step.get("codec"), bitrate=step.get("bitrate"),
                                     target_size=step.get("target_size"),
@@ -475,13 +476,20 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                     start=step.get("start"), end=step.get("end"),
                                     duration=step.get("duration"), force=True, dry_run=dry_run,
                                     json=False, quiet=step_quiet, progress="none")
-                commands.audio(engine, opts, palette, probe_info=step_info)
+                commands.audio(engine, opts, palette, probe_info=step_info,
+                               warnings_out=step_warnings)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
+                if step_warnings:
+                    result["warnings"] = step_warnings
+                    if not quiet and not as_json:
+                        for message in step_warnings:
+                            print(f"  {palette.amber('warning:')} {message}")
                 previous = output
             elif op == "trim":
                 if not output:
                     output = input_path.with_name(f"{input_path.stem}-trim{input_path.suffix}")
                 guard_output(output, index)
+                step_warnings: list[str] = []
                 opts = TrimOptions(inputs=[input_path], output=output, start=step.get("start"),
                                    end=step.get("end"), duration=step.get("duration"),
                                    copy=_step_bool(step, index, "copy", True),
@@ -489,8 +497,14 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                    quality=_step_string(step, index, "quality") or "balanced",
                                    force=True, dry_run=dry_run, json=False,
                                    quiet=step_quiet, progress="none")
-                commands.trim(engine, opts, palette, probe_info=step_info)
+                commands.trim(engine, opts, palette, probe_info=step_info,
+                              warnings_out=step_warnings)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
+                if step_warnings:
+                    result["warnings"] = step_warnings
+                    if not quiet and not as_json:
+                        for message in step_warnings:
+                            print(f"  {palette.amber('warning:')} {message}")
                 previous = output
             elif op == "engine":
                 raw = step.get("args")

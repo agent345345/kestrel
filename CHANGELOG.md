@@ -614,6 +614,11 @@ FFmpeg 7.0.2 engine.
   the warning is included in `--json` output. Stream-copy `trim` with a window
   and stream-copy `split` now warn when chapters are dropped and report it in
   JSON instead of relying on the documentation alone.
+- Recipe `audio` and `trim` steps no longer swallow warnings. Those commands
+  run quietly inside a recipe, so chapter drops and per-track label losses
+  used to vanish; the messages now appear in normal output and in each step's
+  `warnings` array under `recipe --json`. Dry-run results include warnings
+  that are already known.
 - `concat` treats track titles like language tags: a join no longer applies
   the first clip's commentary title to every segment. `--reencode` used to
   drop language, title and disposition from the result entirely; it now keeps

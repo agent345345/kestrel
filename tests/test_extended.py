@@ -2003,6 +2003,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(any("chapter marker" in item
                             for item in payload.get("warnings", [])), payload)
 
+        # A recipe trim step runs the command quietly; its warning must still
+        # reach the recipe result instead of disappearing.
+        recipe_path = self.tmp / "chapters-recipe.json"
+        recipe_path.write_text(json.dumps({
+            "input": str(chaptered),
+            "steps": [{"op": "trim", "start": "0.4", "duration": "0.3",
+                       "output": str(self.tmp / "chapters-recipe.mkv")}],
+        }), encoding="utf-8")
+        recipe = self.run_kestrel("recipe", str(recipe_path), "--json")
+        self.assertEqual(recipe.returncode, 0, recipe.stderr)
+        steps = json.loads(recipe.stdout)["steps"]
+        self.assertTrue(any("chapter marker" in item
+                            for item in steps[0].get("warnings", [])), steps)
+
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"
         empty.write_bytes(b"")
@@ -4091,7 +4105,8 @@ class ExtendedEndToEndTests(unittest.TestCase):
         }))
         captured = {}
 
-        def fake_trim(engine, opts, palette, probe_info=None):
+        def fake_trim(engine, opts, palette, probe_info=None,
+                      warnings_out=None):
             captured.update(opts.__dict__)
             return 0
 
@@ -5585,6 +5600,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
         dry_recipe = self.run_kestrel("recipe", str(recipe), "--dry-run")
         self.assertEqual(dry_recipe.returncode, 0, dry_recipe.stderr)
         self.assertIn("-map 0:a:1", dry_recipe.stdout)
+
+        # The real recipe step runs the audio command quietly, but the label
+        # warning still belongs in the recipe's own result.
+        real_recipe = self.run_kestrel("recipe", str(recipe), "--json")
+        self.assertEqual(real_recipe.returncode, 0, real_recipe.stderr)
+        steps = json.loads(real_recipe.stdout)["steps"]
+        self.assertTrue(any("cannot store" in item
+                            for item in steps[0].get("warnings", [])), steps)
+        self.assertIsNone(self.probe(
+            self.tmp / "audio-track-recipe.flac")["audio_tracks"][0]["title"])
 
         # Out-of-range and zero track numbers are clean refusals, not an
         # engine failure after the output path was created.
