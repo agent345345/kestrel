@@ -7808,6 +7808,35 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("different shapes", result.stderr)
         self.assertIn("crop or pad", result.stderr)
 
+    def test_compare_refuses_a_different_display_rotation(self):
+        rotated = self.tmp / "compare-rotated.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-display_rotation", "90", "-i", str(self.sample), "-c", "copy",
+            str(rotated),
+        ], capture_output=True, text=True)
+        if made.returncode != 0:
+            self.skipTest(f"this engine cannot set display rotation: {made.stderr}")
+        result = self.run_kestrel("compare", str(rotated), str(self.sample),
+                                  "--metric", "ssim")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("different display rotation", result.stderr)
+        self.assertIn("rotate one", result.stderr)
+        self.assertNotIn("Conversion failed", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_compare_refuses_a_different_frame_rate(self):
+        faster = self.tmp / "compare-30fps.mp4"
+        made = self.run_kestrel("convert", str(self.sample), "-o", str(faster),
+                                "--fps", "30", "--force")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        result = self.run_kestrel("compare", str(self.sample), str(faster),
+                                  "--metric", "ssim")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("different frame rates", result.stderr)
+        self.assertIn("same-rate encode", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_compare_refuses_a_video_against_a_still(self):
         cover = self.tmp / "compare-cover.jpg"
         made = self.run_kestrel("thumb", str(self.sample), "-o", str(cover),

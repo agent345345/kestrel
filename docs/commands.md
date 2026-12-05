@@ -777,10 +777,13 @@ kestrel compare REFERENCE ENCODED [--metric auto|vmaf|ssim|psnr] [--json]
 A matching-resolution encode is compared directly. When the encode has the same
 shape at a different size — for example a 1080p file against a 4K master — it
 is scaled back to the reference size and the result notes the resize. A
-different frame shape (a crop or rotation) is refused, because a score across
-mismatched geometry would be misleading. A still image can be compared with
-another still image, but mixing a one-frame image with a timed clip is refused
-because the score would only cover the opening frames. Embedded cover art is
+different frame shape (a crop) or display rotation is refused, because a score
+across mismatched geometry would be misleading. A different frame rate is
+refused as well: frame metrics pair frames by position, so 24 fps against
+30 fps would score different moments rather than the same picture. A still
+image can be compared with another still image, but mixing a one-frame image
+with a timed clip is refused because the score would only cover the opening
+frames. Embedded cover art is
 not a timed picture, so an audio file is refused with a pointer to `thumb`
 for extracting the artwork. An HDR reference and an SDR encode are refused
 because the metrics would compare different transfer curves; tone-map the

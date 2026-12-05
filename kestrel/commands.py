@@ -3403,6 +3403,36 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         raise KestrelError("could not read the video dimensions",
                           "check that both files are complete, readable videos")
     notes: list[str] = []
+    ref_fps = rv.get("fps")
+    enc_fps = ev.get("fps")
+    if not ref_still and ref_fps and enc_fps:
+        # Frame metrics pair frames by position, so a different rate silently
+        # compares different moments in the two clips. The small tolerance
+        # absorbs metadata rounding (23.976 vs 23.98) but not a real rate
+        # change such as 24 vs 30.
+        if abs(ref_fps - enc_fps) > max(0.01, min(ref_fps, enc_fps) * 0.0005):
+            raise KestrelError(
+                "the videos have different frame rates, so a frame-by-frame "
+                "score would compare different moments",
+                f"reference is {ref_fps:g} fps, encoded is {enc_fps:g} fps; "
+                "match the frame rate with `--fps` when encoding, or compare "
+                "a same-rate encode")
+    ref_rotation = rv.get("rotation") or 0
+    enc_rotation = ev.get("rotation") or 0
+    if not ref_still and ref_rotation != enc_rotation:
+        # FFmpeg autorotates each input by its metadata, so comparing a
+        # rotated file with an upright one either swaps the dimensions inside
+        # the filter graph or compares the wrong picture. Refuse before the
+        # engine prints a generic conversion failure.
+        ref_label = (f"rotated {ref_rotation}°" if ref_rotation
+                     else "not rotated")
+        enc_label = (f"rotated {enc_rotation}°" if enc_rotation
+                     else "not rotated")
+        raise KestrelError(
+            "the videos have different display rotation, so a quality score "
+            "would compare different pictures",
+            f"reference is {ref_label}, encoded is {enc_label}; rotate one "
+            "to match before comparing")
     ref_hdr = bool(rv.get("hdr"))
     enc_hdr = bool(ev.get("hdr"))
     if ref_hdr != enc_hdr:

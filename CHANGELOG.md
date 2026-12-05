@@ -278,6 +278,14 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `compare` now refuses clips with different display rotation before running
+  the engine. FFmpeg auto-rotated one input, swapped the dimensions inside the
+  filter graph and surfaced a generic "Conversion failed!" hint instead of a
+  Kestrel explanation.
+- `compare` refused mismatched shapes but still scored clips with different
+  frame rates, pairing each reference frame with a frame from a different
+  moment in time. A real rate change is now refused with a hint to encode at
+  the reference rate or compare a same-rate file.
 - `batch` could overwrite one of its own inputs with another input's output
   when the first input already lived inside the output folder. Every planned
   output is now checked against every input, and `--force` cannot bypass that
