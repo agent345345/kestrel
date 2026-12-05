@@ -278,6 +278,19 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `concat --reencode` silently flattened HDR clips through the default SDR
+  preset, unlike `convert`. It now requires `--preset hdr` for HDR input,
+  refuses to mix HDR and SDR clips, and refuses the `hdr` preset for all-SDR
+  inputs. The HDR join keeps 10-bit HEVC and its colour tags.
+- Command-line mistakes used to print argparse's bare `usage:` dump with no
+  next step. Unknown flags, missing values, missing arguments and invalid
+  choices now use Kestrel's `kestrel: error:` plus `hint:` format, naming the
+  offending option and the accepted values or the command's `--help`.
+- `compare` used to score an HDR file against an SDR file as if they shared a
+  colour space; identical pixels with different HDR tags scored only 0.959
+  SSIM and looked like a real quality loss. A mixed HDR/SDR comparison is now
+  refused with a tone-map hint, while two HDR files get a note that the
+  metrics are not calibrated for HDR.
 - `explain` used to mistake the value of options such as `-force_key_frames`,
   `-sseof`, stream-qualified `-filter:v:0` and common HLS/segment settings
   for an output file name. Those values are now parsed as option values, so

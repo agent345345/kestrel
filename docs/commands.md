@@ -51,6 +51,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
 - An output path ending in `/` is treated as a folder and created as needed,
   even if it does not exist yet. This works for `-o` on `convert`, `trim`,
   `gif`, `thumb`, `audio` and `concat`.
+- A malformed command line — an unknown flag, a flag with no value, a missing
+  required argument or a value outside a fixed choice — is printed in the
+  same `kestrel: error:` plus `hint:` style as every other failure, instead
+  of argparse's bare usage dump.
 - An explicitly empty path (`-o ""`, `--outdir ""`, `--dir ""`, `--log ""`,
   `--engine ""`, `--probe ""`, or a blank input path) is refused instead of
   falling back to a generated name or the bundled engine. A blank Studio
@@ -566,7 +570,9 @@ Stream copy requires matching codecs, resolutions, frame rates, pixel formats,
 orientation and colour metadata and is refused otherwise; mismatched frame
 rates would distort timing, and mixing pixel formats, rotations or HDR/SDR
 tags would corrupt or miscolour part of the join, so use `--reencode` to
-normalise them. It also requires every clip to carry the same tracks in the
+normalise them. A re-encode of HDR clips requires `--preset hdr`; a non-HDR
+preset is refused instead of quietly flattening them, and mixing HDR with SDR
+is refused. The `hdr` preset likewise refuses all-SDR inputs. It also requires every clip to carry the same tracks in the
 same order. A second audio track or a subtitle track present in only one clip
 is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
@@ -762,7 +768,10 @@ mismatched geometry would be misleading. A still image can be compared with
 another still image, but mixing a one-frame image with a timed clip is refused
 because the score would only cover the opening frames. Embedded cover art is
 not a timed picture, so an audio file is refused with a pointer to `thumb`
-for extracting the artwork. `auto` uses VMAF when the
+for extracting the artwork. An HDR reference and an SDR encode are refused
+because the metrics would compare different transfer curves; tone-map the
+reference first. Two HDR files can be compared, with a note that the scores
+are not calibrated for HDR and are best read as relative. `auto` uses VMAF when the
 engine has
 libvmaf, otherwise SSIM. When the durations differ, only the shared window is
 compared and the result says so rather than producing a meaningless score. If

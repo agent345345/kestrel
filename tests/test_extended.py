@@ -5296,6 +5296,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("range tv vs pc", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_reencode_keeps_hdr_only_with_the_hdr_preset(self):
+        hdr = self.hdr_sample
+        refused = self.run_kestrel(
+            "concat", str(hdr), str(hdr), "-o",
+            str(self.tmp / "hdr-concat.mkv"), "--reencode", "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("inputs are HDR", refused.stderr)
+        self.assertIn("--preset hdr", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
+        mixed = self.run_kestrel(
+            "concat", str(hdr), str(self.sample), "-o",
+            str(self.tmp / "hdr-mixed-concat.mkv"), "--reencode",
+            "--preset", "hdr", "--dry-run")
+        self.assertEqual(mixed.returncode, 2, mixed.stderr)
+        self.assertIn("some inputs are HDR and some are SDR", mixed.stderr)
+
+        wrong_source = self.run_kestrel(
+            "concat", str(self.sample), str(self.sample), "-o",
+            str(self.tmp / "sdr-hdr-concat.mkv"), "--reencode",
+            "--preset", "hdr", "--dry-run")
+        self.assertEqual(wrong_source.returncode, 2, wrong_source.stderr)
+        self.assertIn("needs HDR input", wrong_source.stderr)
+
+        kept = self.run_kestrel(
+            "concat", str(hdr), str(hdr), "-o",
+            str(self.tmp / "hdr-concat.mkv"), "--reencode",
+            "--preset", "hdr", "--force")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        video = self.probe(self.tmp / "hdr-concat.mkv")["video"]
+        self.assertTrue(video["hdr"])
+        self.assertEqual(video["pix_fmt"], "yuv420p10le")
+
     def test_concat_reencode_keeps_first_frame_rate(self):
         first = self.tmp / "first-30.mp4"
         second = self.tmp / "second-15.mp4"
@@ -7451,6 +7484,49 @@ class ExtendedEndToEndTests(unittest.TestCase):
         still_rows = json.loads(still_bench.stdout)
         self.assertEqual(still_rows[0]["preset"], "thumbnail")
         self.assertNotIn("error", still_rows[0])
+
+    def test_parser_failures_use_kestrel_error_style(self):
+        cases = (
+            (("completion", "nope"),
+             "unknown value 'nope' for shell",
+             "choose from bash, zsh, fish"),
+            (("bench", str(self.sample), "--quality", "nope"),
+             "unknown value 'nope' for -q/--quality",
+             "choose from high, balanced, small"),
+            (("convert", str(self.sample), "--output"),
+             "needs a value", "give a value"),
+            (("convert", str(self.sample), "--frobnicate"),
+             "unknown option or extra argument: --frobnicate",
+             "kestrel --help"),
+            (("convert",),
+             "missing required argument: INPUT",
+             "kestrel convert --help"),
+        )
+        for args, needle, hint in cases:
+            result = self.run_kestrel(*args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn(needle, result.stderr, args)
+            self.assertIn(hint, result.stderr, args)
+            self.assertIn("hint:", result.stderr, args)
+            self.assertNotIn("usage:", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+
+    def test_compare_refuses_mixed_hdr_and_notes_hdr_scores(self):
+        mixed = self.run_kestrel("compare", str(self.hdr_sample),
+                                 str(self.sample), "--metric", "ssim",
+                                 "--json")
+        self.assertEqual(mixed.returncode, 2, mixed.stderr)
+        self.assertIn("one file is HDR and the other is SDR", mixed.stderr)
+        self.assertIn("--tonemap", mixed.stderr)
+        self.assertNotIn("Traceback", mixed.stderr)
+
+        same = self.run_kestrel("compare", str(self.hdr_sample),
+                                str(self.hdr_sample), "--metric", "ssim",
+                                "--json")
+        self.assertEqual(same.returncode, 0, same.stderr)
+        payload = json.loads(same.stdout)
+        self.assertEqual(payload["score"], 1.0)
+        self.assertIn("not calibrated for HDR", payload.get("note", ""))
 
     def test_bench_reports_failure_hints(self):
         audio = self.tmp / "bench-audio-only.m4a"

@@ -224,6 +224,41 @@ def _host_value(text: str) -> str:
         raise argparse.ArgumentTypeError(str(exc)) from None
 
 
+class KestrelArgumentParser(argparse.ArgumentParser):
+    """Turn argparse failures into Kestrel's error-and-hint format."""
+
+    def error(self, message: str) -> None:
+        hint = f"run `{self.prog} --help` for usage and examples"
+        match = re.match(
+            r"argument ([^:]+): invalid choice: '([^']*)' \(choose from (.*)\)$",
+            message)
+        if match:
+            flag, value, choices_text = match.groups()
+            # Python 3.9 quotes each choice; newer versions do not.
+            choices_text = choices_text.replace("'", "")
+            message = f"unknown value {value!r} for {flag}"
+            hint = f"choose from {choices_text}"
+        elif match := re.match(
+                r"the following arguments are required: (.+)$", message):
+            message = f"missing required argument: {match.group(1)}"
+        elif match := re.match(
+                r"argument ([^:]+): expected one argument$", message):
+            message = f"{match.group(1)} needs a value"
+            hint = f"give a value after {match.group(1)}, or drop the flag"
+        elif message.startswith("unrecognized arguments: "):
+            message = ("unknown option or extra argument: "
+                       + message.split(": ", 1)[1])
+        elif match := re.match(
+                r"argument ([^:]+): invalid ([^ ]+) value: '([^']*)'$", message):
+            flag, kind, value = match.groups()
+            message = f"{flag} needs a {kind}, not {value!r}"
+            hint = "check the value and try again"
+        print(f"kestrel: error: {message}", file=sys.stderr)
+        if hint:
+            print(f"  hint: {hint}", file=sys.stderr)
+        raise SystemExit(2)
+
+
 def build_parser() -> argparse.ArgumentParser:
     conf = _config()
     common = argparse.ArgumentParser(add_help=False)
@@ -235,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="disable colour output")
     common.add_argument("--verbose", action="store_true", default=argparse.SUPPRESS,
                         help="show the engine's own log output")
-    parser = argparse.ArgumentParser(
+    parser = KestrelArgumentParser(
         prog="kestrel",
         description="Kestrel — a faster, safer, more explanatory media toolkit.",
         epilog="Run `kestrel <command> --help`, or `kestrel explain -- -i in.mp4 -c:v libx264 out.mp4`.",

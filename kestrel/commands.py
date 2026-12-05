@@ -2357,6 +2357,24 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     raise KestrelError(
                         f"{path.name} has no video track",
                         "concat joins video; remove audio-only files or convert them first")
+            hdr_flags = [bool((info.get("video") or {}).get("hdr"))
+                         for info in infos]
+            if any(hdr_flags):
+                if not all(hdr_flags):
+                    raise KestrelError(
+                        "some inputs are HDR and some are SDR",
+                        "re-encoding cannot combine the two ranges; tone-map "
+                        "the HDR clips with `kestrel convert --tonemap` first, "
+                        "or keep them as separate deliveries")
+                if preset.name != "hdr":
+                    raise KestrelError(
+                        "the inputs are HDR, but this preset re-encodes to SDR",
+                        "add `--preset hdr` to keep HDR, or tone-map the clips "
+                        "first with `kestrel convert --tonemap`")
+            elif preset.name == "hdr":
+                raise KestrelError(
+                    "the inputs are SDR, but the hdr preset needs HDR input",
+                    "drop `--preset hdr`, or use HDR source clips")
             codec = preset.video_codec or "libx264"
             container_error = preset_mod.validate_container(codec, suffix)
             if container_error:
@@ -3338,6 +3356,18 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
         raise KestrelError("could not read the video dimensions",
                           "check that both files are complete, readable videos")
     notes: list[str] = []
+    ref_hdr = bool(rv.get("hdr"))
+    enc_hdr = bool(ev.get("hdr"))
+    if ref_hdr != enc_hdr:
+        raise KestrelError(
+            "one file is HDR and the other is SDR, so a quality score would "
+            "compare different colour spaces",
+            "compare two HDR files, or tone-map the reference with "
+            "`kestrel convert --tonemap` before comparing")
+    if ref_hdr and enc_hdr:
+        notes.append(
+            "both files are HDR; these metrics are not calibrated for HDR, "
+            "so treat scores as relative")
     scale_dist = ""
     if (ref_w, ref_h) != (enc_w, enc_h):
         # Quality metrics need equal frame sizes.  A same-aspect resize is
