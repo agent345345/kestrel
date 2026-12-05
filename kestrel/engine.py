@@ -213,6 +213,7 @@ class Engine:
         self._encoders: dict[str, frozenset[str]] | None = None
         self._filters: set[str] | None = None
         self._formats: set[str] | None = None
+        self._option_values: set[str] | None = None
         self._active: set[subprocess.Popen] = set()
         self._active_lock = threading.Lock()
 
@@ -426,6 +427,41 @@ class Engine:
                 pass
             self._formats = names
         return self._formats
+
+    def option_value_names(self) -> set[str]:
+        """Options that consume the next argument, learned from `-h full`.
+
+        `kestrel explain` parses arbitrary ffmpeg commands, including muxer
+        options it does not model. The engine's own help marks a value with
+        `<...>`; without this list an option such as
+        `-avoid_negative_ts make_zero` makes `make_zero` look like an output
+        filename. Names that also appear as bare flags are dropped: `-y` is
+        both a global overwrite switch and a codec AVOption.
+        """
+        if self._option_values is None:
+            valued: set[str] = set()
+            bare: set[str] = set()
+            try:
+                proc = subprocess.run(
+                    [str(self.path), "-hide_banner", "-h", "full"],
+                    capture_output=True, text=True, errors="replace",
+                    timeout=30, env=self.subprocess_env())
+                for line in proc.stdout.splitlines():
+                    match = re.match(
+                        r"^\s*(-[A-Za-z0-9_.]+)(?:\[[^]]*\])?\s+<[^>]+>",
+                        line)
+                    if match:
+                        valued.add(match.group(1))
+                        continue
+                    match = re.match(
+                        r"^\s*(-[A-Za-z0-9_.]+)(?:\[[^]]*\])?\s{2,}\S",
+                        line)
+                    if match:
+                        bare.add(match.group(1))
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self._option_values = valued - bare
+        return self._option_values
 
     def has_encoder(self, name: str) -> bool:
         return name in self.encoder_names()

@@ -1060,7 +1060,13 @@ one quoted string is split with shell-like quoting; an unclosed quote or a
 trailing backslash is refused with a hint to fix the quoting or pass each
 argument separately. Option values are kept out of the output list, including
 stream-qualified spellings such as `-filter:v:0` and expressions such as
-`-force_key_frames expr:...`. `-loop 1` before an input is reported as a
+`-force_key_frames expr:...`. The bundled engine's own `-h full` table tells
+the parser which options consume a value, so muxer flags such as
+`-avoid_negative_ts make_zero`, `-fflags +genpts` and
+`-max_interleave_delta 0` are translated instead of having their arguments
+reported as output files. A fixed list covers common flags when no engine is
+installed, and genuine value-less switches such as `-y` and `-hide_banner`
+never consume the token after them. `-loop 1` before an input is reported as a
 looping image warning, while `-loop 1` after the input is understood as the
 GIF play count. Codec flags follow FFmpeg's command order rather than flag
 specificity: `-c:v libx264 -c copy` copies both streams, while

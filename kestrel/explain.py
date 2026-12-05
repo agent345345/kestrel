@@ -96,6 +96,16 @@ VALUE_FLAGS = {
     "-spatial_codecs", "-tile_columns", "-tile_rows", "-pred", "-temporal_unit",
     # Common options that used to be mistaken for output file names.
     "-sseof", "-force_key_frames", "-fpsmax", "-enc_time_base", "-map_chapters",
+    "-avoid_negative_ts", "-fflags", "-flags", "-max_interleave_delta",
+    "-xerror", "-err_detect", "-rtbufsize", "-analyzeduration", "-probesize",
+    "-thread_queue_size", "-copytb", "-max_error_rate", "-max_alloc",
+    "-muxing_queue_data_threshold", "-dts_delta_threshold",
+    "-dts_error_threshold", "-readrate", "-readrate_initial_burst", "-isync",
+    "-dump_attachment", "-time_base", "-timecode", "-streamid", "-program",
+    "-target", "-stats_period", "-sdp_file", "-vstats_file",
+    "-filter_hw_device", "-adrift_threshold", "-ch_layout", "-canvas_size",
+    "-atag", "-vtag", "-stag", "-q", "-aq", "-abort_on", "-frames", "-dframes",
+    "-dcodec", "-pre", "-vpre", "-apre", "-spre", "-fpre",
     "-segment_time", "-segment_format", "-segment_list", "-segment_list_type",
     "-segment_time_delta", "-segment_times", "-segment_frames",
     "-reset_timestamps", "-x264opts", "-master_pl_name", "-var_stream_map",
@@ -110,8 +120,14 @@ STREAM_QUALIFIED_VALUE = re.compile(
     r"(?::[A-Za-z0-9_]+)*$")
 
 
-def _takes_value(flag: str) -> bool:
-    return flag in VALUE_FLAGS or bool(STREAM_QUALIFIED_VALUE.match(flag))
+def _takes_value(flag: str, extra_value_flags: frozenset[str] = frozenset()) -> bool:
+    if flag in BOOLEAN_FLAGS:
+        # `-y` and `-n` also exist as codec AVOptions with an argument, and
+        # `-hide_banner` is shown with one in the engine help. Their CLI form
+        # never consumes the next token.
+        return False
+    return (flag in VALUE_FLAGS or flag in extra_value_flags
+            or bool(STREAM_QUALIFIED_VALUE.match(flag)))
 
 
 BOOLEAN_FLAGS = {
@@ -203,7 +219,8 @@ def _unquote(value: str) -> str:
     return value.strip("'\"")
 
 
-def parse_argv(argv: list[str]) -> ParsedCommand:
+def parse_argv(argv: list[str],
+               extra_value_flags: frozenset[str] | set[str] = frozenset()) -> ParsedCommand:
     if len(argv) == 1 and " " in argv[0]:
         try:
             argv = shlex.split(argv[0])
@@ -228,7 +245,7 @@ def parse_argv(argv: list[str]) -> ParsedCommand:
         if token.startswith("-") and token != "-":
             flag = token
             value: str | None = None
-            if _takes_value(flag) and index + 1 < len(tokens):
+            if _takes_value(flag, extra_value_flags) and index + 1 < len(tokens):
                 value = tokens[index + 1]
                 index += 2
             else:
@@ -286,8 +303,9 @@ def _describe_option(flag: str, value: str | None) -> str:
     return "Passed through to the engine."
 
 
-def analyse(argv: list[str]) -> dict:
-    parsed = parse_argv(argv)
+def analyse(argv: list[str],
+            extra_value_flags: frozenset[str] | set[str] = frozenset()) -> dict:
+    parsed = parse_argv(argv, extra_value_flags)
     inputs = parsed.inputs
     outputs = parsed.outputs
     if not inputs:
@@ -509,8 +527,9 @@ def render(report: dict, palette: Palette | None = None) -> str:
     return "\n".join(lines)
 
 
-def run(argv: list[str], as_json: bool, palette: Palette) -> int:
-    report = analyse(argv)
+def run(argv: list[str], as_json: bool, palette: Palette,
+        extra_value_flags: frozenset[str] | set[str] = frozenset()) -> int:
+    report = analyse(argv, extra_value_flags)
     if as_json:
         print(json.dumps(report, indent=2))
     else:

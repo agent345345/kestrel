@@ -3305,6 +3305,37 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("-filter:v:0", flags)
         self.assertNotIn("expr:gte(t,n_forced*2)", data["outputs"])
 
+    def test_explain_learns_which_engine_options_take_a_value(self):
+        # Each of these options consumes its argument in FFmpeg. Treating the
+        # argument as a positional used to print "make_zero, out.mp4" as two
+        # outputs and to hide the option's real meaning.
+        cases = (
+            ("-avoid_negative_ts", "make_zero"),
+            ("-fflags", "+genpts"),
+            ("-flags", "+global_header"),
+            ("-max_interleave_delta", "0"),
+            ("-xerror", "1"),
+            ("-a53cc", "1"),
+        )
+        for flag, value in cases:
+            result = self.run_kestrel(
+                "explain", "--json", "--", "-i", "in.mp4", flag, value,
+                "out.mp4")
+            self.assertEqual(result.returncode, 0, (flag, result.stderr))
+            data = json.loads(result.stdout)
+            self.assertEqual(data["outputs"], ["out.mp4"], flag)
+            self.assertIn(flag, [row["flag"] for row in data["options"]], flag)
+            self.assertNotIn(value, data["outputs"], flag)
+
+        # A value-less global flag must still not eat the input that follows.
+        result = self.run_kestrel(
+            "explain", "--json", "--", "-hide_banner", "-y", "-i", "in.mp4",
+            "-fflags", "+genpts", "out.mp4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["inputs"], ["in.mp4"])
+        self.assertEqual(data["outputs"], ["out.mp4"])
+
     def test_presets_and_completion(self):
         catalogue = self.run_kestrel("presets", "--json")
         self.assertEqual(catalogue.returncode, 0, catalogue.stderr)

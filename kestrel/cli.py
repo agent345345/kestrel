@@ -995,7 +995,16 @@ def cmd_explain(args) -> int:
     if not tokens:
         raise KestrelError("nothing to explain",
                           "try: kestrel explain -- -i in.mp4 -c:v libx264 out.mp4")
-    return run_explain(tokens, args.json, _palette(args))
+    # The engine's help marks which options consume a value, so a muxer
+    # option such as `-avoid_negative_ts make_zero` cannot make `make_zero`
+    # look like an output file. Explaining text never needs an engine: the
+    # static list still covers the common flags when none is installed.
+    value_flags: frozenset[str] = frozenset()
+    try:
+        value_flags = frozenset(_engine(args).option_value_names())
+    except KestrelError:
+        pass
+    return run_explain(tokens, args.json, _palette(args), value_flags)
 
 
 def banner(palette: Palette) -> str:

@@ -278,6 +278,15 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `explain` now learns which options consume a value from the bundled
+  engine's own `-h full` table. Muxer flags such as
+  `-avoid_negative_ts make_zero`, `-fflags +genpts`,
+  `-flags +global_header` and `-max_interleave_delta 0` used to leave their
+  arguments in the output list, so a command with one real output was shown
+  as writing two files and the option was described as a pass-through.
+  Value-less switches such as `-y`, `-n` and `-hide_banner` still never eat
+  the input that follows; when no engine is installed a fixed list covers
+  the common flags and shows the same single output.
 - Stream-copy `trim`, `split` and `concat` now check each destination's
   actual codec families before writing. An H.264/AAC file copied to `.mpg`,
   `.ogv` or `.mxf` used to reach the muxer and fail with a raw
