@@ -286,8 +286,17 @@ FFmpeg 7.0.2 engine.
   container instead of failing in the muxer; re-encoded joins keep it too.
   `probe --json` marks such streams with `attached_pic: true`, and the human
   report labels them `cover art`.
-  `thumb` extracts the artwork as a still image, while `gif` and `compare`
-  refuse it with a clean hint instead of a raw engine error.
+  `thumb` and the `thumbnail` preset extract the artwork as a still image
+  (so `kestrel convert album.m4a -o cover.jpg` now works like plain FFmpeg
+  instead of reporting success with no output), while `gif`, the `gif` preset
+  and `compare` refuse it with a clean hint instead of a raw engine error.
+- Windowed `trim` and `split` no longer lose Matroska file attachments such as
+  subtitle fonts: the cuts and parts keep them, bytes included, in `.mkv` and
+  `.mka` output. Other containers cannot store a TTF attachment, so they keep
+  picture and sound, drop the attachment and warn; a full MKV-to-MP4 remux
+  with a font used to fail inside the muxer instead. `probe` now reports
+  `attachments` and `attachment_tracks`, and `concat` names the attachment in
+  its refusal instead of saying "a attachment track".
 - Audio-only stream-copy cuts now seek after the input. An Ogg or Opus trim
   could start at a coarse page boundary and add up to half a second of extra
   sound, so a requested 1s cut decoded as 1.5s. The requested window is now

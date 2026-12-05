@@ -38,6 +38,7 @@ from .presets import Preset, get_checked, names as preset_names
 from .probe import summarize
 from .progress import Reporter, Spinner
 from .util import (
+    ATTACHMENT_CONTAINERS,
     COVER_ART_CONTAINERS,
     Palette,
     atomic_write_text,
@@ -274,14 +275,17 @@ def _is_attached_pic(stream: dict) -> bool:
 
 
 def _window_stream_map(engine: Engine, path: Path,
-                       keep_cover: bool = True) -> list[str]:
-    """Map picture, sound and subtitles for a time-window cut.
+                       keep_cover: bool = True,
+                       keep_attachments: bool = False) -> list[str]:
+    """Map picture, sound, subtitles and supported attachments for a cut.
 
     The separate MP4 chapter track is removed by selecting stream types.
     Other data tracks carry real information (timecode, telemetry) that a cut
     cannot retime reliably, so refuse them instead of losing them silently.
     When the destination cannot store cover art, map streams by index and
     leave attached pictures out instead of turning them into a video track.
+    Font and file attachments are copied only into containers that can store
+    them; callers warn when a cut has to drop them.
     """
     doc = engine.probe_json(path)
     streams = doc.get("streams")
@@ -299,38 +303,51 @@ def _window_stream_map(engine: Engine, path: Path,
             "cannot carry",
             "use --reencode to rebuild the output from picture and sound")
     if keep_cover:
-        return ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
+        args = ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
+        if keep_attachments:
+            args += ["-map", "0:t?"]
+        return args
+    wanted = {"video", "audio", "subtitle"}
+    if keep_attachments:
+        wanted.add("attachment")
     args: list[str] = []
     for stream in streams:
         if not isinstance(stream, dict):
             continue
         kind = stream.get("codec_type")
         index = stream.get("index")
-        if kind not in ("video", "audio", "subtitle"):
+        if kind not in wanted:
             continue
         if not isinstance(index, int) or isinstance(index, bool):
             continue
         if kind == "video" and _is_attached_pic(stream):
             continue
         args += ["-map", f"0:{index}"]
-    return args or ["-map", "0:a?", "-map", "0:s?"]
+    if args:
+        return args
+    fallback = ["-map", "0:a?", "-map", "0:s?"]
+    if keep_attachments:
+        fallback += ["-map", "0:t?"]
+    return fallback
 
 
 def _full_stream_map(engine: Engine, path: Path,
-                     keep_cover: bool = True) -> list[str]:
+                     keep_cover: bool = True,
+                     keep_attachments: bool = True) -> list[str]:
     """Map a whole-file remux, dropping only the redundant chapter track.
 
     Mapping ``0`` copies the MP4 chapter track as a data stream, which makes
     Matroska muxing fail even though the chapters themselves could be written
     as metadata. Select every real stream by index instead. Cover art is left
-    out when the destination container cannot store it as album art.
+    out when the destination container cannot store it as album art, and
+    attachments are left out when the container cannot store them either.
     """
     doc = engine.probe_json(path)
     streams = doc.get("streams")
     if not isinstance(streams, list):
         return ["-map", "0"]
     chapters = _chapter_track_indices(streams)
-    if not chapters and keep_cover:
+    if not chapters and keep_cover and keep_attachments:
         return ["-map", "0"]
     args: list[str] = []
     for stream in streams:
@@ -341,6 +358,8 @@ def _full_stream_map(engine: Engine, path: Path,
             continue
         if not keep_cover and stream.get("codec_type") == "video" \
                 and _is_attached_pic(stream):
+            continue
+        if not keep_attachments and stream.get("codec_type") == "attachment":
             continue
         args += ["-map", f"0:{index}"]
     return args or ["-map", "0"]
@@ -438,6 +457,15 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 print(palette.amber(
                     f"  warning: {output.suffix} cannot store embedded cover "
                     "art; the cut will be audio-only"), file=stream)
+            keep_attachments = output.suffix.lower() in ATTACHMENT_CONTAINERS
+            if (info.get("attachments") and not keep_attachments
+                    and not opts.quiet):
+                stream = sys.stderr if opts.json else sys.stdout
+                count = info["attachments"]
+                print(palette.amber(
+                    f"  warning: {output.suffix} cannot store {count} attached "
+                    "file(s) such as subtitle fonts; the output will drop "
+                    "them"), file=stream)
             # A stream copy can only start at a keyframe, so the seek lands
             # before --start and brings a little pre-roll with it. Use `-to`
             # for the end: it is measured on the original timeline, so the
@@ -479,11 +507,13 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 # A cut changes chapter timestamps, and MP4's chapter track
                 # cannot be copied into Matroska. Keep A/V/S, drop chapters.
                 args += _window_stream_map(engine, input_path,
-                                           keep_cover=keep_cover)
+                                           keep_cover=keep_cover,
+                                           keep_attachments=keep_attachments)
                 args += ["-map_chapters", "-1"]
             else:
                 args += _full_stream_map(engine, input_path,
-                                         keep_cover=keep_cover)
+                                         keep_cover=keep_cover,
+                                         keep_attachments=keep_attachments)
             if start:
                 # A seek starts before --start at the previous keyframe, so
                 # normalise its negative timestamps for every container.
@@ -732,12 +762,22 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
             print(palette.amber(
                 f"  warning: {suffix} cannot store embedded cover art; "
                 "the parts will be audio-only"), file=stream)
+        keep_attachments = suffix in ATTACHMENT_CONTAINERS
+        if (info.get("attachments") and not keep_attachments
+                and not opts.quiet):
+            stream = sys.stderr if opts.json else sys.stdout
+            count = info["attachments"]
+            print(palette.amber(
+                f"  warning: {suffix} cannot store {count} attached file(s) "
+                "such as subtitle fonts; the parts will drop them"),
+                file=stream)
         # Chapter tracks are dropped with the chapters; other data tracks
         # cannot be retimed per part, so refuse them before writing. The
         # stream map also leaves cover art out when this container cannot
-        # keep it as artwork.
+        # keep it as artwork, and keeps attachments only in Matroska.
         stream_map = _window_stream_map(engine, opts.input,
-                                        keep_cover=keep_cover)
+                                        keep_cover=keep_cover,
+                                        keep_attachments=keep_attachments)
         if has_real_video(info):
             keyframes = engine.video_keyframes(opts.input)
             if not keyframes:
@@ -1498,20 +1538,23 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     f"{path.name} has {chapters} chapter "
                     f"marker{'s' if chapters != 1 else ''}, and concat does "
                     "not merge them",
-                    "pass --strip-metadata to drop chapters, tags and data "
-                    "tracks before joining")
+                    "pass --strip-metadata to drop chapters, tags, attachments "
+                    "and data tracks before joining")
             kinds = sorted({
                 str(entry.get("type") or "unknown")
                 for entry in layout
                 if entry.get("type") not in ("video", "audio", "subtitle")
             })
             if kinds:
-                what = (f"a {kinds[0]} track" if len(kinds) == 1
-                        else f"{'/'.join(kinds)} tracks")
+                if len(kinds) == 1:
+                    article = "an" if kinds[0][:1].lower() in "aeiou" else "a"
+                    what = f"{article} {kinds[0]} track"
+                else:
+                    what = f"{'/'.join(kinds)} tracks"
                 raise KestrelError(
                     f"{path.name} has {what}, which concat cannot carry",
-                    "pass --strip-metadata to drop chapters, tags and data "
-                    "tracks before joining")
+                    "pass --strip-metadata to drop chapters, tags, attachments "
+                    "and data tracks before joining")
 
     if opts.reencode:
         # The filter graph carries one video and one audio track. Copying

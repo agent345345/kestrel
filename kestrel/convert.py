@@ -731,7 +731,20 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if opts.speed is not None and opts.speed != 1.0:
             raise KestrelError("--speed does not apply to a still frame",
                               "use --at TIME to choose the frame to grab")
-        if is_still_image(info):
+        artwork = bool(video.get("attached_pic")) and not has_real_video(info)
+        if artwork:
+            if opts.at:
+                raise KestrelError(
+                    "--at does not apply to embedded cover art",
+                    "the artwork has only one frame; drop --at")
+            index = video.get("index")
+            selector = (f"0:{index}" if isinstance(index, int)
+                        and not isinstance(index, bool) else "0:v:0")
+            args = ["-i", str(input_path), "-frames:v", "1", "-an",
+                    "-map", selector, "-q:v", "2"]
+            details.append(("frame", "the embedded cover art"))
+            headline = "Extract the embedded cover art"
+        elif is_still_image(info):
             if opts.at:
                 raise KestrelError(
                     "--at does not apply to a still image",
@@ -766,6 +779,11 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 "choose an .gif name, or use a video preset")
         if not video:
             raise KestrelError(f"{input_path.name} has no video track", "GIFs need a video stream")
+        if (video or {}).get("attached_pic"):
+            raise KestrelError(
+                f"{input_path.name} has only embedded cover art, not a video track",
+                "use `kestrel thumb` to extract the artwork, or `kestrel audio` "
+                "for the sound")
         fps = opts.fps or preset.gif_fps
         width = 720
         if opts.resolution:

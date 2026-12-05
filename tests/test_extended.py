@@ -2678,7 +2678,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("cover art", result.stderr)
         self.assertIn("thumb", result.stderr)
+
+        # A still-image request on an album extracts the artwork, matching
+        # `thumb` and plain FFmpeg instead of failing after an empty seek.
+        cover_preset = self.tmp / "cover-preset.jpg"
+        result = self.run_kestrel("convert", str(covered), "-o",
+                                  str(cover_preset), "--preset", "thumbnail",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        preset_info = self.probe(cover_preset)
+        self.assertEqual((preset_info["video"]["width"],
+                          preset_info["video"]["height"]), (320, 320))
+
+        auto_cover = self.tmp / "cover-auto.jpg"
+        result = self.run_kestrel("convert", str(covered), "-o",
+                                  str(auto_cover), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        auto_info = self.probe(auto_cover)
+        self.assertEqual((auto_info["video"]["width"],
+                          auto_info["video"]["height"]), (320, 320))
+
+        refused_gif = self.tmp / "cover-preset.gif"
+        result = self.run_kestrel("convert", str(covered), "-o",
+                                  str(refused_gif), "--preset", "gif")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cover art", result.stderr)
+        self.assertIn("thumb", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(refused_gif.exists())
         self.assertFalse(animated.exists())
 
         result = self.run_kestrel("compare", str(covered), str(covered),
@@ -2690,6 +2717,95 @@ class ExtendedEndToEndTests(unittest.TestCase):
         human = self.run_kestrel("probe", str(covered))
         self.assertEqual(human.returncode, 0, human.stderr)
         self.assertIn("cover art", human.stdout)
+
+    def test_window_cuts_keep_font_attachments_in_matroska(self):
+        base = self.tmp / "attach-base.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "2",
+            "-keyint_min", "2", "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", "96k", "-shortest", str(base),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        font = self.tmp / "font.ttf"
+        payload = b"KESTREL-FONT-SENTINEL\n"
+        font.write_bytes(payload)
+        source = self.tmp / "attach-source.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(base), "-attach", str(font),
+            "-metadata:s:t:0", "mimetype=application/x-truetype-font",
+            "-metadata:s:t:0", "filename=font.ttf", "-c", "copy", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        info = self.probe(source)
+        self.assertEqual(info["attachments"], 1)
+        self.assertEqual(info["attachment_tracks"][0]["filename"], "font.ttf")
+        human = self.run_kestrel("probe", str(source))
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("attachments 1", human.stdout)
+
+        def assert_attachment(path: Path) -> None:
+            found = self.probe(path)
+            self.assertEqual(found["attachments"], 1, str(path))
+            self.assertEqual(found["attachment_tracks"][0]["filename"],
+                             "font.ttf")
+            dumped = self.tmp / f"dumped-{path.stem}.ttf"
+            result = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-dump_attachment:t:0", str(dumped), "-i", str(path),
+                "-f", "null", "-",
+            ], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(dumped.read_bytes(), payload)
+
+        # A full or time-windowed remux into Matroska keeps the attachment
+        # bytes, not only the stream stub.
+        full = self.tmp / "attach-full.mkv"
+        result = self.run_kestrel("trim", str(source), "-o", str(full),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        assert_attachment(full)
+
+        cut = self.tmp / "attach-cut.mkv"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--start", "1", "--duration", "1",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        assert_attachment(cut)
+        self.assertAlmostEqual(self.probe(cut)["duration"], 1.0, delta=0.15)
+
+        parts = self.tmp / "attach-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(parts),
+                                  "--parts", "2", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pieces = sorted(parts.glob("attach-source-part*.mkv"))
+        self.assertEqual(len(pieces), 2)
+        for piece in pieces:
+            assert_attachment(piece)
+
+        # MP4 cannot carry a TTF attachment. It used to fail in the muxer
+        # on a full remux and silently drop the file on a cut; both now keep
+        # the picture and sound, drop the attachment and say so.
+        mp4 = self.tmp / "attach-full.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(mp4))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("attached", result.stdout)
+        self.assertIn("fonts", result.stdout)
+        self.assertEqual(self.probe(mp4)["attachments"], 0)
+
+        cut_mp4 = self.tmp / "attach-cut.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut_mp4),
+                                  "--start", "1", "--duration", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("attached", result.stdout)
+        self.assertEqual(self.probe(cut_mp4)["attachments"], 0)
+        self.assertAlmostEqual(self.probe(cut_mp4)["duration"], 1.0,
+                               delta=0.15)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")

@@ -375,6 +375,12 @@ STILL_FORMATS = {"image2", "png_pipe", "webp_pipe", "bmp_pipe", "tiff_pipe", "jp
 # mapping for `-c:v copy -disposition:v attached_pic`.
 COVER_ART_CONTAINERS = {".mp4", ".m4a", ".m4v", ".mp3", ".flac"}
 
+# Containers that can store arbitrary file attachments such as subtitle fonts.
+# MP4/MOV cannot: FFmpeg refuses a TTF attachment with "codec not currently
+# supported in container". WebM ignores attachments and then fails its codec
+# check. Matroska (MKV/MKA) stores them as attachment streams.
+ATTACHMENT_CONTAINERS = {".mkv", ".mka"}
+
 
 def is_still_image(info: dict) -> bool:
     """True when ffprobe describes a single-image source rather than a clip."""

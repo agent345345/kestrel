@@ -242,6 +242,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     subtitles = [s for s in streams if s.get("codec_type") == "subtitle"]
+    attachments = [s for s in streams if s.get("codec_type") == "attachment"]
     duration = None
     for value in (fmt.get("duration"), (video or {}).get("duration")):
         parsed = _float(value)
@@ -279,6 +280,15 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
         ],
         "chapters": len(chapters),
         "chapter_list": _chapter_entries(chapters),
+        "attachments": len(attachments),
+        "attachment_tracks": [
+            {
+                "codec": _text(item.get("codec_name")) or "?",
+                "filename": _text((item.get("tags") or {}).get("filename")),
+                "mimetype": _text((item.get("tags") or {}).get("mimetype")),
+            }
+            for item in attachments
+        ],
     }
     if video:
         tags = video.get("tags") or {}
@@ -427,6 +437,9 @@ def render(info: dict, palette: Palette | None = None) -> str:
         )
     if info.get("subtitles"):
         lines.append(f"  {p.cyan('subtitles')}  {info['subtitles']} track(s)")
+    if info.get("attachments"):
+        lines.append(
+            f"  {p.cyan('attachments')} {info['attachments']} file(s)")
     if info.get("chapters"):
         lines.append(f"  {p.cyan('chapters')}   {info['chapters']}")
     compat = info.get("compatibility") or {}

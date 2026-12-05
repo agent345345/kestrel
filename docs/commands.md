@@ -197,10 +197,14 @@ generated name) stays a still image instead of becoming a one-frame video; an
 explicit video extension still asks for a video. For the `thumbnail` preset,
 `--start`, `--end`, `--duration`, `--fps` and `--speed` are refused; use
 `--at TIME` to pick the frame. A still-image input has only one frame, so
-`--at` is refused there and the image is re-encoded directly.
-`--rotate`, `--flip`, `--tonemap` and subtitle burning apply to the still.
+`--at` is refused there and the image is re-encoded directly. An audio file
+whose only picture is embedded cover art also has one frame: the preset
+extracts the artwork, and `--at` is refused with the same hint. `--rotate`,
+`--flip`, `--tonemap` and subtitle burning apply to the still.
 For the `gif` preset, `--rotate`, `--flip`, `--tonemap`, `--speed` and
-subtitle burning are applied before palette generation.
+subtitle burning are applied before palette generation; an audio file with
+only cover art is refused because one artwork frame cannot become an
+animation (use `thumb` for the picture or `audio` for the sound).
 
 Examples:
 
@@ -245,6 +249,9 @@ the full metadata document, including a `chapter_list` with each usable
 chapter's start, end and title. A video stream that is really embedded cover
 art is marked `attached_pic: true` and labelled `cover art` in the human
 report; audio commands treat it as artwork rather than as a timed picture.
+File attachments such as subtitle fonts are counted in `attachments` and
+listed in `attachment_tracks` with their codec, filename and MIME type; the
+human report adds an `attachments N file(s)` line.
 Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
@@ -289,8 +296,12 @@ in an audio file is artwork, not a timed picture, so it does not stop the audio
 from being trimmed. Artwork is kept in MP4, M4V, M4A, MP3 and FLAC output;
 when the destination container cannot store it (for example `.mkv` or
 `.wav`), stream copy drops it with a warning and keeps the sound instead of
-writing a stray one-frame video track. Still images are refused because they
-are not timed clips; use `convert` or `thumb` for those. Passing
+writing a stray one-frame video track. Matroska output keeps file attachments
+such as subtitle fonts, for both a windowed cut and a whole-file remux; other
+containers cannot store a TTF attachment, so the output keeps picture and
+sound, drops the attachments and warns instead of failing in the muxer. Still
+images are refused because they are not timed clips; use `convert` or `thumb`
+for those. Passing
 a non-default `--preset` or `--quality` without `--reencode` is refused instead
 of being ignored. Stream copy also checks the target container and refuses
 impossible combinations (for example H.264 into WebM, or AAC into MP3) with a
@@ -332,8 +343,10 @@ duration in its header; `--reencode` is lossless for FLAC. `--reencode`
 re-encodes each part with `--preset` and `--quality` for frame-accurate
 boundaries. A non-default preset or quality
 without `--reencode` is refused instead of ignored. An audio file with embedded
-cover art is split as audio, with the artwork copied into each part. The input
-must be a timed video or audio clip with a readable duration; GIFs and still
+cover art is split as audio, with the artwork copied into each part. Matroska
+parts keep file attachments such as subtitle fonts; other containers cannot
+store them, so a stream-copy split drops them with a warning. The input must
+be a timed video or audio clip with a readable duration; GIFs and still
 images are refused with a pointer to `convert`, `gif` or `thumb`.
 
 ## gif
@@ -426,9 +439,11 @@ kestrel concat list.txt -o joined.mp4 [--strip-metadata]
 ```
 
 `concat` refuses inputs with chapter markers or tracks other than video, audio
-and subtitles, because it does not merge chapters and cannot carry data tracks
-such as timecode or telemetry. Pass `--strip-metadata` to drop tags, chapters
-and data tracks before joining; this is the explicit way to accept that loss.
+and subtitles — including file attachments such as subtitle fonts — because it
+does not merge chapters and cannot carry attachments or data tracks such as
+timecode and telemetry. Pass `--strip-metadata` to drop tags, chapters,
+attachments and data tracks before joining; this is the explicit way to accept
+that loss.
 Chapter markers used to disappear from a stream copy, while a re-encode copied
 only the first clip's chapters, so the default is now a clean error.
 
