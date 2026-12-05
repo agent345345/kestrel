@@ -3158,6 +3158,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(made.returncode, 0, made.stderr)
         source = self.probe(two_video)
         self.assertEqual(len(source["video_tracks"]), 2)
+        human = self.run_kestrel("probe", str(two_video))
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("2 video tracks", human.stdout)
 
         converted = self.tmp / "convert-two-video.mp4"
         result = self.run_kestrel("convert", str(two_video), "-o",
@@ -4894,6 +4897,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(made.returncode, 0, made.stderr)
         tracks = self.probe(multi)["audio_tracks"]
         self.assertEqual(len(tracks), 2)
+        human = self.run_kestrel("probe", str(multi))
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("2 audio tracks", human.stdout)
 
         # The first track stays the default, but a multi-track source says so
         # in its JSON result and on stderr instead of silently choosing one.
@@ -4951,6 +4957,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(extracted.returncode, 0, extracted.stderr)
         self.assertEqual(pcm_md5(second), pcm_md5(direct))
         self.assertNotEqual(pcm_md5(first), pcm_md5(second))
+
+        # A recipe audio step carries the same track choice into the planner.
+        recipe = self.tmp / "audio-track-recipe.json"
+        recipe.write_text(json.dumps({
+            "input": str(multi),
+            "steps": [{"op": "audio", "track": 2, "codec": "flac",
+                       "output": str(self.tmp / "audio-track-recipe.flac")}],
+        }), encoding="utf-8")
+        dry_recipe = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(dry_recipe.returncode, 0, dry_recipe.stderr)
+        self.assertIn("-map 0:a:1", dry_recipe.stdout)
 
         # Out-of-range and zero track numbers are clean refusals, not an
         # engine failure after the output path was created.

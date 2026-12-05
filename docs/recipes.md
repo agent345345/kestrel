@@ -112,7 +112,8 @@ With `copy: false` the cut is frame-accurate and re-encoded.
 ### `audio`
 
 `codec`, `bitrate`, `target_size`, `target_bitrate`, `normalize`, `target_lufs`,
-`channels`, `sample_rate`, `start`, `end`, `duration`.
+`track`, `channels`, `sample_rate`, `start`, `end`, `duration`. A source with
+several audio tracks uses track 1 unless `track` names another.
 
 ### `gif`
 

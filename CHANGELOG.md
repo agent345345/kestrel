@@ -18,7 +18,11 @@ FFmpeg 7.0.2 engine.
 - `probe --json` now lists `video_tracks`, `audio_tracks` and `data_tracks`
   alongside the existing subtitle and attachment lists. A data track is
   marked `chapter: true` when it is MP4's redundant chapter track rather than
-  a timecode or telemetry stream.
+  a timecode or telemetry stream. The human report names multi-track sources
+  so a second camera angle or language track is visible without `--json`.
+- `audio` recipe steps accept `track` alongside the other audio fields, and
+  Studio job cards show the same subtitle, attachment and track warnings that
+  the command line prints.
 - `convert` names extra video tracks and timed data tracks that cannot follow
   the transcode, instead of dropping them silently. The first picture track is
   converted; timecode and telemetry tracks are dropped with a warning because

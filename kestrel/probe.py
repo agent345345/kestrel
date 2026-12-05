@@ -467,6 +467,11 @@ def render(info: dict, palette: Palette | None = None) -> str:
             lines.append(
                 f"  {p.cyan('video')}      {video['codec']}  {dimensions}  {fps}{suffix}".rstrip()
             )
+        video_tracks = info.get("video_tracks") or []
+        if len(video_tracks) > 1:
+            lines.append(
+                f"  {p.dim('tracks')}    {len(video_tracks)} video tracks; "
+                "the report shows the first")
     audio = info.get("audio")
     if audio:
         layout = audio.get("layout") or (f"{audio['channels']} ch" if audio.get("channels") else "?")
@@ -475,6 +480,11 @@ def render(info: dict, palette: Palette | None = None) -> str:
             f"  {p.cyan('audio')}      {audio['codec']}  {audio.get('sample_rate') or '?'} Hz  "
             f"{layout}  {human_bitrate(audio.get('bitrate'))}{language}".rstrip()
         )
+        audio_tracks = info.get("audio_tracks") or []
+        if len(audio_tracks) > 1:
+            lines.append(
+                f"  {p.dim('tracks')}    {len(audio_tracks)} audio tracks; "
+                "the report shows the first")
     if info.get("subtitles"):
         lines.append(f"  {p.cyan('subtitles')}  {info['subtitles']} track(s)")
     if info.get("attachments"):
