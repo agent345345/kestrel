@@ -455,8 +455,11 @@ class Studio:
         # A clip shorter than one second makes the seek land past the end.
         # FFmpeg can then exit successfully without writing a frame, so a
         # missing or empty target is just as much a failure as a nonzero exit.
+        # An MPEG-TS/PS capture also ignores an input-side seek, so try the
+        # seek after -i before settling for the opening frame.
         attempts = (
             ["-ss", "1", "-i", str(source)],
+            ["-i", str(source), "-ss", "1"],
             ["-i", str(source)],
         )
         for index, source_args in enumerate(attempts):

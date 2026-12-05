@@ -278,6 +278,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Studio's upload tiles now show the frame at one second for an MPEG-TS/PS
+  preview. An input-side seek returns no frame on those captures, and the
+  old fallback quietly used the opening frame instead; the thumbnailer now
+  retries the seek after the input before falling back.
 - Stream-copy `split` of an MPEG-TS/PS capture ignored every snapped boundary:
   those demuxers cannot reliably seek back before the input, so equal parts
   came out as roughly 1s/2s/3s with duplicated frames and a lost tail. Parts

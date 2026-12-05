@@ -963,7 +963,9 @@ browser skips broken symlinks, files that vanish mid-listing and non-regular
 entries such as pipes or device nodes instead of failing the whole request;
 an explicitly blank folder path is refused while omitting it lists your home
 folder. Thumbnailing also refuses a non-regular input before starting the
-engine, so a pipe in the inbox cannot block a request thread. Uploaded names are reduced to a safe file
+engine, so a pipe in the inbox cannot block a request thread. An MPEG-TS/PS
+preview tries the seek after the input as well, so the tile shows the frame
+at one second instead of silently falling back to the opening frame. Uploaded names are reduced to a safe file
 name inside the inbox, and a duplicate name gets `(2)`, `(3)` and so on
 instead of overwriting the earlier upload. The file list shows names as plain
 text, so a file called `<img onerror=...>.mp4` cannot run script in the page.

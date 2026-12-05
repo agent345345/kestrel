@@ -4743,6 +4743,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
         finally:
             studio.pool.shutdown()
 
+    def test_studio_thumbnail_seeks_inside_an_mpegts_preview(self):
+        from kestrel.studio import Job, Studio
+        studio = Studio(self.engine, self.tmp / "studio-ts")
+        try:
+            source = studio.inbox / "preview.ts"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                "testsrc2=size=320x180:rate=24:duration=3",
+                "-c:v", "libx264", "-preset", "ultrafast", "-g", "24",
+                "-f", "mpegts", str(source),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            job = Job(id="preview", input=str(source), name=source.name,
+                      output=str(studio.directory / "preview-out.mp4"),
+                      preset="web", quality="balanced")
+            thumb = studio.thumbnail(job)
+            self.assertIsNotNone(thumb)
+            control = studio.directory / "preview-first.jpg"
+            # The same first frame the old fallback would have shown.
+            self.engine.run([
+                "-i", str(source), "-frames:v", "1",
+                "-vf", "scale=480:-2:flags=lanczos", "-q:v", "4",
+                "-y", str(control),
+            ], progress=False)
+            self.assertNotEqual(thumb.read_bytes(), control.read_bytes(),
+                                "the TS preview fell back to frame zero")
+        finally:
+            studio.pool.shutdown()
+
     def test_studio_thumbnail_tonemaps_hdr_sources(self):
         from kestrel.studio import Job, Studio
         studio = Studio(self.engine, self.tmp / "studio-hdr")
