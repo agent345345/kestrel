@@ -278,6 +278,17 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Windowed stream copy of an MPEG-PS file is now refused with a hint to use
+  `--reencode` or remux to MPEG-TS. Its demuxer seeks audio and video by
+  different amounts: an input-side seek ran the sound more than a second
+  ahead of the picture, while an output-side seek copied only the first
+  video packet. `trim` and `split` no longer write either kind of broken
+  file; re-encoded PS cuts and parts stay in sync.
+- Stream-copy `trim` of an MPEG-TS/PS capture started the picture at the
+  requested keyframe but attached up to a fraction of a second of earlier
+  audio, so the sound ran ahead of the picture. The keyframe seek now happens
+  after the input, which keeps both streams on the same frame. A regression
+  test compares the first audio and video packet timestamps.
 - Studio's upload tiles now show the frame at one second for an MPEG-TS/PS
   preview. An input-side seek returns no frame on those captures, and the
   old fallback quietly used the opening frame instead; the thumbnailer now

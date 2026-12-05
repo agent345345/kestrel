@@ -1885,6 +1885,105 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertAlmostEqual(self.probe(joined)["duration"],
                                source_duration, delta=0.2)
 
+    def test_stream_copy_trim_of_mpegts_keeps_audio_with_its_picture(self):
+        # Seeking an unindexed TS before -i started the picture at the right
+        # keyframe but pulled in earlier audio, so the sound ran ahead of the
+        # picture by a fraction of a second. The seek must happen after -i.
+        source = self.tmp / "trim-sync.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "4", "-c:v", "libx264", "-preset", "ultrafast",
+            "-crf", "30", "-g", "24", "-keyint_min", "24",
+            "-sc_threshold", "0", "-c:a", "aac", "-b:a", "64k",
+            "-f", "mpegts", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        out = self.tmp / "trim-sync-cut.ts"
+        result = self.run_kestrel("trim", str(source), "-o", str(out),
+                                  "--start", "2.5", "--duration", "0.5",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertIsNotNone(info["video"], "the stream copy lost the picture")
+        self.assertIsNotNone(info["audio"])
+
+        def first_packet(kind: str) -> float:
+            probe = subprocess.run([
+                str(self.engine.probe_path), "-v", "error", "-select_streams",
+                f"{kind}:0", "-show_entries", "packet=pts_time",
+                "-of", "csv=p=0", str(out),
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(probe.returncode, 0, probe.stderr)
+            return float(probe.stdout.splitlines()[0].rstrip(","))
+
+        # The streams are muxed from the same keyframe, so their first
+        # timestamps must not drift apart by an audio frame's worth of sound.
+        self.assertLess(abs(first_packet("a") - first_packet("v")), 0.08)
+
+    def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
+        # MPEG-PS seeks its audio and video by different amounts. A copied
+        # window used to exit 0 with the sound far ahead of the picture, so
+        # both trim and split must refuse before writing anything.
+        source = self.tmp / "windowed.mpg"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "3", "-c:v", "mpeg2video", "-q:v", "5", "-g", "24",
+            "-c:a", "mp2", "-b:a", "128k", "-f", "mpeg", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        cut = self.tmp / "windowed-cut.mpg"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--start", "1", "--duration", "0.5",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("MPEG-PS", result.stderr)
+        self.assertIn("--reencode", result.stderr)
+        self.assertFalse(cut.exists())
+
+        outdir = self.tmp / "windowed-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "2", "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("MPEG-PS", result.stderr)
+        self.assertIn("--reencode", result.stderr)
+        self.assertFalse(outdir.exists())
+
+        # A cut from the start needs no seek, so stream copy still works;
+        # re-encoding is the supported path for a real window.
+        full = self.tmp / "windowed-full.mpg"
+        result = self.run_kestrel("trim", str(source), "-o", str(full),
+                                  "--duration", "1", "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(full)
+        self.assertIsNotNone(info["video"])
+        self.assertIsNotNone(info["audio"])
+
+        exact = self.tmp / "windowed-exact.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(exact),
+                                  "--start", "1", "--duration", "0.5",
+                                  "--reencode", "--preset", "web",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(exact)["duration"], 0.5, delta=0.1)
+
+        outdir = self.tmp / "windowed-reparts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "2", "--reencode",
+                                  "--preset", "web", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(outdir.glob("windowed-part*.mp4"))
+        self.assertEqual(len(parts), 2)
+        for part in parts:
+            info = self.probe(part)
+            self.assertIsNotNone(info["video"], part.name)
+            self.assertIsNotNone(info["audio"], part.name)
+
     def test_literal_glob_characters_in_a_filename_are_not_expanded(self):
         named = self.tmp / "take[1].mp4"
         decoy = self.tmp / "take1.mp4"

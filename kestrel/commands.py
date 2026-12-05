@@ -513,6 +513,18 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             # back up to the keyframe before --start. A cut requested after
             # the last keyframe used to break off after one packet, so find
             # the real keyframe and seek there instead.
+            # MPEG-PS is worse: its byte seek moves audio and video by
+            # different amounts, so an input-side seek runs the sound more
+            # than a second ahead, while an output-side seek copies only the
+            # first video packet. Refuse rather than write a desynced cut.
+            if (start and has_real_video(info)
+                    and str(info.get("format") or "").lower() == "mpeg"):
+                raise KestrelError(
+                    f"stream copy cannot trim {input_path.name} at "
+                    f"{start:g}s: MPEG-PS seeking does not keep the audio "
+                    "and video together",
+                    "use --reencode for an exact cut, or remux to MPEG-TS "
+                    "first")
             seek_from = start
             if (start and has_real_video(info)
                     and _seek_after_input(info)):
@@ -578,18 +590,31 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                         cut_problem,
                         "use --reencode; FLAC re-encoding is lossless")
             # A seek after -i keeps plain audio cuts inside the requested
-            # window. With cover art, seeking before the input keeps the
-            # single artwork packet; its container seek is accurate anyway.
-            seek_after_input = audio_only and not attached
+            # window. An MPEG-TS/PS demuxer also seeks video by byte estimate:
+            # seeking before -i there starts the picture at the requested
+            # keyframe but leaves up to a frame of earlier audio attached, so
+            # the sound runs ahead of the picture. Decode from the start and
+            # seek on the output side for those captures too. With cover art,
+            # seeking before the input keeps the single artwork packet; its
+            # container seek is accurate anyway.
+            seek_after_input = ((audio_only and not attached)
+                                or (has_real_video(info)
+                                    and _seek_after_input(info)))
             args: list[str] = []
             if seek_after_input:
                 # Seeking before -i can land on a container page boundary, so
                 # an Ogg/Opus cut used to gain up to half a second of sound.
                 args += ["-i", str(input_path)]
-                if start:
-                    args += ["-ss", f"{start:.6f}"]
+                seek_at = start if audio_only else seek_from
+                if seek_at:
+                    args += ["-ss", f"{seek_at:.6f}"]
                 if duration is not None:
-                    args += ["-t", f"{duration:.6f}"]
+                    if start and not audio_only:
+                        # Stop on the original timeline, after the pre-roll,
+                        # so the cut still ends at the requested point.
+                        args += ["-to", f"{start + duration:.6f}"]
+                    else:
+                        args += ["-t", f"{duration:.6f}"]
             else:
                 if seek_from:
                     args += ["-ss", f"{seek_from:.6f}"]
@@ -1005,6 +1030,16 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         problem = _stream_copy_problem(info, suffix)
         if problem:
             raise KestrelError(problem, "use --reencode to transcode each part")
+        # MPEG-PS seeking moves audio and video by different amounts, so a
+        # stream-copied part cannot stay in sync; an output-side seek copies
+        # only the first video packet. Re-encoding is the usable path.
+        if (has_real_video(info)
+                and str(info.get("format") or "").lower() == "mpeg"):
+            raise KestrelError(
+                f"stream copy cannot split {opts.input.name}: MPEG-PS "
+                "seeking does not keep the audio and video together",
+                "use --reencode to transcode each part, or remux to MPEG-TS "
+                "first")
         subtitle_args = _subtitle_copy_args(info, suffix, windowed=True)
         cut_problem = _stream_copy_window_problem(info, suffix)
         if cut_problem:
