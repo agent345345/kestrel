@@ -278,6 +278,14 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Stream-copy `split` of an MPEG-TS/PS capture ignored every snapped boundary:
+  those demuxers cannot reliably seek back before the input, so equal parts
+  came out as roughly 1s/2s/3s with duplicated frames and a lost tail. Parts
+  now seek after the input and start exactly at their keyframe. Requested
+  boundaries also snap to the nearest usable keyframe rather than always the
+  one before, so an offset keyframe phase no longer turns three equal parts
+  into a 1s/2s/3s split. A regression test checks each part's length and a
+  joined copy against the source.
 - Stream-copy `trim` of an MPEG-TS/PS capture could break off as a 0.02 s
   fragment when `--start` came after its last keyframe. Those demuxers seek
   by byte estimate and cannot back up to the keyframe the way MP4 and Matroska

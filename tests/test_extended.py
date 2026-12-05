@@ -1840,6 +1840,51 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertGreater(payload["duration"], 0.3, payload)
         self.assertIn("previous keyframe", " ".join(payload.get("warnings", [])))
 
+    def test_stream_copy_split_of_mpegts_stays_contiguous(self):
+        # TS byte seeks used to ignore the snapped keyframe, so equal parts
+        # came out as roughly 1s/2s/3s with duplicated frames. Seeking after
+        # the input and snapping to the nearest keyframe fixes both.
+        dense = self.tmp / "dense-ts-src.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "6", "-c:v", "libx264", "-preset", "ultrafast",
+            "-crf", "30", "-g", "24", "-keyint_min", "24",
+            "-sc_threshold", "0", "-c:a", "aac", "-b:a", "64k", str(dense),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        source = self.tmp / "dense-split.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(dense), "-c", "copy", "-f", "mpegts", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        source_duration = self.probe(source)["duration"]
+
+        outdir = self.tmp / "dense-ts-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "3", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(outdir.glob("dense-split-part*.ts"))
+        self.assertEqual(len(parts), 3)
+        durations = []
+        for part in parts:
+            info = self.probe(part)
+            self.assertIsNotNone(info["video"], part.name)
+            self.assertIsNotNone(info["audio"], part.name)
+            self.assertGreater(info["duration"], 1.6, part.name)
+            self.assertLess(info["duration"], 2.4, part.name)
+            durations.append(info["duration"])
+        self.assertAlmostEqual(sum(durations), source_duration, delta=0.2)
+
+        joined = self.tmp / "dense-split-joined.ts"
+        result = self.run_kestrel("concat", *map(str, parts), "-o", str(joined),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(joined)["duration"],
+                               source_duration, delta=0.2)
+
     def test_literal_glob_characters_in_a_filename_are_not_expanded(self):
         named = self.tmp / "take[1].mp4"
         decoy = self.tmp / "take1.mp4"

@@ -445,10 +445,12 @@ is not created for a request that is already invalid. The final part always
 has a useful length: a tiny trailing remainder is refused with a hint.
 
 Stream copy is the default: fast and lossless, but parts can only begin at
-keyframes. Kestrel snaps each requested boundary to the latest usable video
-keyframe at or before it, moving forward to the next keyframe only when the
-clip begins just after zero. Parts stay contiguous — no frame is duplicated
-or lost — so their lengths can differ from the request. If there are more
+keyframes. Kestrel snaps each requested boundary to the nearest usable video
+keyframe (the earlier one wins a tie), which keeps equal parts balanced even
+when the keyframe phase is offset from zero. On an MPEG-TS or MPEG-PS capture
+the parts seek after the input, because those demuxers cannot reliably seek
+back to the snapped keyframe from before it. Parts stay contiguous — no frame
+is duplicated or lost — so their lengths can differ from the request. If there are more
 requested boundaries than usable keyframes, `split` refuses before writing
 anything and reports how many parts the keyframes can support, suggesting a
 longer `--every`, fewer `--parts` or `--reencode`; a clip with a single

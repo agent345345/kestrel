@@ -854,10 +854,10 @@ def _snap_split_windows(windows: list[tuple[float, float]],
     """Turn requested split points into contiguous keyframe-aligned windows.
 
     A stream copy can only start at a keyframe. Each requested boundary snaps
-    to the latest usable keyframe at or before it; when the clip starts just
-    after zero, moving forward to the next keyframe is better than slicing off
-    a few milliseconds. Parts remain strictly increasing and contiguous, so
-    together they hold every source frame exactly once.
+    to the nearest usable keyframe, which keeps equal parts balanced even when
+    the keyframe phase is offset from zero; the earlier keyframe wins a tie.
+    Parts remain strictly increasing and contiguous, so together they hold
+    every source frame exactly once.
 
     Subtitle cues are copied whole, so a keyframe inside a cue is not usable:
     that choice would stretch the part and make a later concatenation skip
@@ -918,8 +918,14 @@ def _snap_split_windows(windows: list[tuple[float, float]],
                     f"requested part boundary at {request:g}s; using the "
                     f"keyframe at {chosen:g}s instead so the cue stays whole")
         else:
-            before = [item for item in candidates if item[1] <= request + 1e-6]
-            index, chosen = before[-1] if before else candidates[0]
+            # Snap to the nearest keyframe rather than always the one before
+            # the request. With a keyframe phase that is offset from zero,
+            # always rounding down can put a boundary almost a whole GOP
+            # early, turning equal parts into 1s/2s/3s. Contiguity is kept
+            # either way because the parts share their boundaries.
+            index, chosen = min(
+                candidates, key=lambda item: (abs(item[1] - request),
+                                              item[1]))
         starts.append(chosen)
         previous = index
     snapped: list[tuple[float, float]] = []
@@ -1110,7 +1116,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
             else:
                 commands = [engine.build_command(
                     _split_args(opts, output, start, length, stream_map,
-                                seek_after_input=_plain_audio(info),
+                                seek_after_input=(_plain_audio(info)
+                                                  or _seek_after_input(info)),
                                 subtitle_args=subtitle_args))]
             previews.append({"output": str(output), "start": start,
                              "duration": length, "commands": commands})
@@ -1152,7 +1159,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         else:
             _atomic_run(engine, _split_args(opts, output, start, length,
                                             stream_map,
-                                            seek_after_input=_plain_audio(info),
+                                            seek_after_input=(_plain_audio(info)
+                                                              or _seek_after_input(info)),
                                             subtitle_args=subtitle_args),
                         output,
                         int(length * 1_000_000), palette, opts.force,
