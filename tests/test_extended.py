@@ -5458,6 +5458,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
             "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=1",
             "-map", "0:a", "-map", "1:a", "-c:a", "aac", "-b:a", "96k",
+            "-metadata:s:a:0", "language=eng",
+            "-metadata:s:a:0", "title=Main mix",
+            "-metadata:s:a:1", "language=spa",
+            "-metadata:s:a:1", "title=Commentary",
             str(multi),
         ], capture_output=True, text=True)
         self.assertEqual(made.returncode, 0, made.stderr)
@@ -5485,6 +5489,41 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertIn("-map 0:a:1", dry.stdout)
 
+        # Per-track labels follow the track only where the container can hold
+        # them; otherwise say which label is about to disappear.
+        tagged = self.tmp / "audio-track-tagged.m4a"
+        result = self.run_kestrel("audio", str(multi), "-o", str(tagged),
+                                  "--track", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertTrue(any("title" in item and ".m4a cannot store" in item
+                            for item in warnings), warnings)
+        info = self.probe(tagged)["audio_tracks"][0]
+        self.assertEqual(info["language"], "spa")
+        self.assertIsNone(info["title"])
+
+        ogg = self.tmp / "audio-track-tagged.ogg"
+        result = self.run_kestrel("audio", str(multi), "-o", str(ogg),
+                                  "--track", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertFalse(any("cannot store" in item for item in warnings),
+                         warnings)
+        info = self.probe(ogg)["audio_tracks"][0]
+        self.assertEqual(info["language"], "spa")
+        self.assertEqual(info["title"], "Commentary")
+
+        mp3 = self.tmp / "audio-track-tagged.mp3"
+        result = self.run_kestrel("audio", str(multi), "-o", str(mp3),
+                                  "--track", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertTrue(any("language tag" in item and "title" in item
+                            for item in warnings), warnings)
+        info = self.probe(mp3)["audio_tracks"][0]
+        self.assertIsNone(info["language"])
+        self.assertIsNone(info["title"])
+
         # The audio preset of `convert` has the same limit and says so; the
         # dedicated `audio --track` path is the way to pick the other track.
         converted = self.tmp / "audio-track-convert.m4a"
@@ -5510,7 +5549,11 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("audio", str(multi), "-o", str(second),
                                   "--codec", "flac", "--track", "2", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("warnings", json.loads(result.stdout))
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertFalse(any("extracting track 1" in item for item in warnings),
+                         warnings)
+        self.assertTrue(any("cannot store" in item for item in warnings),
+                        warnings)
         first = self.tmp / "audio-track-first.flac"
         result = self.run_kestrel("audio", str(multi), "-o", str(first),
                                   "--codec", "flac", "--track", "1", "--json")

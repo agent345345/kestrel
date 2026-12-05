@@ -1361,6 +1361,20 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
     return suffix, codec, bitrate
 
 
+# Per-track labels each audio container can actually store. MP4 keeps a
+# language tag but not a title; MP3, FLAC, WAV and raw AAC store neither;
+# Ogg and Opus keep both as Vorbis comments.
+AUDIO_TRACK_TAG_CONTAINERS = {
+    ".m4a": {"language"},
+    ".aac": set(),
+    ".mp3": set(),
+    ".opus": {"language", "title"},
+    ".ogg": {"language", "title"},
+    ".flac": set(),
+    ".wav": set(),
+}
+
+
 def audio(engine: Engine, opts: AudioOptions, palette: Palette,
           probe_info: dict | None = None) -> int:
     _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
@@ -1413,6 +1427,24 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
                     f"{input_path.name} has {chapters} chapter marker"
                     f"{'s' if chapters != 1 else ''}; {suffix} cannot store "
                     "them, so they will be dropped")
+        selected = (tracks[track - 1]
+                    if isinstance(tracks, list) and len(tracks) >= track
+                    else (info.get("audio") or {}))
+        language = str(selected.get("language") or "").strip().lower()
+        if language in ("", "und", "unknown"):
+            language = ""
+        title = str(selected.get("title") or "").strip()
+        stored = AUDIO_TRACK_TAG_CONTAINERS.get(suffix, set())
+        lost = []
+        if language and "language" not in stored:
+            lost.append("a language tag")
+        if title and "title" not in stored:
+            lost.append("a title")
+        if lost:
+            warnings.append(
+                f"{input_path.name} track {track} has "
+                f"{' and '.join(lost)} that {suffix} cannot store; use .ogg "
+                "or .opus to keep per-track labels")
         file_bitrate = bitrate
         if opts.target_size:
             target_bytes = parse_size(opts.target_size)

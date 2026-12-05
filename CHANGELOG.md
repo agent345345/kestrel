@@ -603,6 +603,11 @@ FFmpeg 7.0.2 engine.
   disagree are refused instead of applying the first clip's flags to every
   segment. `probe --json` now exposes each track's `disposition` string, and
   `--strip-metadata` drops the flags deliberately.
+- `audio` now warns when the selected track has a language tag or title that
+  the output container cannot store. MP3, FLAC, WAV and raw AAC drop both,
+  while MP4/M4A keeps only the language tag; Ogg/Opus keep both. The warning
+  names the label and points at `.ogg`/`.opus` instead of silently producing
+  an untagged extraction.
 - Windowed conversions now warn before dropping chapter markers. Direct
   `convert --start/--duration`, `trim --reencode` and `split --reencode` used
   to remove the chapter table silently while the batch and audio paths warned;

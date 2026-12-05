@@ -494,7 +494,11 @@ rate. `.m4a` accepts AAC or ALAC. Audio-only inputs seek after the container
 read, so an Ogg or Opus `--start` lands inside the requested window instead
 of at a coarse page boundary. A source with several audio tracks extracts
 track 1 by default and says so; `--track N` picks another, and a number
-outside the available range is refused before any output is written. A
+outside the available range is refused before any output is written. The
+selected track's language and title follow it when the output can store them:
+Ogg/Opus keep both, MP4/M4A keeps the language tag, and MP3, FLAC, WAV and raw
+AAC cannot store either, so Kestrel warns before dropping a meaningful label
+instead of leaving the extraction silently untagged. A
 full-file extraction keeps chapters when the container can store them
 (MP4/M4A, MP3, Ogg/Opus, Matroska and WebM); AAC, FLAC and WAV drop them with
 a warning. A time-windowed extraction drops them with a warning too, because
