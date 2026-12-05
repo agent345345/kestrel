@@ -239,6 +239,7 @@ class TrimOptions:
     copy: bool = True
     preset: str = "auto"
     quality: str = "balanced"
+    tonemap: bool = False
     force: bool = False
     dry_run: bool = False
     json: bool = False
@@ -456,6 +457,11 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
         raise KestrelError("--preset and --quality only apply with --reencode",
                           "add --reencode to transcode, or drop the preset "
                           "for a stream copy")
+    if opts.copy and opts.tonemap:
+        raise KestrelError(
+            "--tonemap needs --reencode",
+            "add --reencode to convert HDR to SDR, or drop --tonemap for a "
+            "stream copy")
     _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
     results = []
     used_outputs: set[str] = set()
@@ -584,7 +590,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             conv = ConvertOptions(
                 inputs=[input_path], output=output, preset=opts.preset,
                 quality=opts.quality, start=opts.start, end=opts.end,
-                duration=opts.duration, force=opts.force, dry_run=opts.dry_run,
+                duration=opts.duration, tonemap=opts.tonemap, force=opts.force,
+                dry_run=opts.dry_run,
                 json=opts.json, quiet=opts.quiet, verbose=False,
                 progress="none" if opts.quiet or opts.json else opts.progress,
             )
@@ -600,7 +607,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 for message in plan.warnings:
                     print(f"  {palette.amber('warning:')} {message}")
             results.append(result)
-            if not opts.json and not opts.quiet:
+            if (not opts.json and not opts.quiet
+                    and not result.get("dry_run")):
                 print(f"  {palette.green('✓')} {output.name}  {result.get('size_human', '')}")
             continue
 
@@ -639,6 +647,7 @@ class SplitOptions:
     reencode: bool = False
     preset: str = "auto"
     quality: str = "balanced"
+    tonemap: bool = False
     force: bool = False
     dry_run: bool = False
     json: bool = False
@@ -908,6 +917,11 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                               or opts.quality not in (None, "balanced")):
         raise KestrelError("--preset and --quality only apply with --reencode",
                           "add --reencode to transcode each part, or drop the preset")
+    if not opts.reencode and opts.tonemap:
+        raise KestrelError(
+            "--tonemap needs --reencode",
+            "add --reencode to convert HDR to SDR, or drop --tonemap for "
+            "stream-copied parts")
     info = _input_info(engine, opts.input, probe_info)
     if is_still_image(info):
         raise KestrelError(
@@ -1010,7 +1024,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         if preset.name == "auto":
             probe_opts = ConvertOptions(inputs=[opts.input], output=outputs[0][0],
                                         preset=opts.preset, quality=opts.quality,
-                                        output_is_exact=True)
+                                        tonemap=opts.tonemap, output_is_exact=True)
             preset = resolve_auto(engine, opts.input, probe_opts, probe_info=info)
         if cues and preset.kind != "audio":
             adjusted = _avoid_cue_splits(windows, cues, opts.input.name,
@@ -1038,8 +1052,9 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                 conv = ConvertOptions(
                     inputs=[opts.input], output=output, preset=preset.name,
                     quality=opts.quality, start=f"{start:.6f}",
-                    duration=f"{length:.6f}", output_is_exact=True,
-                    force=opts.force, quiet=True, json=True, progress="none")
+                    duration=f"{length:.6f}", tonemap=opts.tonemap,
+                    output_is_exact=True, force=opts.force, quiet=True,
+                    json=True, progress="none")
                 plan = build_plan(engine, opts.input, preset, conv, probe_info=info)
                 for message in plan.warnings:
                     if message not in warnings:
@@ -1070,8 +1085,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
             conv = ConvertOptions(
                 inputs=[opts.input], output=output, preset=preset.name,
                 quality=opts.quality, start=f"{start:.6f}",
-                duration=f"{length:.6f}", output_is_exact=True,
-                force=opts.force, quiet=True, json=True,
+                duration=f"{length:.6f}", tonemap=opts.tonemap,
+                output_is_exact=True, force=opts.force, quiet=True, json=True,
                 progress="none" if opts.quiet or opts.json else opts.progress)
             plan = build_plan(engine, opts.input, preset, conv, probe_info=info)
             for message in plan.warnings:
@@ -1540,6 +1555,17 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
         raise KestrelError(f"cannot understand audio codec {codec!r}",
                           "use an encoder name such as aac or libopus")
     allowed = AUDIO_CONTAINER_CODECS[suffix]
+    if codec.strip().lower() == "copy":
+        raise KestrelError(
+            f"`audio` re-encodes the soundtrack, so `copy` is not a {suffix} codec",
+            f"choose {', '.join(sorted(allowed))} for {suffix}, or use "
+            "`kestrel trim` for a lossless remux",
+        )
+    if codec.strip().lower() == "none":
+        raise KestrelError(
+            "`none` is not an audio encoder name",
+            f"choose {', '.join(sorted(allowed))} for {suffix}",
+        )
     if codec not in allowed:
         raise KestrelError(
             f"{codec} cannot be stored in a {suffix} file",
@@ -2502,6 +2528,7 @@ class BatchOptions:
     quality: str = "balanced"
     target_size: str | None = None
     target_bitrate: str | None = None
+    tonemap: bool = False
     workers: int = 2
     resume: bool = False
     force: bool = False
@@ -2627,9 +2654,17 @@ def _settings_match(recorded: dict, current: dict) -> bool:
 
     Fields added to the settings schema default to None, so an older manifest
     or watch state that predates a field keeps its resume behaviour instead of
-    re-encoding the whole folder after an upgrade.
+    re-encoding the whole folder after an upgrade. Boolean fields added later
+    default to false, so a missing key means false rather than a mismatch.
     """
-    return all(recorded.get(key) == value for key, value in current.items())
+    for key, value in current.items():
+        stored = recorded.get(key)
+        if stored == value:
+            continue
+        if isinstance(value, bool) and stored is None and value is False:
+            continue
+        return False
+    return True
 
 
 def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
@@ -2792,7 +2827,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     results: list[dict] = []
     settings = {"preset": opts.preset, "quality": opts.quality,
                 "target_size": opts.target_size,
-                "target_bitrate": opts.target_bitrate}
+                "target_bitrate": opts.target_bitrate,
+                "tonemap": opts.tonemap}
 
     def work(input_path: Path, output: Path) -> dict:
         key = str(safe_resolve(input_path))
@@ -2831,7 +2867,7 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
         conv = ConvertOptions(
             inputs=[input_path], output=output, preset=opts.preset, quality=opts.quality,
             target_size=opts.target_size, target_bitrate=opts.target_bitrate,
-            output_is_exact=True,
+            tonemap=opts.tonemap, output_is_exact=True,
             force=opts.force or reencode_owned,
             quiet=True, json=True, progress="none",
         )
@@ -2943,6 +2979,7 @@ class WatchOptions:
     quality: str = "balanced"
     target_size: str | None = None
     target_bitrate: str | None = None
+    tonemap: bool = False
     interval: float = 2.0
     settle: float = 2.0
     once: bool = False
@@ -3104,7 +3141,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
 
     settings = {"preset": opts.preset, "quality": opts.quality,
                 "target_size": opts.target_size,
-                "target_bitrate": opts.target_bitrate}
+                "target_bitrate": opts.target_bitrate,
+                "tonemap": opts.tonemap}
     # One force generation per process.  --force redoes every file once, then
     # normal mtime tracking takes over again on the next scan.
     state["generation"] = generation
@@ -3232,7 +3270,7 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 conv = ConvertOptions(inputs=[path], output=output, preset=opts.preset,
                                       quality=opts.quality, target_size=opts.target_size,
                                       target_bitrate=opts.target_bitrate,
-                                      output_is_exact=True,
+                                      tonemap=opts.tonemap, output_is_exact=True,
                                       force=True, quiet=True,
                                       json=True, progress="none")
                 try:
@@ -3548,6 +3586,7 @@ class BenchOptions:
     seconds: float = 3.0
     resolution: str | None = None
     quality: str = "balanced"
+    tonemap: bool = False
     json: bool = False
     quiet: bool = False
 
@@ -3574,7 +3613,8 @@ def bench(engine: Engine, opts: BenchOptions, palette: Palette) -> int:
             conv = ConvertOptions(
                 inputs=[opts.input], output=output, preset=preset.name,
                 quality=opts.quality, resolution=opts.resolution,
-                force=True, quiet=True, json=True, progress="none",
+                tonemap=opts.tonemap, force=True, quiet=True, json=True,
+                progress="none",
             )
             requested = preset.name
             try:

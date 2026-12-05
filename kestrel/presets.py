@@ -311,6 +311,14 @@ def validate_container(codec: str, suffix: str) -> str | None:
     if allowed is None:
         return f"unknown output container {suffix!r} (try .mp4, .mkv, .webm, .mov, .mp3, .opus, .gif)"
     if codec not in allowed:
+        if suffix.lower() == ".mkv":
+            # "try .mkv instead" is circular when the output already is
+            # Matroska; name codecs it can actually hold.
+            choices = [name for name in (
+                "libx264", "libx265", "libvpx-vp9", "prores_ks", "aac",
+                "libopus", "flac", "pcm_s16le") if name in allowed]
+            return (f"{codec} cannot be stored in a .mkv file "
+                    f"(choose {', '.join(choices)})")
         return f"{codec} cannot be stored in a {suffix} file (try .mkv instead)"
     return None
 

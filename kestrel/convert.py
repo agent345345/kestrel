@@ -359,6 +359,38 @@ def _audio_filter(opts: ConvertOptions) -> str | None:
     return ",".join(parts) if parts else None
 
 
+def _require_encoder(engine: Engine, name: str, kind: str) -> None:
+    """Refuse a missing, mistyped or stream-copy encoder cleanly."""
+    label = "video" if kind == "V" else "audio"
+    article = "a" if kind == "V" else "an"
+    example = ("libx264, libx265 or libvpx-vp9" if kind == "V"
+               else "aac, libopus or libmp3lame")
+    lowered = name.strip().lower()
+    if lowered == "copy":
+        raise KestrelError(
+            f"convert cannot stream-copy the {label}; it always re-encodes it",
+            "use `kestrel trim` for a lossless cut, or name an encoder such as "
+            + ("libx264" if kind == "V" else "aac"))
+    if lowered in ("none", "null"):
+        raise KestrelError(
+            f"`none` is not a {label} encoder name",
+            f"drop the flag to keep the preset encoder, or name one such as "
+            f"{example}")
+    if not engine.has_encoder(name):
+        suggestion = engine.encoder_suggestion(name, kind)
+        hint = (f"try `{suggestion}`, or run `kestrel doctor` to list available "
+                "encoders" if suggestion
+                else f"choose {article} {label} encoder such as {example}, or "
+                "run `kestrel doctor`")
+        raise KestrelError(f"this engine has no {name} {label} encoder", hint)
+    if kind not in engine.encoder_types(name):
+        other = "audio" if kind == "V" else "video"
+        other_article = "an" if other == "audio" else "a"
+        raise KestrelError(
+            f"{name} is {other_article} {other} encoder, not {article} {label} encoder",
+            f"choose {article} {label} encoder such as {example}")
+
+
 def _hardware_args(codec: str, crf: int) -> list[str]:
     if codec.endswith("_nvenc"):
         return ["-preset", "p5", "-rc", "vbr", "-cq", str(crf), "-b:v", "0"]
@@ -551,9 +583,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             raise KestrelError(f"CRF must be between 0 and {limit} for this encoder",
                               "18–28 is the useful range; lower is better and bigger")
         opts = replace(opts, crf=crf)
-    if opts.audio_codec and not engine.has_encoder(opts.audio_codec):
-        raise KestrelError(f"this engine has no {opts.audio_codec} audio encoder",
-                          "run `kestrel doctor` to list available encoders")
+    if opts.audio_codec:
+        _require_encoder(engine, opts.audio_codec, "A")
     for label, value, example, noun in (
         ("--audio-bitrate", opts.audio_bitrate, "192k", "a bitrate"),
         ("--target-size", opts.target_size, "25M", "a size"),
@@ -1073,12 +1104,18 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
 
     codec, hw_args, crf = _choose_encoder(engine, preset, opts, details,
                                           warnings)
-    if not engine.has_encoder(codec):
-        raise KestrelError(f"this engine has no {codec} encoder",
-                          "run `kestrel doctor` to see available encoders, or try `--preset web`")
+    _require_encoder(engine, codec, "V")
+    if (preset.name == "hdr" and codec != "libx265"
+            and not codec.startswith("hevc_")):
+        warnings.append(
+            f"--codec {codec} replaces the hdr preset's HEVC encoder; the "
+            "output keeps its HDR colour tags but is not an HDR10 HEVC master")
     container_error = preset_mod.validate_container(codec, suffix)
     if container_error:
-        raise KestrelError(container_error, "use .mkv for broad codec support, or pick a compatible preset")
+        hint = ("choose a codec Matroska can hold, or change the output extension"
+                if suffix == ".mkv" else
+                "use .mkv for broad codec support, or pick a compatible preset")
+        raise KestrelError(container_error, hint)
     details.append(("video", codec))
 
     # Subtitles and Matroska attachments are separate streams: a transcode of
@@ -1185,7 +1222,11 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         args += hw_args
     if preset.pix_fmt:
         args += ["-pix_fmt", preset.pix_fmt]
-    args += list(preset.extra)
+    # Preset extras are private options for the preset's own encoder. Passing
+    # x265's parameters to libx264, an AV1 encoder or a hardware HEVC wrapper
+    # is at best ignored and at worst an engine error.
+    if codec == preset.video_codec:
+        args += list(preset.extra)
 
     if not opts.no_audio and audio:
         acodec, abitrate = preset_mod.audio_for_container(preset, suffix)

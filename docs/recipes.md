@@ -109,8 +109,9 @@ available: `preset`, `quality`, `codec`, `crf`, `resolution`, `fps`,
 
 ### `trim`
 
-`start`, `end`, `duration`, `copy` (default `true`), `preset`, `quality`.
-With `copy: false` the cut is frame-accurate and re-encoded.
+`start`, `end`, `duration`, `copy` (default `true`), `preset`, `quality`,
+`tonemap`. With `copy: false` the cut is frame-accurate and re-encoded;
+`tonemap: true` converts an HDR source to SDR and needs `copy: false`.
 
 ### `audio`
 
@@ -120,11 +121,13 @@ several audio tracks uses track 1 unless `track` names another.
 
 ### `gif`
 
-`start`, `end`, `duration`, `fps`, `width`, `colors`, `loop`.
+`start`, `end`, `duration`, `fps`, `width`, `colors`, `loop`, `tonemap`.
+`tonemap: true` is required for HDR sources.
 
 ### `thumb`
 
-`at`, `grid`, `every`, `width`, `smart`.
+`at`, `grid`, `every`, `width`, `smart`, `tonemap`. HDR sources need
+`tonemap: true`.
 
 Numeric `at` and `every` values are real times, not flags: `at: 0` grabs the
 first frame, and `every: 0` is refused rather than silently replaced by a

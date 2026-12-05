@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from kestrel import completion, config, presets, util  # noqa: E402
 from kestrel.commands import (  # noqa: E402
+    _settings_match,
     _split_windows,
     _subtitle_copy_args,
     batch_job_is_current,
@@ -361,6 +362,17 @@ class BatchResumeTests(unittest.TestCase):
         self.assertTrue(batch_job_is_current(
             self.previous, self.source, self.output,
             {"preset": "web", "quality": "small", "target_size": "25M"}))
+
+    def test_new_boolean_setting_defaults_to_false_for_old_manifests(self):
+        self.assertTrue(_settings_match({"preset": "web"},
+                                        {"preset": "web", "tonemap": False}))
+        # Turning tone mapping on or off is a real settings change.
+        self.assertFalse(_settings_match({"preset": "web"},
+                                         {"preset": "web", "tonemap": True}))
+        self.assertFalse(_settings_match({"preset": "web", "tonemap": True},
+                                         {"preset": "web", "tonemap": False}))
+        self.assertTrue(_settings_match({"preset": "web", "tonemap": True},
+                                        {"preset": "web", "tonemap": True}))
 
 
 class AtomicOutputTests(unittest.TestCase):
@@ -4093,6 +4105,54 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                 "--audio-codec", "libopus", "--dry-run")
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("-c:a libopus", good.stdout)
+
+    def test_codec_options_name_and_type_encoders_clearly(self):
+        cases = (
+            ("--codec", "aac", "is an audio encoder, not a video encoder",
+             "video encoder such as"),
+            ("--codec", "libopus", "is an audio encoder, not a video encoder",
+             "video encoder such as"),
+            ("--audio-codec", "libx264",
+             "is a video encoder, not an audio encoder",
+             "audio encoder such as"),
+            ("--codec", "h264", "try `libx264`", "no h264 video encoder"),
+            ("--codec", "HEVC", "try `libx265`", "no HEVC video encoder"),
+            ("--audio-codec", "AAC", "try `aac`", "no AAC audio encoder"),
+        )
+        for flag, value, expected, also in cases:
+            result = self.run_kestrel(
+                "convert", str(self.sample), "-o", str(self.tmp / "codec.mkv"),
+                "--preset", "web", "--dry-run", flag, value)
+            self.assertEqual(result.returncode, 2, (flag, value, result.stderr))
+            self.assertIn(expected, result.stderr, (flag, value))
+            self.assertIn(also, result.stderr, (flag, value))
+            self.assertNotIn("Traceback", result.stderr, (flag, value))
+
+        for flag in ("--codec", "--audio-codec"):
+            result = self.run_kestrel(
+                "convert", str(self.sample), "-o", str(self.tmp / "copy.mkv"),
+                "--preset", "web", "--dry-run", flag, "copy")
+            self.assertEqual(result.returncode, 2, (flag, result.stderr))
+            self.assertIn("stream-copy", result.stderr, flag)
+            self.assertIn("kestrel trim", result.stderr, flag)
+            self.assertNotIn("Traceback", result.stderr, flag)
+
+        for flag in ("--codec", "--audio-codec"):
+            result = self.run_kestrel(
+                "convert", str(self.sample), "-o", str(self.tmp / "none.mkv"),
+                "--preset", "web", "--dry-run", flag, "none")
+            self.assertEqual(result.returncode, 2, (flag, result.stderr))
+            self.assertIn("`none` is not a", result.stderr, flag)
+            self.assertNotIn("Traceback", result.stderr, flag)
+
+        wrong_container = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(self.tmp / "png.mkv"),
+            "--preset", "web", "--codec", "png", "--dry-run")
+        self.assertEqual(wrong_container.returncode, 2, wrong_container.stderr)
+        self.assertIn("png cannot be stored in a .mkv file", wrong_container.stderr)
+        self.assertIn("choose libx264", wrong_container.stderr)
+        self.assertNotIn("try .mkv instead", wrong_container.stderr)
+        self.assertNotIn("Traceback", wrong_container.stderr)
         for suffix, preset, codec in (("mp4", "web", "alac"),
                                       ("mkv", "archive", "flac")):
             result = self.run_kestrel("convert", str(self.sample), "-o",
@@ -5254,6 +5314,75 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertFalse(data["video"]["hdr"])
         self.assertEqual(data["video"]["color_transfer"], "bt709")
 
+    def test_trim_dry_run_does_not_report_a_finished_output(self):
+        output = self.tmp / "trim-preview.mp4"
+        result = self.run_kestrel(
+            "trim", str(self.sample), "-o", str(output), "--start", "0",
+            "--duration", "0.2", "--reencode", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-c:v", result.stdout)
+        self.assertNotIn("✓", result.stdout)
+        self.assertFalse(output.exists())
+
+    def test_hdr_preset_extras_only_go_to_their_encoder(self):
+        default = self.run_kestrel(
+            "convert", str(self.hdr_sample), "-o",
+            str(self.tmp / "hdr-default.mkv"), "--preset", "hdr", "--dry-run")
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertIn("-x265-params", default.stdout)
+        self.assertNotIn("not an HDR10 HEVC master", default.stdout)
+
+        override = self.run_kestrel(
+            "convert", str(self.hdr_sample), "-o",
+            str(self.tmp / "hdr-x264.mkv"), "--preset", "hdr",
+            "--codec", "libx264", "--dry-run")
+        self.assertEqual(override.returncode, 0, override.stderr)
+        self.assertIn("-c:v libx264", override.stdout)
+        self.assertIn("-pix_fmt yuv420p10le", override.stdout)
+        self.assertNotIn("-x265-params", override.stdout)
+        self.assertIn("not an HDR10 HEVC master", override.stdout)
+        self.assertNotIn("Traceback", override.stderr)
+
+    def test_trim_and_split_tonemap_hdr_with_reencode(self):
+        hdr = self.hdr_sample
+        trimmed = self.run_kestrel(
+            "trim", str(hdr), "-o", str(self.tmp / "trim-toned.mkv"),
+            "--start", "0", "--duration", "0.3", "--reencode",
+            "--preset", "web", "--tonemap", "--json")
+        self.assertEqual(trimmed.returncode, 0, trimmed.stderr)
+        video = json.loads(trimmed.stdout)["video"]
+        self.assertFalse(video["hdr"])
+        self.assertEqual(video["color_transfer"], "bt709")
+
+        split_dry = self.run_kestrel(
+            "split", str(hdr), "--parts", "2", "--outdir",
+            str(self.tmp / "split-toned"), "--reencode", "--preset", "web",
+            "--tonemap", "--dry-run")
+        self.assertEqual(split_dry.returncode, 0, split_dry.stderr)
+        self.assertIn("zscale=tin=smpte2084:min=bt2020nc:pin=bt2020",
+                      split_dry.stdout)
+
+        # With no explicit preset, auto must see --tonemap and pick an SDR
+        # preset. It used to pick `hdr` and then refuse its own choice.
+        split_auto = self.run_kestrel(
+            "split", str(hdr), "--parts", "2", "--outdir",
+            str(self.tmp / "split-toned-auto"), "--reencode", "--tonemap",
+            "--dry-run")
+        self.assertEqual(split_auto.returncode, 0, split_auto.stderr)
+        self.assertIn("zscale=tin=smpte2084", split_auto.stdout)
+        self.assertNotIn("the hdr preset keeps HDR", split_auto.stderr)
+
+        for command, args in (
+            ("trim", ("trim", str(hdr), "-o", str(self.tmp / "copy-toned.mkv"),
+                      "--start", "0", "--tonemap", "--dry-run")),
+            ("split", ("split", str(hdr), "--parts", "2", "--outdir",
+                       str(self.tmp / "copy-toned"), "--tonemap", "--dry-run")),
+        ):
+            refused = self.run_kestrel(*args)
+            self.assertEqual(refused.returncode, 2, (command, refused.stderr))
+            self.assertIn("--tonemap needs --reencode", refused.stderr, command)
+            self.assertNotIn("Traceback", refused.stderr, command)
+
     def test_concat_stream_copy_checks_colour_metadata(self):
         def make(name, pix_fmt, *colour):
             path = self.tmp / name
@@ -6189,6 +6318,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             ("-o", str(base) + ".m4a", "--sample-rate", "1", "--force", "between 8000"),
             ("-o", str(base) + ".m4a", "--bitrate", "nope", "--force", "audio bitrate"),
             ("-o", str(base) + ".m4a", "--target-lufs", "999", "--force", "loudness target"),
+            ("-o", str(base) + ".m4a", "--codec", "copy", "--force",
+             "re-encodes the soundtrack"),
+            ("-o", str(base) + ".m4a", "--codec", "none", "--force",
+             "not an audio encoder name"),
         ]
         for case in cases:
             *args, needle = case
@@ -6893,6 +7026,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         entry = next(iter(manifest["jobs"].values()))
         self.assertIn("try at least", entry["hint"])
 
+    def test_batch_and_watch_tonemap_hdr_sources(self):
+        batch_out = self.tmp / "batch-tonemap"
+        result = self.run_kestrel(
+            "batch", str(self.hdr_sample), "-o", str(batch_out),
+            "-p", "web", "--tonemap", "-j", "1", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        batch_video = self.probe(batch_out / "hdr-sample.mp4")["video"]
+        self.assertFalse(batch_video["hdr"])
+        self.assertEqual(batch_video["color_transfer"], "bt709")
+
+        inbox = self.tmp / "watch-tonemap-in"
+        inbox.mkdir()
+        shutil.copy(self.hdr_sample, inbox / "clip.mkv")
+        watch_out = self.tmp / "watch-tonemap"
+        result = self.run_kestrel(
+            "watch", str(inbox), "-o", str(watch_out), "--once",
+            "-p", "web", "--tonemap", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        watch_video = self.probe(watch_out / "clip.mp4")["video"]
+        self.assertFalse(watch_video["hdr"])
+        self.assertEqual(watch_video["color_transfer"], "bt709")
+
     def test_batch_and_watch_target_bitrate(self):
         inbox = self.tmp / "bitrate-in"
         inbox.mkdir()
@@ -7501,6 +7656,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
             (("convert",),
              "missing required argument: INPUT",
              "kestrel convert --help"),
+            (("audio", str(self.sample), "--channels", "nan"),
+             "--channels needs an int, not 'nan'",
+             "check the value"),
         )
         for args, needle, hint in cases:
             result = self.run_kestrel(*args)
@@ -7545,6 +7703,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                  "--seconds", "0.2")
         self.assertEqual(human.returncode, 1, human.stderr)
         self.assertIn("for audio files use `--preset audio`", human.stdout)
+
+    def test_bench_tonemaps_hdr_sources(self):
+        refused = self.run_kestrel("bench", str(self.hdr_sample),
+                                   "--presets", "web", "--seconds", "0.2",
+                                   "--json")
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        row = json.loads(refused.stdout)[0]
+        self.assertIn("HDR", row["error"])
+        self.assertIn("--tonemap", row["hint"])
+        self.assertNotIn("Traceback", refused.stderr)
+
+        toned = self.run_kestrel("bench", str(self.hdr_sample),
+                                 "--presets", "web", "--seconds", "0.2",
+                                 "--tonemap", "--json")
+        self.assertEqual(toned.returncode, 0, toned.stderr)
+        row = json.loads(toned.stdout)[0]
+        self.assertNotIn("error", row)
+        self.assertEqual(row["preset"], "web")
+        self.assertTrue(row["codec"])
 
     def test_compare_scales_a_same_aspect_delivery_encode(self):
         small = self.tmp / "compare-small.mp4"
@@ -8223,6 +8400,73 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(refused.returncode, 2, refused.stderr)
         self.assertIn("`quality` must not be empty", refused.stderr)
         self.assertNotIn("Traceback", refused.stderr)
+
+    def test_config_write_failure_gets_a_filesystem_hint(self):
+        env = {"KESTREL_CONFIG": "/proc/kestrel-config.toml"}
+        result = self.run_kestrel("config", "set", "preset", "web", env=env)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot write /proc/kestrel-config.toml", result.stderr)
+        self.assertIn("KESTREL_CONFIG", result.stderr)
+        self.assertIn("folder permissions", result.stderr)
+        self.assertNotIn("kestrel presets", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+        # A bad value still gets the setting's own hint.
+        bad = self.run_kestrel("config", "set", "preset", "nope", env=env)
+        self.assertEqual(bad.returncode, 2, bad.stderr)
+        self.assertIn("kestrel presets", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+
+    def test_recipe_tonemap_fields_reach_the_commands(self):
+        # STEP_FIELDS validated these names but dropped the values before they
+        # reached TrimOptions/GifOptions/ThumbOptions, so an HDR recipe could
+        # not opt into the tone mapping its CLI command supports.
+        hdr = self.hdr_sample
+        trim = self.tmp / "recipe-tonemap-trim.json"
+        trim.write_text(json.dumps({
+            "input": str(hdr),
+            "steps": [{"op": "trim", "start": "0", "duration": "0.3",
+                       "copy": False, "preset": "web", "tonemap": True,
+                       "output": str(self.tmp / "recipe-tonemap-trim.mkv")}],
+        }))
+        result = self.run_kestrel("recipe", str(trim), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("zscale=tin=smpte2084:min=bt2020nc:pin=bt2020",
+                      result.stdout)
+
+        copied = self.tmp / "recipe-tonemap-copy.json"
+        copied.write_text(json.dumps({
+            "input": str(hdr),
+            "steps": [{"op": "trim", "start": "0", "duration": "0.3",
+                       "copy": True, "tonemap": True,
+                       "output": str(self.tmp / "recipe-tonemap-copy.mkv")}],
+        }))
+        refused = self.run_kestrel("recipe", str(copied), "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("--tonemap needs --reencode", refused.stderr)
+
+        for op, suffix in (("gif", ".gif"), ("thumb", ".jpg")):
+            plain = self.tmp / f"recipe-{op}-hdr.json"
+            plain.write_text(json.dumps({
+                "input": str(hdr),
+                "steps": [{"op": op,
+                           "output": str(self.tmp / f"recipe-{op}-hdr{suffix}")}],
+            }))
+            missing = self.run_kestrel("recipe", str(plain), "--dry-run")
+            self.assertEqual(missing.returncode, 2, (op, missing.stderr))
+            self.assertIn("HDR", missing.stderr, op)
+            self.assertIn("--tonemap", missing.stderr, op)
+            self.assertNotIn("Traceback", missing.stderr, op)
+
+            toned = self.tmp / f"recipe-{op}-toned.json"
+            toned.write_text(json.dumps({
+                "input": str(hdr),
+                "steps": [{"op": op, "tonemap": True,
+                           "output": str(self.tmp / f"recipe-{op}-toned{suffix}")}],
+            }))
+            allowed = self.run_kestrel("recipe", str(toned), "--dry-run")
+            self.assertEqual(allowed.returncode, 0, (op, allowed.stderr))
+            self.assertIn("zscale=tin=smpte2084", allowed.stdout, op)
 
     def test_recipe_refuses_fractional_whole_numbers(self):
         cases = [

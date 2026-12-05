@@ -251,7 +251,8 @@ class KestrelArgumentParser(argparse.ArgumentParser):
         elif match := re.match(
                 r"argument ([^:]+): invalid ([^ ]+) value: '([^']*)'$", message):
             flag, kind, value = match.groups()
-            message = f"{flag} needs a {kind}, not {value!r}"
+            article = "an" if kind[:1].lower() in "aeiou" else "a"
+            message = f"{flag} needs {article} {kind}, not {value!r}"
             hint = "check the value and try again"
         print(f"kestrel: error: {message}", file=sys.stderr)
         if hint:
@@ -358,6 +359,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--end", type=_time_value, help="end timestamp")
     p.add_argument("--duration", type=_time_value, help="duration to keep")
     p.add_argument("--reencode", action="store_true", help="re-encode instead of stream copy")
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert an HDR source to SDR with --reencode")
     p.add_argument("-p", "--preset", default="auto", help="preset for --reencode")
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("-f", "--force", action="store_true")
@@ -379,6 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--parts", type=int, metavar="N", help="number of equal parts")
     p.add_argument("--reencode", action="store_true",
                    help="re-encode each part for exact cuts")
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert an HDR source to SDR with --reencode")
     p.add_argument("-p", "--preset", default="auto", help="preset for --reencode")
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
     p.add_argument("-f", "--force", action="store_true")
@@ -480,6 +485,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="cap each output at a size, e.g. 25M (two passes per file)")
     p.add_argument("--target-bitrate", metavar="RATE",
                    help="encode each output at a bitrate, e.g. 4M")
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert HDR sources to SDR")
     p.add_argument("--resume", action="store_true", help="skip outputs already recorded as done")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -497,6 +504,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="cap each converted file at a size, e.g. 25M (two passes per file)")
     p.add_argument("--target-bitrate", metavar="RATE",
                    help="encode each converted file at a bitrate, e.g. 4M")
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert HDR sources to SDR")
     p.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds")
     p.add_argument("--settle", type=float, default=2.0,
                    help="wait this long after a file changes (continuous watch only)")
@@ -536,6 +545,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seconds", type=float, default=3.0)
     p.add_argument("--resolution", type=_nonempty_value)
     p.add_argument("-q", "--quality", default="balanced", choices=preset_mod.QUALITY_CHOICES)
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert an HDR source to SDR for each preset")
     p.add_argument("--json", action="store_true")
     p.add_argument("--quiet", action="store_true")
     p.set_defaults(func=cmd_bench)
@@ -636,7 +647,8 @@ def cmd_trim(args) -> int:
         output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         start=args.start, end=args.end, duration=args.duration, copy=not args.reencode,
-        preset=args.preset, quality=args.quality, force=args.force, dry_run=args.dry_run,
+        preset=args.preset, quality=args.quality, tonemap=args.tonemap,
+        force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet, progress=args.progress,
     ), _palette(args))
 
@@ -646,7 +658,8 @@ def cmd_split(args) -> int:
         input=expand_user(args.input),
         outdir=expand_user(args.outdir),
         every=args.every, parts=args.parts, reencode=args.reencode,
-        preset=args.preset, quality=args.quality, force=args.force,
+        preset=args.preset, quality=args.quality, tonemap=args.tonemap,
+        force=args.force,
         dry_run=args.dry_run, json=args.json, quiet=args.quiet,
         progress=args.progress,
     ), _palette(args))
@@ -707,7 +720,8 @@ def cmd_batch(args) -> int:
     return batch(_engine(args), BatchOptions(
         inputs=_expand_inputs(args.inputs, expand_dirs=True), outdir=expand_user(args.outdir),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
-        target_bitrate=args.target_bitrate, workers=args.workers,
+        target_bitrate=args.target_bitrate, tonemap=args.tonemap,
+        workers=args.workers,
         resume=args.resume, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet,
     ), _palette(args))
@@ -717,7 +731,7 @@ def cmd_watch(args) -> int:
     return watch_media(_engine(args), WatchOptions(
         input_dir=expand_user(args.input_dir), outdir=expand_user(args.outdir),
         preset=args.preset, quality=args.quality, target_size=args.target_size,
-        target_bitrate=args.target_bitrate,
+        target_bitrate=args.target_bitrate, tonemap=args.tonemap,
         interval=args.interval, settle=args.settle, once=args.once,
         recursive=args.recursive, force=args.force, dry_run=args.dry_run,
         json=args.json, quiet=args.quiet,
@@ -749,7 +763,8 @@ def cmd_compare(args) -> int:
 def cmd_bench(args) -> int:
     return bench(_engine(args), BenchOptions(
         input=expand_user(args.input), presets=args.presets, seconds=args.seconds,
-        resolution=args.resolution, quality=args.quality, json=args.json, quiet=args.quiet,
+        resolution=args.resolution, quality=args.quality, tonemap=args.tonemap,
+        json=args.json, quiet=args.quiet,
     ), _palette(args))
 
 
@@ -865,8 +880,11 @@ def cmd_config(args) -> int:
         if not args.key or args.value is None:
             raise KestrelError("config set needs KEY VALUE", "example: kestrel config set preset web")
         key = args.key.strip()
+        # Validate before writing so a bad value gets a value hint. A later
+        # ValueError from set_value is then a filesystem failure, not a bad
+        # setting; it must not be described with that setting's hint.
         try:
-            path = config_mod.set_value(key, args.value)
+            config_mod.validate_value(key, args.value)
         except KeyError as exc:
             message = exc.args[0] if exc.args else str(exc)
             raise KestrelError(
@@ -878,6 +896,18 @@ def cmd_config(args) -> int:
                 _CONFIG_HINTS.get(
                     canonical,
                     "fix the value, or run `kestrel config get` to see the current settings"),
+            ) from None
+        try:
+            path = config_mod.set_value(key, args.value)
+        except KeyError as exc:
+            message = exc.args[0] if exc.args else str(exc)
+            raise KestrelError(
+                message, "run `kestrel config get` to list every key") from None
+        except ValueError as exc:
+            raise KestrelError(
+                str(exc),
+                "choose a writable config path with KESTREL_CONFIG, or check "
+                "the folder permissions",
             ) from None
         if as_json:
             values = _config()

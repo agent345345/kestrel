@@ -180,6 +180,27 @@ BUNDLED_FILTERS = {
 }
 
 
+# Friendly names people use for the encoders Kestrel ships.  FFmpeg only
+# accepts the real encoder name, so a near miss should suggest one of these
+# instead of only saying that the engine has no such encoder.
+ENCODER_ALIASES = {
+    "h264": ("libx264",),
+    "avc": ("libx264",),
+    "x264": ("libx264",),
+    "h265": ("libx265",),
+    "hevc": ("libx265",),
+    "x265": ("libx265",),
+    "vp8": ("libvpx",),
+    "vp9": ("libvpx-vp9",),
+    "av1": ("libsvtav1", "libaom-av1"),
+    "prores": ("prores_ks",),
+    "prores422": ("prores_ks",),
+    "mp3": ("libmp3lame",),
+    "opus": ("libopus",),
+    "vorbis": ("libvorbis",),
+}
+
+
 class Engine:
     """A thin, well-behaved wrapper around an ffmpeg-compatible binary."""
 
@@ -189,7 +210,7 @@ class Engine:
         self.verbose = verbose
         self._version: str | None = None
         self._probe_version: str | None = None
-        self._encoders: set[str] | None = None
+        self._encoders: dict[str, frozenset[str]] | None = None
         self._filters: set[str] | None = None
         self._formats: set[str] | None = None
         self._active: set[subprocess.Popen] = set()
@@ -298,21 +319,62 @@ class Engine:
     def is_branded(self) -> bool:
         return "kestrel" in self.version().lower()
 
-    def encoder_names(self) -> set[str]:
+    def encoder_kinds(self) -> dict[str, frozenset[str]]:
+        """Map each encoder name to the stream kinds it can produce.
+
+        A video encoder is not legal for ``-c:a`` and vice versa.  FFmpeg's
+        own error for that mistake is confusing, so Kestrel checks the kind
+        from its ``-encoders`` table before building a command.
+        """
         if self._encoders is None:
-            names: set[str] = set()
+            kinds: dict[str, set[str]] = {}
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-encoders"],
                                       capture_output=True, text=True,
                                       errors="replace", timeout=30)
                 for line in proc.stdout.splitlines():
-                    match = re.match(r"^\s*[VAS][.A-Z]{5}\s+(\S+)", line)
+                    match = re.match(r"^\s*([VAS])[.A-Z]{5}\s+(\S+)", line)
                     if match:
-                        names.add(match.group(1))
+                        kind, name = match.groups()
+                        kinds.setdefault(name, set()).add(kind)
             except (OSError, subprocess.SubprocessError):
                 pass
-            self._encoders = names
+            self._encoders = {name: frozenset(found)
+                              for name, found in kinds.items()}
         return self._encoders
+
+    def encoder_names(self) -> set[str]:
+        return set(self.encoder_kinds())
+
+    def encoder_types(self, name: str) -> frozenset[str]:
+        return self.encoder_kinds().get(name, frozenset())
+
+    def encoder_suggestion(self, name: str, kind: str | None = None) -> str | None:
+        """Return a close available encoder name for a misspelling or alias."""
+        available = [encoder for encoder, kinds in self.encoder_kinds().items()
+                     if kind is None or kind in kinds]
+        lowered = name.strip().lower()
+        for candidate in available:
+            if candidate.lower() == lowered:
+                return candidate
+        for candidate in ENCODER_ALIASES.get(lowered, ()):
+            if candidate in available:
+                return candidate
+
+        def normalise(value: str) -> str:
+            value = value.strip().lower()
+            if value.startswith("lib"):
+                value = value[3:]
+            return re.sub(r"[^a-z0-9]", "", value)
+
+        wanted = normalise(name)
+        if not wanted:
+            return None
+        matches = [candidate for candidate in available
+                   if normalise(candidate) == wanted]
+        if len(matches) == 1:
+            return matches[0]
+        return None
 
     def filter_names(self) -> set[str]:
         if self._filters is None:

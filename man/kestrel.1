@@ -57,21 +57,30 @@ Show container, duration, streams, bitrate and playback compatibility.
 .TP
 .B trim
 Losslessly cut a clip, or re-encode with
-.BR \-\-reencode .
+.BR \-\-reencode ;
+.B \-\-tonemap
+converts an HDR source to SDR during a re-encode.
 .TP
 .B split
 Cut a clip into numbered equal or fixed-length parts; stream copy by default,
 or re-encode with
-.BR \-\-reencode .
+.BR \-\-reencode
+and
+.BR \-\-tonemap
+for SDR parts.
 .TP
 .B gif
-Create a palette-optimised GIF.
+Create a palette-optimised GIF;
+.B \-\-tonemap
+is required for an HDR source.
 .TP
 .B thumb
 Grab a still frame, a contact sheet with
 .BR \-\-grid ,
 or scene changes with
-.BR \-\-smart .
+.BR \-\-smart ;
+.B \-\-tonemap
+is required for an HDR source.
 .TP
 .B audio
 Extract, convert or loudness-normalise audio.
@@ -81,10 +90,14 @@ Join clips; stream copy when streams match, otherwise
 .BR \-\-reencode .
 .TP
 .B batch
-Convert many files in parallel with a resumable manifest.
+Convert many files in parallel with a resumable manifest;
+.B \-\-tonemap
+converts HDR sources to SDR.
 .TP
 .B watch
-Watch a folder and convert new media.
+Watch a folder and convert new media;
+.B \-\-tonemap
+converts HDR sources to SDR.
 .TP
 .B recipe
 Run a declarative JSON pipeline.
@@ -93,7 +106,9 @@ Run a declarative JSON pipeline.
 Measure VMAF, SSIM or PSNR between a reference and an encode.
 .TP
 .B bench
-Benchmark presets on a short sample.
+Benchmark presets on a short sample;
+.B \-\-tonemap
+benchmarks an SDR delivery of an HDR source.
 .TP
 .B doctor
 Report engine version, branding, encoders, filters and hardware support.

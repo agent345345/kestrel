@@ -29,12 +29,14 @@ STEP_FIELDS: dict[str, set[str]] = {
         "metadata",
         "strip_metadata", "faststart", "two_pass",
     },
-    "trim": {"start", "end", "duration", "copy", "preset", "quality"},
+    "trim": {"start", "end", "duration", "copy", "preset", "quality",
+             "tonemap"},
     "audio": {"codec", "bitrate", "target_size", "target_bitrate", "normalize",
               "target_lufs", "track", "channels", "sample_rate", "start", "end",
               "duration"},
-    "gif": {"start", "end", "duration", "fps", "width", "colors", "loop"},
-    "thumb": {"at", "grid", "every", "width", "smart"},
+    "gif": {"start", "end", "duration", "fps", "width", "colors", "loop",
+            "tonemap"},
+    "thumb": {"at", "grid", "every", "width", "smart", "tonemap"},
     "engine": {"args"},
 }
 
@@ -444,6 +446,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                     grid=grid, every=step.get("every"),
                                     width=_step_number(step, index, "width", 480, whole=True),
                                     smart=_step_bool(step, index, "smart"),
+                                    tonemap=_step_bool(step, index, "tonemap"),
                                     force=True, dry_run=dry_run, json=False, quiet=step_quiet)
                 commands.thumb(engine, opts, palette, probe_info=step_info)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
@@ -458,6 +461,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                   width=_step_number(step, index, "width", 720, whole=True),
                                   colors=_step_number(step, index, "colors", 256, whole=True),
                                   loop=_step_number(step, index, "loop", 0, whole=True),
+                                  tonemap=_step_bool(step, index, "tonemap"),
                                   force=True, dry_run=dry_run, json=False, quiet=step_quiet)
                 commands.gif(engine, opts, palette, probe_info=step_info)
                 result = {"step": index, "op": op, "output": str(output), "dry_run": dry_run}
@@ -498,6 +502,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                                    copy=_step_bool(step, index, "copy", True),
                                    preset=_step_string(step, index, "preset") or "auto",
                                    quality=_step_string(step, index, "quality") or "balanced",
+                                   tonemap=_step_bool(step, index, "tonemap"),
                                    force=True, dry_run=dry_run, json=False,
                                    quiet=step_quiet, progress="none")
                 commands.trim(engine, opts, palette, probe_info=step_info,

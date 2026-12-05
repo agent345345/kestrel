@@ -282,6 +282,38 @@ FFmpeg 7.0.2 engine.
   preset, unlike `convert`. It now requires `--preset hdr` for HDR input,
   refuses to mix HDR and SDR clips, and refuses the `hdr` preset for all-SDR
   inputs. The HDR join keeps 10-bit HEVC and its colour tags.
+- `trim --reencode` and `split --reencode` now accept `--tonemap` for HDR
+  sources. Before, their HDR refusal told users to pass `--tonemap` even
+  though neither command offered it. Without `--reencode`, `--tonemap` is
+  refused rather than ignored.
+- `convert --codec aac` used to accept an audio encoder as the video encoder
+  and only fail when the muxer rejected the result. Encoder names are now
+  checked against the engine's video/audio table, so a mismatched kind is
+  refused before encoding. `--codec copy`, `--audio-codec copy` and `none`
+  explain that `convert` re-encodes and point at `kestrel trim` for a
+  lossless cut, while `h264`, `HEVC`, `mp3` and case mistakes such as `AAC`
+  suggest the real encoder name. Asking for a codec the target container
+  cannot hold no longer tells you to "try .mkv" when the target already is
+  Matroska; it names codecs the container accepts.
+- Recipes accept `tonemap` on `trim`, `gif` and `thumb` steps. The field was
+  documented by the allowed-field list but dropped before reaching the
+  command, so HDR recipes could not opt into tone mapping.
+- `split --reencode --tonemap` now works without an explicit `--preset`.
+  Auto preset selection ignored the tone-map request, chose `hdr`, and then
+  refused it as contradictory; trim already handled the same request.
+- `trim --reencode --dry-run` no longer prints a green checkmark and a blank
+  size as if it had written the output. A dry run stays a preview.
+- `config set` on an unwritable path now explains how to choose a writable
+  location instead of showing the hint for the setting being changed. The
+  setting hint is still used for an invalid value.
+- `batch`, `watch` and `bench` accept `--tonemap` for HDR sources. Their HDR
+  refusal previously told users to add `--tonemap`, which none of the commands
+  offered. For batch and watch, tone mapping is recorded in the resume
+  settings, so changing it re-encodes instead of skipping output made under
+  the other policy.
+- `--preset hdr` no longer passes x265's private HDR parameters to a different
+  encoder chosen with `--codec`. Such an override now warns that the result
+  keeps HDR colour tags but is not the preset's HDR10 HEVC master.
 - Command-line mistakes used to print argparse's bare `usage:` dump with no
   next step. Unknown flags, missing values, missing arguments and invalid
   choices now use Kestrel's `kestrel: error:` plus `hint:` format, naming the

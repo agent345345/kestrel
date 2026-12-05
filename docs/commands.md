@@ -205,7 +205,12 @@ audio codec the chosen extension cannot store, such as AAC in an MP3, and
 accepts lossless ALAC in `.m4a` without appending a bitrate. Video output
 applies the same check to an explicit `--audio-codec`: AAC in WebM is refused
 with Opus/Vorbis alternatives, and lossless overrides such as FLAC in MKV or
-ALAC in MP4 never get a bogus default bitrate. Metadata options do apply to
+ALAC in MP4 never get a bogus default bitrate. `--codec` and `--audio-codec`
+take encoder names, not stream selectors: `copy` is refused because both
+commands re-encode, `none` is not an encoder, and an audio encoder passed to
+`--codec` (or a video encoder to `--audio-codec`) is refused before a command
+is built. Near misses such as `h264`, `HEVC`, `mp3` or `AAC` suggest the real
+encoder name instead of only reporting that it is missing. Metadata options do apply to
 audio output; a tag needs a non-empty key (`title=`) but its value may be
 empty. Converting a video keeps its subtitle tracks instead of dropping them:
 a codec the output container stores is copied untouched, and a full-file
@@ -234,7 +239,8 @@ silently either: the first is transcoded and the rest are named in a
 warning. Timed data tracks such as timecode or telemetry are dropped with a
 warning after re-encoding, because their timestamps describe the old frames;
 MP4's chapter track is not counted because chapters are copied separately.
-`--strip-metadata` still drops tags, chapters and attachments.
+`--strip-metadata` still drops tags, chapters and attachments; an explicit
+`--metadata` value is written after the strip, so it can replace a dropped tag.
 Converting an audio file keeps its embedded cover art when the output
 container can hold it (`.mp4`, `.m4v`, `.m4a`, `.mp3` or `.flac`);
 `--strip-metadata` drops it along with the tags. GIF and still outputs refuse
@@ -349,7 +355,9 @@ point; `--end` and `--duration` still stop at the requested end. When that
 pre-roll makes the cut longer than requested, Kestrel says so, naming the
 requested and actual lengths; `--json` adds `duration`,
 `requested_duration`, `preroll` and `warnings`. Use `--reencode` when the cut
-must start exactly at `--start`. Audio-only
+must start exactly at `--start`. `--tonemap` also needs `--reencode`: it
+converts an HDR source to SDR with the usual colour chain, and without a
+re-encode the request is refused instead of being ignored. Audio-only
 files seek after the input instead, so Ogg and Opus cuts land inside the
 requested window instead of at a coarse page boundary; audio cuts are still
 packet-aligned, so their length can differ by one or two frames. FLAC
@@ -434,7 +442,8 @@ the input so Ogg and Opus do not pick up sound before the requested boundary.
 FLAC stream-copy splits are refused because each part would report the source
 duration in its header; `--reencode` is lossless for FLAC. `--reencode`
 re-encodes each part with `--preset` and `--quality` for frame-accurate
-boundaries. A non-default preset or quality
+boundaries, and `--tonemap` converts an HDR source to SDR; `--tonemap`
+without `--reencode` is refused instead of ignored. A non-default preset or quality
 without `--reencode` is refused instead of ignored. An audio file with embedded
 cover art is split as audio, with the artwork copied into each part. Matroska
 parts keep file attachments such as subtitle fonts; other containers cannot
@@ -639,7 +648,7 @@ every input are checked before encoding starts.
 ## batch
 
 ```sh
-kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M | --target-bitrate 4M] [--resume] [--dry-run]
+kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M | --target-bitrate 4M] [--tonemap] [--resume] [--dry-run]
 ```
 
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
@@ -649,9 +658,9 @@ quoted globs, or a folder, which expands to the media files directly inside it
 the run with a clear error instead of being reported as an empty one. Resume is make-like:
 the output must still exist as a regular file at the same path, the source's
 size and modification time must
-match the recorded run, and the preset, quality and size/bitrate target must
-still be the same, so edited files, changed settings or a shifted generated
-name are encoded again. If a recorded output disappears in the instant
+match the recorded run, and the preset, quality, size/bitrate target and
+`--tonemap` choice must still be the same, so edited files, changed settings
+or a shifted generated name are encoded again. If a recorded output disappears in the instant
 between the resume check and being measured, the job is encoded again instead
 of failing the batch. `--force`
 overrides `--resume` and redoes every job. If the manifest is damaged
@@ -667,7 +676,8 @@ next step rather than only the symptom. `--target-size` applies the two-pass siz
 file independently, which is useful for per-file upload limits, while
 `--target-bitrate` gives every file a fixed rate for streaming ladders. They
 are mutually exclusive, and an invalid value is refused before the folder is
-scanned. `-j/--workers`
+scanned. `--tonemap` converts HDR sources to SDR; an HDR file with an SDR
+preset is refused without it. `-j/--workers`
 accepts 1–64 parallel encodes. Ctrl-C stops the active encodes, cancels work
 that has not started yet, and exits with status 130; rerun with `--resume` to
 pick up where it stopped.
@@ -690,7 +700,7 @@ them, so a mixed folder still converts cleanly.
 ## watch
 
 ```sh
-kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M | --target-bitrate 4M] [--recursive] [--interval 2] [--settle 2] [--once [--dry-run]]
+kestrel watch ~/inbox -o ~/inbox-kestrel -p mobile [--target-size 25M | --target-bitrate 4M] [--tonemap] [--recursive] [--interval 2] [--settle 2] [--once [--dry-run]]
 ```
 
 Polls a folder, converts new or changed media, and keeps state in
@@ -710,7 +720,8 @@ rounded timestamp, so a sync tool that preserves mtimes cannot hide a replaced
 file's new content. An output
 replaced by a folder, pipe or device is reported as an error instead of being
 accepted as a finished encode. Changing the
-preset, quality or size/bitrate target re-encodes files this watch produced; `--force`
+preset, quality, size/bitrate target or `--tonemap` choice re-encodes files
+this watch produced; `--force`
 redoes them once even when nothing changed. Outputs Kestrel did not create are
 left alone unless `--force` is given. `--once` performs a single scan, which is
 useful in cron. `--interval` must be greater than zero (up to an hour) and
@@ -729,7 +740,9 @@ size/bitrate target is ignored for those stills.
 `--target-size` applies the same per-file two-pass cap as `kestrel batch`, and
 `--target-bitrate` applies the same fixed per-file rate; they are mutually
 exclusive. A malformed or zero target fails at startup, even when the folder is
-empty.
+empty. `--tonemap` converts HDR sources to SDR and follows the same rule as
+`batch`; without it, an HDR file and an SDR preset fail with a hint naming
+the flag.
 A continuous watch waits `--settle` seconds (default 2) after the last write
 before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.
@@ -791,7 +804,7 @@ the string `"inf"`); a finite score means the encode changed pixels.
 ## bench
 
 ```sh
-kestrel bench INPUT [--presets preview web archive] [--seconds 3] [--resolution 720p]
+kestrel bench INPUT [--presets preview web archive] [--seconds 3] [--resolution 720p] [--tonemap]
 ```
 
 Encodes a short sample with each preset and reports wall time, realtime speed,
@@ -806,7 +819,9 @@ benchmarks a single still frame, so the sample length does not apply to it. A
 preset that cannot encode the input is reported as `failed`, keeping the
 original hint in both the JSON row and the human table (for example, a video
 preset on audio explains that `--preset audio` is the right choice); the exit
-code is `1` if any selected preset failed.
+code is `1` if any selected preset failed. An HDR input with an SDR preset
+needs `--tonemap`, which benchmarks the tone-mapped delivery instead of
+repeating an unusable hint for every row.
 
 ## doctor
 
