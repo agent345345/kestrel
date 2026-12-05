@@ -278,6 +278,17 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Audio-only conversion now follows the output container instead of always
+  trying the audio preset's Opus encoder. MPEG-PS (`.mpg`/`.mpeg`) picks MP2,
+  while audio-only `convert`, `trim --reencode`, `concat --reencode` and
+  generated `.ts`, `.m2ts`, `.mts`, `.ogv`, `.mka`, `.mp4`, `.mkv` and `.avi`
+  outputs choose a codec their muxer accepts. A destination that cannot hold
+  the selected codec — `.wmv`, `.flv`, `.3gp`, `.mxf`, `.wma`,
+  `.aif`/`.aiff` or `.alac` — is refused with a Kestrel hint before anything
+  is written, instead of failing mid-encode with a raw muxer error and an
+  empty output. Regression coverage checks MP2 selection for MPEG-PS, a
+  re-encoded late cut, a clean Opus-in-PS refusal, a clean `.wmv` refusal and
+  an audio-only join into an MPEG-PS file.
 - An audio-only MPEG-TS/PS capture now reports its real duration. Those
   containers derive duration from PCRs, which can stop about 0.2 s before the
   final audio packets; `probe` showed a shorter clip than the file contained,

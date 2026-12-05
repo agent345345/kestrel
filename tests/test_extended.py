@@ -2058,6 +2058,68 @@ class ExtendedEndToEndTests(unittest.TestCase):
             total += info["duration"]
         self.assertAlmostEqual(total, source_info["duration"], delta=0.15)
 
+    def test_audio_only_containers_choose_mp2_and_refuse_unmuxable_codecs(self):
+        # MPEG-PS muxers only carry MPEG audio, PCM or AC-3, and ASF/FLV/
+        # 3GP/MXF cannot hold the audio preset's Opus at all. Every
+        # extension used to fall through to Opus, so the muxer failed after
+        # the encode began and Kestrel showed the raw FFmpeg error. MPEG-PS
+        # must pick MP2, and a container that cannot hold the requested
+        # codec must be refused with a Kestrel hint before anything is
+        # written.
+        first = self.tmp / "container-a.wav"
+        second = self.tmp / "container-b.wav"
+        for path, frequency in ((first, 440), (second, 660)):
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                f"sine=frequency={frequency}:sample_rate=48000:duration=0.6",
+                "-c:a", "pcm_s16le", str(path),
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(made.returncode, 0, made.stderr)
+
+        ps = self.tmp / "container.mpg"
+        result = self.run_kestrel("convert", str(first), "-o", str(ps),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(ps)
+        self.assertFalse(info.get("video"))
+        self.assertEqual((info.get("audio") or {}).get("codec"), "mp2")
+        self.assertAlmostEqual(info["duration"], 0.6, delta=0.08)
+
+        cut = self.tmp / "container-cut.mpg"
+        result = self.run_kestrel("trim", str(first), "-o", str(cut),
+                                  "--start", "0.1", "--duration", "0.2",
+                                  "--reencode", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(cut)["duration"], 0.2, delta=0.08)
+
+        wrong = self.tmp / "container-opus.mpg"
+        result = self.run_kestrel("convert", str(first), "-o", str(wrong),
+                                  "--audio-codec", "libopus")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot be stored in a .mpg file", result.stderr)
+        self.assertIn("hint:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(wrong.exists())
+
+        refused = self.tmp / "container.wmv"
+        result = self.run_kestrel("convert", str(first), "-o", str(refused),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot write audio-only .wmv files", result.stderr)
+        self.assertIn("hint:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(refused.exists())
+
+        joined = self.tmp / "container-joined.mpg"
+        result = self.run_kestrel("concat", str(first), str(second),
+                                  "-o", str(joined), "--reencode", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertEqual((info.get("audio") or {}).get("codec"), "mp2")
+        self.assertAlmostEqual(info["duration"], 1.2, delta=0.1)
+
     def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
         # MPEG-PS seeks its audio and video by different amounts. A copied
         # window used to exit 0 with the sound far ahead of the picture, so

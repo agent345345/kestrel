@@ -855,6 +855,18 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 f"{input_path.name} has {len(audio_tracks)} audio tracks; "
                 "the audio output uses the first one (use `kestrel audio "
                 "--track` to extract another)")
+        if suffix not in preset_mod.AUDIO_IN_CONTAINERS:
+            # Without this, an audio preset fell through to its Opus encoder
+            # for any extension and the muxer rejected it mid-encode: the
+            # user saw an FFmpeg error and a refused output with no hint.
+            if suffix == ".alac":
+                hint = "use an .m4a output with --audio-codec alac"
+            else:
+                hint = ("choose an audio container such as .m4a, .mp3, "
+                        ".opus, .ogg, .flac or .wav, or a video container "
+                        "such as .mp4 or .mkv")
+            raise KestrelError(
+                f"cannot write audio-only {suffix} files", hint)
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)
         if opts.audio_codec:
             codec = opts.audio_codec

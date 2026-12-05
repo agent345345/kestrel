@@ -268,9 +268,13 @@ extension is refused instead of letting the muxer choose a different codec. `--f
 other than MP4, MOV and M4A, and places the index first in M4A or MP4 audio
 output. With `auto`, an audio-only
 input written to a video-capable container
-(`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
-the container supports (AAC, Opus or MP3) instead of failing for a missing
-video track. Audio extensions choose the audio recipe, including `.aac`
+(`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.mpg`, `.mpeg`, `.ts`, `.m2ts`,
+`.mts`, `.ogv` or `.mka`) stays audio-only and uses a codec the container
+supports: AAC, Opus or MP3, MP2 for MPEG-PS, and PCM where that is the only
+kind the muxer takes. An extension that cannot hold the chosen codec, such as
+`.wmv`, `.flv`, `.3gp`, `.mxf`, `.wma`, `.aif`/`.aiff` or `.alac`, is refused
+with a Kestrel hint before anything is written instead of failing inside the
+muxer mid-encode. Audio extensions choose the audio recipe, including `.aac`
 (plain AAC), `.m4a`, `.mp3`, `.flac`, `.wav`, `.ogg` and `.opus`. With `auto`,
 a still image written with `--outdir` (or any
 generated name) stays a still image instead of becoming a one-frame video; an
@@ -683,7 +687,9 @@ than silently losing them. Burn the subtitles in or remove the extra tracks
 first, or use stream copy with clips that share the full layout. Clips without audio are filled with silence so the join stays
 in sync. Audio-only inputs are joined too: sample rate and channel layout are
 normalised to the first clip, `-p audio` keeps its bitrate, and a video preset
-uses the output container's usual audio codec. Mixing timed video with
+uses the output container's usual audio codec (MP2 for MPEG-PS, for example).
+A container that cannot hold the selected codec is refused with a hint before
+the join starts. Mixing timed video with
 audio-only files is still refused; convert the sound first or join it on its
 own.
 A `.txt` list contains one path per line; `#` starts a comment, and relative

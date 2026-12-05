@@ -66,7 +66,7 @@ MEDIA_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts",
     ".m2ts", ".mpg", ".mpeg", ".ogv", ".3gp", ".mts", ".mxf", ".gif", ".jpg",
     ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".mp3", ".wav", ".flac",
-    ".ogg", ".opus", ".m4a", ".aac", ".wma", ".aiff", ".aif",
+    ".ogg", ".opus", ".m4a", ".aac", ".wma", ".aiff", ".aif", ".mka",
 }
 
 
@@ -2483,7 +2483,12 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                         "impossible; repair the file before joining")
             acodec, abitrate = preset_mod.audio_only_for_container(preset, suffix)
             acodec = acodec or "aac"
-            audio_error = preset_mod.validate_container(acodec, suffix)
+            if suffix not in preset_mod.AUDIO_IN_CONTAINERS:
+                raise KestrelError(
+                    f"cannot write audio-only {suffix} files",
+                    "choose .mp4, .mkv, .mpg, .ts or an audio container such "
+                    "as .m4a, .mp3, .opus, .ogg, .flac or .wav")
+            audio_error = preset_mod.audio_container_error(acodec, suffix)
             if audio_error:
                 raise KestrelError(audio_error,
                                   "choose a matching output extension or preset")

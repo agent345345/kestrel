@@ -204,17 +204,23 @@ def audio_for_container(preset: Preset, suffix: str) -> tuple[str | None, str | 
             return "pcm_s16le", None
         if suffix in (".flac",):
             return "flac", None
-        if suffix in (".opus", ".ogg", ".webm", ".mkv"):
+        if suffix in (".opus", ".ogg", ".ogv", ".webm", ".mkv"):
             return "libopus", preset.audio_bitrate or "128k"
         if suffix in (".avi",):
             return "libmp3lame", preset.audio_bitrate or "192k"
+        if suffix in (".mpg", ".mpeg"):
+            # MPEG-PS muxers only carry MPEG audio, PCM or AC-3; Opus is
+            # refused by the muxer after the encode has already started.
+            return "mp2", preset.audio_bitrate or "192k"
         return preset.audio_codec, preset.audio_bitrate
-    if suffix in (".webm",):
+    if suffix in (".webm", ".ogv"):
         return "libopus", "128k"
     if suffix in (".mkv",):
         return preset.audio_codec or "aac", preset.audio_bitrate or "160k"
     if suffix in (".avi",):
         return "libmp3lame", preset.audio_bitrate or "192k"
+    if suffix in (".mpg", ".mpeg"):
+        return "mp2", preset.audio_bitrate or "192k"
     if suffix in (".mp3",):
         return "libmp3lame", "192k"
     if suffix in (".wav",):
@@ -271,6 +277,14 @@ AUDIO_IN_CONTAINERS = {
     ".mkv": {"aac", "alac", "libopus", "libvorbis", "libmp3lame", "flac",
              "pcm_s16le", "pcm_s24le"},
     ".avi": {"libmp3lame", "pcm_s16le"},
+    ".mpg": {"mp2", "libmp3lame", "ac3"},
+    ".mpeg": {"mp2", "libmp3lame", "ac3"},
+    ".mka": {"aac", "alac", "libopus", "libvorbis", "libmp3lame", "flac",
+             "pcm_s16le", "pcm_s24le"},
+    ".ogv": {"libopus", "libvorbis"},
+    ".ts": {"aac", "libmp3lame", "ac3", "libopus", "mp2"},
+    ".m2ts": {"aac", "libmp3lame", "ac3", "libopus", "mp2"},
+    ".mts": {"aac", "libmp3lame", "ac3", "libopus", "mp2"},
 }
 
 
