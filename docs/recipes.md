@@ -70,9 +70,11 @@ not create.
 
 Each step inherits the previous step's output as its input when `input` is
 omitted. This makes simple chains short. A step never writes over a file that
-existed before the run: the recipe input, every per-step input and every
-external `subtitle_file` are protected, so a later step cannot replace a
-source that an earlier step — or the other way around — was told to read.
+existed before the run: the recipe input, the recipe JSON itself, every
+per-step input and every external `subtitle_file` are protected, so a later
+step cannot replace a source that an earlier step — or the other way around —
+was told to read. An `engine` step also refuses an output that resolves to its
+own input, even when that intermediate file was created during the run.
 Intermediate files belong in `$work`.
 
 ## Operations

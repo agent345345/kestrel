@@ -284,6 +284,9 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 protected.add(safe_resolve(candidate))
 
         protect(default_input)
+        # The recipe file itself is an input too: an engine escape hatch must
+        # not be able to replace it with media or overwrite it by accident.
+        protected.add(safe_resolve(recipe_path))
         for raw_step in steps:
             try:
                 preview_step = _expand(raw_step, variables)
@@ -517,6 +520,11 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if not output:
                     raise KestrelError(f"step {index}: engine steps need an `output`",
                                       "add an `output` file path to the engine step")
+                if safe_resolve(output) == safe_resolve(input_path):
+                    raise KestrelError(
+                        f"step {index}: input and output are the same file",
+                        "give the engine step a different output path; "
+                        "the atomic writer would replace its own input")
                 guard_output(output, index)
                 from .commands import _atomic_run
                 duration = step_info.get("duration") or 0
@@ -556,7 +564,12 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 planned.add(Path(previous))
             results.append(result)
             if not quiet and not as_json and not dry_run:
-                size = Path(result.get("output", "")).stat().st_size if Path(result.get("output", "")).exists() else None
+                # The deliverable can disappear between steps if another
+                # process cleans the folder; a missing size is not an error.
+                try:
+                    size = Path(result.get("output", "")).stat().st_size
+                except OSError:
+                    size = None
                 if size:
                     print(f"  {palette.green('✓')} {Path(result['output']).name}  {human_bytes(size)}")
     finally:

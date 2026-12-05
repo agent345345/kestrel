@@ -411,12 +411,51 @@ class Engine:
         except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
 
-    def video_keyframes(self, path: Path | str) -> list[float]:
+    def timeline_start(self, path: Path | str) -> float:
+        """Return a container's first presentation time in seconds.
+
+        Packet timestamps from ffprobe are absolute, while ``-ss`` is
+        interpreted relative to the container's origin. Matroska commonly
+        starts audio slightly before zero for encoder priming; ignoring that
+        offset makes a seek land a keyframe early and duplicates frames.
+        """
+        text = str(path)
+        name = Path(text).name or text
+        cmd = [
+            str(self.probe_path), "-v", "error",
+            "-show_entries", "format=start_time",
+            "-of", "default=nw=1:nk=1", text,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise KestrelError(
+                f"could not read the timeline origin of {name}: {exc}",
+                "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
+        stdout = proc.stdout.decode("utf-8", "replace")
+        stderr = proc.stderr.decode("utf-8", "replace")
+        if proc.returncode != 0:
+            detail = (stderr.strip().splitlines()[-1] if stderr.strip()
+                      else "unknown error")
+            raise KestrelError(
+                f"cannot read the timeline origin of {name}: {detail}",
+                explain_error(stderr)
+                or "check the file is complete and supported") from None
+        raw = stdout.strip().splitlines()[-1].strip() if stdout.strip() else ""
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+        return value if math.isfinite(value) else 0.0
+
+    def video_keyframes(self, path: Path | str,
+                        origin: float = 0.0) -> list[float]:
         """Return video keyframe times in seconds, sorted by presentation time.
 
         Stream-copy cuts can only begin at keyframes. Knowing where they are
         lets `split` produce contiguous, non-overlapping parts instead of
-        quietly duplicating the frames before each cut.
+        quietly duplicating the frames before each cut. Times are normalized
+        to the container's origin so they can be compared with ``-ss`` values.
         """
         text = str(path)
         name = Path(text).name or text
@@ -445,15 +484,16 @@ class Engine:
             if len(fields) < 2 or "K" not in fields[1]:
                 continue
             try:
-                value = float(fields[0])
+                value = float(fields[0]) - origin
             except ValueError:
                 continue
-            if math.isfinite(value) and value >= 0:
-                times.append(value)
+            if math.isfinite(value) and value >= -1e-6:
+                times.append(max(0.0, value))
         times.sort()
         return times
 
-    def subtitle_cues(self, path: Path | str) -> list[tuple[float, float]]:
+    def subtitle_cues(self, path: Path | str,
+                      origin: float = 0.0) -> list[tuple[float, float]]:
         """Return subtitle packet intervals as ``(start, end)`` seconds.
 
         Stream-copy splits carry subtitle packets whole. A cue that crosses a
@@ -489,15 +529,19 @@ class Engine:
             if len(fields) < 2:
                 continue
             try:
-                start = float(fields[0])
+                raw_start = float(fields[0])
                 duration = float(fields[1])
             except ValueError:
                 continue
-            if (not math.isfinite(start) or not math.isfinite(duration)
-                    or start < 0 or duration <= 0):
+            if (not math.isfinite(raw_start) or not math.isfinite(duration)
+                    or duration <= 0):
                 continue
-            end = start + duration
-            if math.isfinite(end) and end > start:
+            raw_end = raw_start + duration
+            if not math.isfinite(raw_end) or raw_end <= origin + 1e-6:
+                continue
+            start = max(0.0, raw_start - origin)
+            end = raw_end - origin
+            if end > start:
                 cues.append((start, end))
         cues.sort()
         return cues

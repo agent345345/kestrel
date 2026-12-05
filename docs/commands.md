@@ -403,7 +403,10 @@ reported duration and make a later concatenation skip the opening of the next
 part. Kestrel therefore chooses a keyframe outside every subtitle cue; with
 `--reencode` it can use the nearest cue edge instead. A moved boundary is
 reported in the warnings (also in `--json`), and if no safe boundary exists
-the split is refused before writing. Parts drop
+the split is refused before writing. Packet timestamps are normalised by the
+container's start time before snapping and seeking, so a Matroska file whose
+audio starts a few milliseconds before zero (AAC priming) does not make a
+part start one keyframe early and duplicate frames. Parts drop
 chapter markers and MP4's chapter track, with a warning when the source had
 any (also reported in `--json` as `warnings`), and inputs with other data
 tracks are refused rather than carrying stale timestamps. Subtitle tracks are kept in

@@ -637,6 +637,17 @@ FFmpeg 7.0.2 engine.
   explicit `COLSxROWS` grid still fills every cell. Single-frame and still
   thumbnails also run quietly by default instead of printing a meaningless
   0% progress line, while contact-sheet progress now tracks the clip.
+- A recipe `engine` step can no longer write to the path it is reading, and
+  no recipe step can overwrite the recipe JSON itself. The escape hatch used
+  to bypass the input/output and source protection checks that every typed op
+  gets. A deliverable that disappears before the step summary also no longer
+  raises a raw `OSError`.
+- Stream-copy `split` no longer duplicates frames when a source's timeline
+  starts before zero. Matroska commonly begins audio 21 ms early for AAC
+  priming; keyframe times were absolute while `-ss` is relative to that
+  origin, so each part began one keyframe early. Keyframe and subtitle times
+  are now normalised to the container origin, keeping parts contiguous and
+  preserving the source frame count when they are joined.
 - `concat` treats track titles like language tags: a join no longer applies
   the first clip's commentary title to every segment. `--reencode` used to
   drop language, title and disposition from the result entirely; it now keeps

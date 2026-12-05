@@ -928,7 +928,10 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                           "use a video or audio file such as clip.mp4 or song.m4a")
     windows = _split_windows(duration, opts.every, opts.parts)
     warnings: list[str] = []
-    cues = (engine.subtitle_cues(opts.input)
+    # Keyframe and subtitle packet times are absolute, while split windows
+    # and -ss are relative to the container origin.
+    timeline = engine.timeline_start(opts.input)
+    cues = (engine.subtitle_cues(opts.input, origin=timeline)
             if info.get("subtitle_tracks") else [])
     stream_map: list[str] = []
     subtitle_args: list[str] = []
@@ -967,7 +970,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                                         keep_cover=keep_cover,
                                         keep_attachments=keep_attachments)
         if has_real_video(info):
-            keyframes = engine.video_keyframes(opts.input)
+            keyframes = engine.video_keyframes(opts.input, origin=timeline)
             if not keyframes:
                 raise KestrelError(
                     f"stream copy cannot split {opts.input.name}: no video "

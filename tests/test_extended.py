@@ -1498,6 +1498,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def timeline_origin(self, path: Path) -> float:
+        result = subprocess.run([
+            str(self.engine.probe_path), "-v", "error",
+            "-show_entries", "format=start_time",
+            "-of", "default=nw=1:nk=1", str(path),
+        ], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        raw = result.stdout.strip()
+        try:
+            return float(raw) if raw else 0.0
+        except ValueError:
+            return 0.0
+
     def bright_pixel_count(self, path: Path, at: float) -> int:
         """Count near-white, low-chroma pixels in one decoded frame.
 
@@ -3548,8 +3561,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
                             for item in warnings), warnings)
         parts = sorted(outdir.glob("split-cues-part*.mkv"))
         self.assertEqual(len(parts), 2)
+        origin = self.timeline_origin(source)
+        cue_start, cue_end = 1.2 - origin, 1.8 - origin
         boundary = payload["outputs"][1]["start"]
-        self.assertFalse(1.2 < boundary < 1.8, boundary)
+        self.assertFalse(cue_start < boundary < cue_end, boundary)
         self.assertIn("Before", subtitle_text(parts[0]))
         self.assertNotIn("Middle", subtitle_text(parts[0]))
         self.assertIn("Middle", subtitle_text(parts[1]))
@@ -3576,7 +3591,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(any("subtitle cue" in item and "stays whole" in item
                             for item in warnings), warnings)
         encoded_boundary = payload["outputs"][1]["start"]
-        self.assertFalse(1.2 < encoded_boundary < 1.8, encoded_boundary)
+        self.assertFalse(cue_start < encoded_boundary < cue_end, encoded_boundary)
 
     def test_split_copy_parts_are_contiguous_keyframes_in_matroska(self):
         source = self.tmp / "dense-split.mkv"
@@ -3599,6 +3614,46 @@ class ExtendedEndToEndTests(unittest.TestCase):
                          self.video_frame_count(source))
         self.assertEqual([self.probe(part)["chapters"] for part in parts],
                          [0, 0])
+
+    def test_split_handles_a_negative_timeline_origin(self):
+        # Matroska often starts audio 21 ms before zero for AAC priming.
+        # Keyframe packet times are absolute while -ss is relative to that
+        # origin, so the old split seeked one keyframe early and duplicated
+        # frames at every boundary.
+        source = self.tmp / "primed-split.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-map", "0:v", "-map", "1:a", "-c:v", "libx264",
+            "-preset", "ultrafast", "-g", "2", "-keyint_min", "2",
+            "-sc_threshold", "0", "-c:a", "aac", "-b:a", "96k",
+            "-shortest", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertLess(self.timeline_origin(source), 0)
+        source_frames = self.video_frame_count(source)
+
+        outdir = self.tmp / "primed-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        parts = sorted(outdir.glob("primed-split-part*.mkv"))
+        self.assertEqual(len(parts), 2)
+        self.assertEqual(sum(self.video_frame_count(part) for part in parts),
+                         source_frames)
+        for part in parts:
+            self.assertGreaterEqual(payload["outputs"][parts.index(part)]["start"],
+                                    0.0)
+
+        joined = self.tmp / "primed-joined.mkv"
+        result = self.run_kestrel("concat", str(parts[0]), str(parts[1]),
+                                  "-o", str(joined), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.video_frame_count(joined), source_frames)
+        self.assertAlmostEqual(self.probe(joined)["duration"],
+                               self.probe(source)["duration"], delta=0.15)
 
     def test_split_parts_are_numbered_and_balanced(self):
         outdir = self.tmp / "split-parts"
@@ -7497,6 +7552,41 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("would overwrite a recipe source", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(captions.read_bytes(), captions_before)
+
+    def test_recipe_engine_step_cannot_replace_its_own_input(self):
+        intermediate = self.tmp / "recipe-engine-mid.mp4"
+        recipe = self.tmp / "engine-self-input.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [
+                {"op": "trim", "duration": "0.2", "copy": False,
+                 "output": str(intermediate)},
+                {"op": "engine", "input": str(intermediate),
+                 "args": ["-i", "{input}", "-c", "copy", "{output}"],
+                 "output": str(intermediate)},
+            ]}))
+        result = self.run_kestrel("recipe", str(recipe), "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("input and output are the same file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        # The first step's deliverable is untouched: the refused engine step
+        # must not use its atomic writer to replace the file it is reading.
+        self.assertTrue(intermediate.is_file())
+        self.assertTrue(self.probe(intermediate).get("video"))
+
+        # The recipe JSON is a source too; an escape-hatch output must not
+        # replace the instructions that are currently running.
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "engine", "args": ["-i", "{input}", "-an"],
+                       "output": str(recipe)}],
+        }))
+        recipe_before = recipe.read_bytes()
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("would overwrite a recipe source", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(recipe.read_bytes(), recipe_before)
 
     def test_recipe_refuses_a_folder_output(self):
         folder = self.tmp / "recipe-folder.mp4"
