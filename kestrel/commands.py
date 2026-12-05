@@ -69,6 +69,21 @@ MEDIA_EXTENSIONS = {
 }
 
 
+def _reencode_suffix(input_path: Path, preset_name: str) -> str:
+    """Pick a writable container when a generated name would be refused.
+
+    Stream copy may keep any input container, but conversion only writes the
+    codecs in ``CONTAINER_CODECS``. A ``.ts``/``.m2ts`` source would otherwise
+    give build_plan an output extension it refuses.
+    """
+    suffix = input_path.suffix.lower()
+    if suffix in preset_mod.CONTAINER_CODECS:
+        return suffix
+    if not preset_name or preset_name == "auto":
+        return ".mp4"
+    return get_checked(preset_name).container
+
+
 def _output_path(input_path: Path, output: Path | None, suffix: str, tag: str,
                  output_is_dir: bool = False) -> Path:
     if output:
@@ -474,7 +489,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 "use `kestrel convert` or `kestrel thumb` for still images")
         start, duration, _time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
-        suffix = input_path.suffix or ".mp4"
+        suffix = (input_path.suffix or ".mp4") if opts.copy else _reencode_suffix(
+            input_path, opts.preset)
         output = _available_output(
             _output_path(input_path, opts.output, suffix, "-trim", opts.output_is_dir),
             input_path, used_outputs)
@@ -1001,9 +1017,11 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
             for message in warnings:
                 print(palette.amber(f"  warning: {message}"), file=stream)
     digits = max(3, len(str(len(windows))))
+    output_suffix = suffix if not opts.reencode else _reencode_suffix(
+        opts.input, opts.preset)
     outputs: list[tuple[Path, float, float]] = []
     for index, (start, length) in enumerate(windows, 1):
-        output = opts.outdir / f"{opts.input.stem}-part{index:0{digits}d}{suffix}"
+        output = opts.outdir / f"{opts.input.stem}-part{index:0{digits}d}{output_suffix}"
         _refuse_input_overwrite([opts.input], output)
         if output.is_dir():
             raise KestrelError(f"output path is a folder: {output}",

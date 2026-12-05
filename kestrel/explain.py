@@ -304,8 +304,17 @@ def analyse(argv: list[str]) -> dict:
         """True when a value-less flag appears, even though its value is None."""
         return any(f == flag for f, _ in parsed.options)
 
-    video_codec = last("-c:v") or last("-c") or last("-vcodec")
-    audio_codec = last("-c:a") or last("-c") or last("-acodec")
+    def last_codec(*flags: str) -> str | None:
+        # `-c` applies to every stream type, so a later `-c copy` overrides an
+        # earlier `-c:v libx264` (and vice versa). Resolve by command order
+        # instead of letting the more specific flag always win.
+        for flag, value in reversed(parsed.options):
+            if flag in flags:
+                return value
+        return None
+
+    video_codec = last_codec("-c", "-c:v", "-codec", "-codec:v", "-vcodec")
+    audio_codec = last_codec("-c", "-c:a", "-codec", "-codec:a", "-acodec")
     crf = last("-crf")
     preset = last("-preset")
     vf = last("-vf") or last("-filter:v")
@@ -354,10 +363,15 @@ def analyse(argv: list[str]) -> dict:
         warnings.append({"level": "warning", "message": "-an drops audio but an audio filter was requested.",
                          "hint": "The filter will not run; remove one of them."})
     if parsed.input_positions and parsed.seek_positions:
-        if min(parsed.seek_positions) > min(parsed.input_positions):
+        trailing_seeks = [
+            position for position in parsed.seek_positions
+            if not any(input_position > position
+                       for input_position in parsed.input_positions)
+        ]
+        if trailing_seeks:
             warnings.append({
                 "level": "tip",
-                "message": "-ss appears after -i, so the engine decodes from the start for an exact seek.",
+                "message": "-ss appears after -i with no later input, so it seeks in the output and decodes from the start for an exact seek.",
                 "hint": "Move -ss before -i for fast keyframe seeking (slightly less precise).",
             })
     if preset == "ultrafast":
@@ -377,7 +391,7 @@ def analyse(argv: list[str]) -> dict:
         warnings.append({"level": "tip", "message": "`-map 0` selects every stream, including data/attachments that some containers reject.",
                          "hint": "Prefer `-map 0:v:0 -map 0:a?` to take the main tracks only."})
     if last("-movflags") and "+faststart" in (last("-movflags") or ""):
-        ext = (outputs[-1].rsplit(".", 1)[-1].lower() if outputs and "." in outputs[-1] else "")
+        ext = _output_extension(outputs[-1]) if outputs else ""
         if ext and ext not in ("mp4", "mov", "m4a", "m4v"):
             warnings.append({"level": "warning", "message": f"+faststart only applies to MP4/MOV, but the output is .{ext}.",
                              "hint": "It will be ignored; use an .mp4 or .mov container."})
@@ -413,7 +427,7 @@ def analyse(argv: list[str]) -> dict:
     pipeline = ["demux", "decode"]
     if vf or af or last("-filter_complex"):
         pipeline.append("filter")
-    if any(v == "copy" for f, v in parsed.options if f in ("-c", "-c:v", "-c:a")):
+    if video_codec == "copy" and audio_codec in (None, "copy"):
         pipeline.append("copy")
     else:
         pipeline.append("encode")
@@ -436,6 +450,18 @@ def _pretty_path(value: str) -> str:
     from pathlib import Path
     name = Path(value).name
     return name or value
+
+
+def _output_extension(value: str) -> str:
+    """Return an output's container suffix, ignoring URL queries and fragments."""
+    if "://" in value:
+        from urllib.parse import urlsplit
+        try:
+            value = urlsplit(value).path
+        except ValueError:
+            return ""
+    name = value.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
 
 
 def render(report: dict, palette: Palette | None = None) -> str:

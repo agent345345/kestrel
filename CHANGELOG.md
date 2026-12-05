@@ -278,6 +278,32 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `trim --reencode` and `split --reencode` named generated outputs after a
+  `.ts`/`.m2ts` input and then refused to write that container, leaving no
+  usable default output. They now choose `.mp4` for `auto`/`web` or the
+  preset's own container when the input suffix is not writable. An explicit
+  unsupported output filename is still refused cleanly.
+- Every MPEG-TS file with the usual SDT service table crashed the bundled
+  engine with a segmentation fault while it converted the broadcaster's
+  service name through the host's glibc gconv modules. The static engine now
+  runs with gconv loading disabled, so iconv falls back to raw bytes and TS
+  inputs probe, convert and stream-copy normally. A regression test covers
+  probe, convert and the raw `engine` escape hatch.
+- `explain` read `-c:v` before `-c` regardless of command order. A later
+  `-c copy` therefore produced a summary claiming video was encoded when
+  FFmpeg would copy it, and the pipeline stage was wrong too. Codec flags now
+  resolve in command order like the engine, including the `-codec` alias. A
+  multi-input command with an output `-ss` after the last input is also
+  flagged, while a seek before its own input is left alone. A `+faststart`
+  target URL with a query string is no longer mistaken for a non-MP4 output.
+- A `--target-size` encode ignored embedded Matroska attachments, embedded
+  cover art and bitmap subtitle tracks while keeping them, so the file could
+  exceed its cap. `probe` now reports each attachment's size, and a size
+  target reserves it exactly, refusing with a minimum-size hint when the
+  attachments alone cannot fit. Cover art and bitmap subtitles (PGS/DVD/DVB)
+  are refused for size targets because their bytes are not budgeted: pass
+  `--strip-metadata`, choose a container that drops the tracks with a
+  warning, or use `--target-bitrate`.
 - Two-pass size and bitrate targets could fail near the end with the raw
   FFmpeg error "Incomplete MB-tree stats file" on ordinary Matroska sources.
   AAC priming gives such files a slightly negative start, and the null first

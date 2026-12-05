@@ -357,6 +357,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
                 "codec": _text(item.get("codec_name")) or "?",
                 "filename": _text((item.get("tags") or {}).get("filename")),
                 "mimetype": _text((item.get("tags") or {}).get("mimetype")),
+                "size": _int(item.get("extradata_size")),
             }
             for item in attachments
         ],

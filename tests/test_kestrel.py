@@ -114,6 +114,49 @@ class ExplainTests(unittest.TestCase):
         report = explain.analyse(["-i", "in.mp4", "-ss", "10", "out.mp4"])
         self.assertTrue(any("after -i" in w["message"] for w in report["warnings"]))
 
+    def test_output_seek_after_the_last_input_is_flagged(self):
+        report = explain.analyse(
+            ["-ss", "1", "-i", "a.mp4", "-i", "b.mp4", "-ss", "2", "out.mp4"])
+        self.assertTrue(any("after -i" in w["message"] for w in report["warnings"]))
+
+    def test_seek_before_its_own_input_is_not_mistaken_for_output_seek(self):
+        report = explain.analyse(
+            ["-ss", "1", "-i", "a.mp4", "-ss", "2", "-i", "b.mp4", "out.mp4"])
+        self.assertFalse(any("after -i" in w["message"] for w in report["warnings"]))
+
+    def test_later_general_codec_flag_overrides_an_earlier_specific_one(self):
+        report = explain.analyse(
+            ["-i", "in.mp4", "-c:v", "libx264", "-c", "copy", "out.mp4"])
+        self.assertIn("copying the video stream", report["summary"])
+        self.assertIn("copying audio", report["summary"])
+        self.assertNotIn("H.264", report["summary"])
+        self.assertEqual(report["pipeline"], ["demux", "decode", "copy", "mux"])
+
+    def test_later_specific_codec_flag_overrides_an_earlier_general_one(self):
+        report = explain.analyse(
+            ["-i", "in.mp4", "-c", "copy", "-c:v", "libx264", "out.mp4"])
+        self.assertIn("H.264", report["summary"])
+        self.assertIn("copying audio", report["summary"])
+        self.assertEqual(report["pipeline"], ["demux", "decode", "encode", "mux"])
+
+    def test_codec_alias_is_understood(self):
+        report = explain.analyse(["-i", "in.mp4", "-codec", "copy", "out.mp4"])
+        self.assertIn("copying the video stream", report["summary"])
+        self.assertIn("copying audio", report["summary"])
+
+    def test_faststart_url_query_does_not_look_like_a_container(self):
+        def warnings(output):
+            report = explain.analyse(
+                ["-i", "in.mp4", "-c", "copy", "-movflags", "+faststart", output])
+            return [item["message"] for item in report["warnings"]]
+
+        self.assertFalse(any("faststart" in message for message in warnings(
+            "https://cdn.example.com/out.mp4?token=abc")))
+        self.assertFalse(any("faststart" in message for message in warnings(
+            "https://cdn.example.com/out")))
+        self.assertTrue(any("output is .mkv" in message for message in warnings(
+            "https://cdn.example.com/out.mkv?token=abc")))
+
     def test_looped_image_warning(self):
         report = explain.analyse(["-loop", "1", "-i", "cover.jpg", "-f", "lavfi", "-i", "sine", "out.mp4"])
         self.assertTrue(any("encode forever" in w["message"] for w in report["warnings"]))

@@ -895,6 +895,11 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                  and not isinstance(cover_index, bool)
                  and suffix in COVER_ART_CONTAINERS
                  and not opts.strip_metadata)
+        if target_bytes is not None and cover:
+            raise KestrelError(
+                "--target-size cannot budget embedded cover art",
+                "pass --strip-metadata to drop the artwork, or use "
+                "--target-bitrate")
         if has_real_video(info) or bool(video.get("attached_pic")):
             args = [*time_args, "-i", str(input_path)]
         else:
@@ -1322,8 +1327,41 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if not duration_s:
             raise KestrelError("cannot target a file size without a known duration",
                               "trim with --duration or use --crf")
+        if keep_subtitles:
+            bitmap_tracks = sorted({
+                str(track.get("codec") or "")
+                for track in (info.get("subtitle_tracks") or [])
+                if isinstance(track, dict)
+                and str(track.get("codec") or "") in BITMAP_SUBTITLE_CODECS
+            })
+            if bitmap_tracks:
+                raise KestrelError(
+                    "--target-size cannot budget bitmap subtitle tracks "
+                    f"({', '.join(bitmap_tracks)})",
+                    "use --target-bitrate, or write a container such as .mp4 "
+                    "that cannot store them so they are dropped with a warning")
         # Use the duration actually being encoded, not the whole source.
         kept = max(0.1, _kept_seconds(duration_s, start, duration, opts.speed))
+        attachment_kbps = 0.0
+        if keep_attachments and suffix in ATTACHMENT_CONTAINERS:
+            attachment_bytes = 0
+            unknown_attachments = 0
+            for track in info.get("attachment_tracks") or []:
+                size = track.get("size") if isinstance(track, dict) else None
+                if (isinstance(size, int) and not isinstance(size, bool)
+                        and size >= 0):
+                    attachment_bytes += size
+                else:
+                    unknown_attachments += 1
+            if unknown_attachments:
+                raise KestrelError(
+                    "--target-size cannot budget embedded attachments whose "
+                    "size is unknown",
+                    "pass --strip-metadata to drop them, or use --target-bitrate")
+            # Matroska copies attachments byte for byte, and the probe reports
+            # each payload's size as extradata_size. Reserve it so the file
+            # still honours the requested cap.
+            attachment_kbps = attachment_bytes * 8 / 1000.0 / kept
         if audio and not opts.no_audio:
             # Budget the same audio codec and bitrate that will actually be
             # encoded. A lossless track (FLAC, PCM, ALAC) has no bitrate to
@@ -1347,9 +1385,9 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         else:
             audio_kbps = 0.0
         total_kbps = (target_bytes * 8 / 1000.0) / kept * 0.985
-        target_kbps = total_kbps - audio_kbps - 8.0
+        target_kbps = total_kbps - audio_kbps - attachment_kbps - 8.0
         if target_kbps < 80:
-            needed = int((audio_kbps + 80) * 1000 / 8 * kept)
+            needed = int((audio_kbps + attachment_kbps + 80) * 1000 / 8 * kept)
             raise KestrelError(f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of video",
                               f"try at least {human_bytes(needed)}")
         _check_target_codec(codec)

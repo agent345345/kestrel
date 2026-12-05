@@ -183,7 +183,12 @@ needs twice the bitrate for the same file size; an audio budget that would
 need more than 1536 kbit/s is refused. A size target budgets every audio
 track that is kept, not only the first, and both two-pass runs pass source
 timestamps through unchanged so a clip that starts slightly before zero
-(AAC priming in Matroska, for example) keeps its statistics in step.
+(AAC priming in Matroska, for example) keeps its statistics in step. A size
+target reserves the exact size of Matroska attachments it keeps and refuses
+with a minimum-size hint when they alone cannot fit. Embedded cover art and
+bitmap subtitle tracks (PGS/DVD/DVB) are refused because their bytes are not
+budgeted: pass `--strip-metadata` to drop artwork, choose a container that
+drops the tracks with a warning, or use `--target-bitrate`.
 `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. On audio-only input,
 `--start` is applied after the container read, so Ogg and Opus conversions
@@ -318,8 +323,8 @@ chapter's start, end and title. A video stream that is really embedded cover
 art is marked `attached_pic: true` and labelled `cover art` in the human
 report; audio commands treat it as artwork rather than as a timed picture.
 File attachments such as subtitle fonts are counted in `attachments` and
-listed in `attachment_tracks` with their codec, filename and MIME type; the
-human report adds an `attachments N file(s)` line. `video_tracks` and
+listed in `attachment_tracks` with their codec, filename, MIME type and size
+in bytes; the human report adds an `attachments N file(s)` line. `video_tracks` and
 `audio_tracks` list every picture and sound stream, including a
 `video_tracks[].attached_pic` flag for cover art. Each track list also reports
 `language`, `title` and a `disposition` string such as `default`, `forced` or
@@ -328,7 +333,10 @@ visible. `data_tracks` lists timecode,
 telemetry and similar streams; its `chapter` flag marks MP4's redundant
 chapter track, which the chapter list already represents.
 Shell globs are expanded by Kestrel, so a quoted
-pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
+pattern such as `'clips/*.mp4'` works too. MPEG-TS files are read even when
+they carry the usual SDT service table; the static engine's charset lookup is
+kept away from incompatible host gconv modules so it falls back cleanly
+instead of crashing. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
 path. A malformed URL (for example an unclosed IPv6 bracket) is refused
@@ -367,7 +375,10 @@ packet-aligned, so their length can differ by one or two frames. FLAC
 stream-copy cuts are refused because the muxer keeps the source length in the
 file header (a 1s cut would claim the original duration); `--reencode` is
 lossless for FLAC and writes a correct header, and also gives frame-accurate
-boundaries and applies a preset. A cut drops chapter
+boundaries and applies a preset. When `--reencode` generates the output name
+and the input container cannot be written (for example `.ts` or `.m2ts`), it
+uses `.mp4` for `auto`/`web` or the preset's own container instead of naming a
+file it will refuse. A cut drops chapter
 markers and MP4's separate chapter track, because their timestamps no longer
 describe the new file, and warns when the source had any; a trim with no
 window is only a remux and keeps its chapters. Other data tracks, such as timecode or telemetry, are
@@ -439,7 +450,7 @@ part start one keyframe early and duplicate frames. Parts drop
 chapter markers and MP4's chapter track, with a warning when the source had
 any (also reported in `--json` as `warnings`), and inputs with other data
 tracks are refused rather than carrying stale timestamps. Subtitle tracks are kept in
-each part; parts use the input container, so their codecs need no conversion.
+each part; stream-copied parts use the input container, so their codecs need no conversion.
 Audio-only parts seek after
 the input so Ogg and Opus do not pick up sound before the requested boundary.
 FLAC stream-copy splits are refused because each part would report the source
@@ -447,7 +458,9 @@ duration in its header; `--reencode` is lossless for FLAC. `--reencode`
 re-encodes each part with `--preset` and `--quality` for frame-accurate
 boundaries, and `--tonemap` converts an HDR source to SDR; `--tonemap`
 without `--reencode` is refused instead of ignored. A non-default preset or quality
-without `--reencode` is refused instead of ignored. An audio file with embedded
+without `--reencode` is refused instead of ignored. When a re-encoded input
+container cannot be written (for example `.ts` or `.m2ts`), the parts use
+`.mp4` for `auto`/`web` or the preset's own container. An audio file with embedded
 cover art is split as audio, with the artwork copied into each part. Matroska
 parts keep file attachments such as subtitle fonts; other containers cannot
 store them, so a stream-copy split drops them with a warning. The input must
@@ -980,7 +993,11 @@ argument separately. Option values are kept out of the output list, including
 stream-qualified spellings such as `-filter:v:0` and expressions such as
 `-force_key_frames expr:...`. `-loop 1` before an input is reported as a
 looping image warning, while `-loop 1` after the input is understood as the
-GIF play count.
+GIF play count. Codec flags follow FFmpeg's command order rather than flag
+specificity: `-c:v libx264 -c copy` copies both streams, while
+`-c copy -c:v libx264` encodes the video and copies the audio. An `-ss` with
+no input after it is reported as an output seek, but a seek placed before its
+own input in a multi-input command is not mistaken for one.
 
 ## engine
 

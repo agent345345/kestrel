@@ -216,6 +216,20 @@ class Engine:
         self._active: set[subprocess.Popen] = set()
         self._active_lock = threading.Lock()
 
+    def subprocess_env(self) -> dict[str, str]:
+        """Environment for engine processes.
+
+        The shipped engine is statically linked against glibc. Its MPEG-TS
+        demuxer parses the SDT service-name table with iconv, and a static
+        binary that loads the host's gconv modules can crash on every TS with
+        an SDT. Pointing GCONV_PATH at an impossible directory makes iconv
+        fail cleanly and fall back to raw bytes; Kestrel ignores broadcaster
+        service names anyway, so nothing user-visible is lost.
+        """
+        env = dict(os.environ)
+        env["GCONV_PATH"] = os.path.join(os.devnull, "gconv")
+        return env
+
     def _register_process(self, proc: subprocess.Popen) -> None:
         with self._active_lock:
             self._active = {item for item in self._active if item.poll() is None}
@@ -285,7 +299,8 @@ class Engine:
         if self._version is None:
             try:
                 proc = subprocess.run([str(self.path), "-version"], capture_output=True,
-                                      text=True, errors="replace", timeout=20)
+                                      text=True, errors="replace", timeout=20,
+                                      env=self.subprocess_env())
                 first = ((proc.stdout or proc.stderr).splitlines()
                          if proc.returncode == 0 else [])
                 self._version = first[0].strip() if first and first[0].strip() else "unknown engine"
@@ -304,7 +319,8 @@ class Engine:
             try:
                 proc = subprocess.run([str(self.probe_path), "-version"],
                                       capture_output=True, text=True,
-                                      errors="replace", timeout=20)
+                                      errors="replace", timeout=20,
+                                      env=self.subprocess_env())
                 first = ((proc.stdout or proc.stderr).splitlines()
                          if proc.returncode == 0 else [])
                 self._probe_version = (first[0].strip()
@@ -331,7 +347,8 @@ class Engine:
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-encoders"],
                                       capture_output=True, text=True,
-                                      errors="replace", timeout=30)
+                                      errors="replace", timeout=30,
+                                      env=self.subprocess_env())
                 for line in proc.stdout.splitlines():
                     match = re.match(r"^\s*([VAS])[.A-Z]{5}\s+(\S+)", line)
                     if match:
@@ -382,7 +399,8 @@ class Engine:
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-filters"],
                                       capture_output=True, text=True,
-                                      errors="replace", timeout=30)
+                                      errors="replace", timeout=30,
+                                      env=self.subprocess_env())
                 for line in proc.stdout.splitlines():
                     match = re.match(r"^\s*[TSC.]{3}\s+(\S+)", line)
                     if match:
@@ -398,7 +416,8 @@ class Engine:
             try:
                 proc = subprocess.run([str(self.path), "-hide_banner", "-formats"],
                                       capture_output=True, text=True,
-                                      errors="replace", timeout=30)
+                                      errors="replace", timeout=30,
+                                      env=self.subprocess_env())
                 for line in proc.stdout.splitlines():
                     match = re.match(r"^\s*[D ]{2}[E ]{1}\s+(\S+)", line)
                     if match:
@@ -444,7 +463,8 @@ class Engine:
             "-show_format", "-show_streams", "-show_chapters", str(path),
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+            proc = subprocess.run(cmd, capture_output=True, timeout=120,
+                                  env=self.subprocess_env())
         except (OSError, subprocess.SubprocessError) as exc:
             raise KestrelError(f"could not run the probe: {exc}",
                               "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
@@ -489,7 +509,8 @@ class Engine:
             "-of", "default=nw=1:nk=1", text,
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+            proc = subprocess.run(cmd, capture_output=True, timeout=120,
+                                  env=self.subprocess_env())
         except (OSError, subprocess.SubprocessError) as exc:
             raise KestrelError(
                 f"could not read the timeline origin of {name}: {exc}",
@@ -526,7 +547,8 @@ class Engine:
             "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", text,
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+            proc = subprocess.run(cmd, capture_output=True, timeout=120,
+                                  env=self.subprocess_env())
         except (OSError, subprocess.SubprocessError) as exc:
             raise KestrelError(
                 f"could not read keyframes from {name}: {exc}",
@@ -571,7 +593,8 @@ class Engine:
             "-of", "csv=p=0", text,
         ]
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+            proc = subprocess.run(cmd, capture_output=True, timeout=120,
+                                  env=self.subprocess_env())
         except (OSError, subprocess.SubprocessError) as exc:
             raise KestrelError(
                 f"could not read subtitle timing from {name}: {exc}",
@@ -639,7 +662,8 @@ class Engine:
         with errfile:
             try:
                 proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errfile,
-                                        text=True, errors="replace", bufsize=1)
+                                        text=True, errors="replace", bufsize=1,
+                                        env=self.subprocess_env())
             except OSError as exc:
                 raise KestrelError(f"could not start the engine: {exc}", "check KESTREL_ENGINE") from exc
 
@@ -706,7 +730,8 @@ class Engine:
     def run_simple(self, args: list[str], timeout: float = 120) -> str:
         proc = subprocess.run([str(self.path), "-hide_banner", *args],
                               capture_output=True, text=True,
-                              errors="replace", timeout=timeout)
+                              errors="replace", timeout=timeout,
+                              env=self.subprocess_env())
         if proc.returncode != 0:
             stderr = proc.stderr.strip()
             raise KestrelError(stderr.splitlines()[-1] if stderr else "engine failed",

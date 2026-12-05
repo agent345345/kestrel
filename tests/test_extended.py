@@ -1690,6 +1690,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("no files match", missing.stderr)
         self.assertNotIn("Traceback", missing.stderr)
 
+    def test_probe_and_convert_read_mpegts_service_tables(self):
+        # A plain MPEG-TS begins with PAT/SDT tables. The static engine used
+        # to segfault while converting the SDT service name through the host
+        # gconv modules, making every TS unreadable. The wrapper now pins
+        # GCONV_PATH so iconv falls back to raw bytes instead of crashing.
+        source = self.tmp / "service-table.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-c", "copy", "-f", "mpegts", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertIn(b"Service01", source.read_bytes()[:2048])
+
+        result = self.run_kestrel("probe", str(source), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual(info["format"], "mpegts")
+        self.assertEqual(info["video"]["codec"], "h264")
+        self.assertEqual(info["audio"]["codec"], "aac")
+
+        out = self.tmp / "service-table.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(out),
+                                  "-p", "web", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(out)["video"]["codec"], "h264")
+        passthrough = self.run_kestrel(
+            "engine", "--", "-hide_banner", "-loglevel", "error",
+            "-i", str(source), "-f", "null", "-")
+        self.assertEqual(passthrough.returncode, 0, passthrough.stderr)
+
     def test_literal_glob_characters_in_a_filename_are_not_expanded(self):
         named = self.tmp / "take[1].mp4"
         decoy = self.tmp / "take1.mp4"
@@ -3099,6 +3129,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         info = self.probe(source)
         self.assertEqual(info["attachments"], 1)
         self.assertEqual(info["attachment_tracks"][0]["filename"], "font.ttf")
+        self.assertEqual(info["attachment_tracks"][0]["size"], len(payload))
         human = self.run_kestrel("probe", str(source))
         self.assertEqual(human.returncode, 0, human.stderr)
         self.assertIn("attachments 1", human.stdout)
@@ -3803,6 +3834,38 @@ class ExtendedEndToEndTests(unittest.TestCase):
             duration = self.probe(outdir / name)["duration"]
             self.assertAlmostEqual(duration, 0.5, delta=0.1)
         self.assertTrue(self.sample.exists())
+
+    def test_trim_and_split_reencode_ts_pick_a_writable_container(self):
+        source = self.tmp / "writable-container.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-c", "copy", "-f", "mpegts", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        trimmed = self.run_kestrel("trim", str(source), "--duration", "0.5",
+                                   "--reencode", "-p", "web", "--force")
+        self.assertEqual(trimmed.returncode, 0, trimmed.stderr)
+        cut = self.tmp / "writable-container-trim.mp4"
+        self.assertTrue(cut.is_file(), trimmed.stdout)
+        self.assertAlmostEqual(self.probe(cut)["duration"], 0.5, delta=0.1)
+
+        outdir = self.tmp / "writable-split"
+        split = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                 "--parts", "2", "--reencode", "-p", "web",
+                                 "--force")
+        self.assertEqual(split.returncode, 0, split.stderr)
+        self.assertEqual(
+            sorted(path.name for path in outdir.glob("writable-container-part*")),
+            ["writable-container-part001.mp4",
+             "writable-container-part002.mp4"])
+
+        refused = self.run_kestrel("trim", str(source), "-o",
+                                   str(self.tmp / "explicit.ts"),
+                                   "--reencode", "-p", "web", "--force")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("cannot write .ts files", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
 
 
         out = self.tmp / "cut.mp4"
@@ -7031,6 +7094,114 @@ class ExtendedEndToEndTests(unittest.TestCase):
         made = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(made.returncode, 0, made.stderr)
         return source
+
+    def test_target_size_refuses_kept_cover_art(self):
+        cover = self.tmp / "target-cover.png"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=red:s=64x64:d=1", "-frames:v", "1",
+            str(cover),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        plain = self.tmp / "target-cover-source.m4a"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(plain),
+                                  "--duration", "0.5", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tagged = self.tmp / "target-cover-art.m4a"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(plain), "-i", str(cover), "-map", "0", "-map", "1",
+            "-c", "copy", "-disposition:v", "attached_pic", str(tagged),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertTrue(self.probe(tagged)["video"]["attached_pic"])
+
+        out = self.tmp / "target-cover-refused.m4a"
+        result = self.run_kestrel("convert", str(tagged), "-o", str(out),
+                                  "-p", "audio", "--target-size", "20K",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot budget embedded cover art", result.stderr)
+        self.assertIn("--strip-metadata", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(out.exists())
+
+        stripped = self.tmp / "target-cover-stripped.m4a"
+        result = self.run_kestrel("convert", str(tagged), "-o", str(stripped),
+                                  "-p", "audio", "--target-size", "20K",
+                                  "--strip-metadata", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(self.probe(stripped).get("video"))
+
+    def test_target_size_budgets_kept_attachments(self):
+        base = self._make_negative_start_target_source(1)
+        attachment = self.tmp / "target-font.bin"
+        attachment.write_bytes(b"\0" * 300000)
+        source = self.tmp / "target-attachment.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(base), "-map", "0", "-c", "copy",
+            "-attach", str(attachment),
+            "-metadata:s:t", "mimetype=application/x-truetype-font",
+            "-metadata:s:t", "filename=font.ttf", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        info = self.probe(source)
+        self.assertEqual(info["attachments"], 1)
+        self.assertEqual(info["attachment_tracks"][0]["size"], 300000)
+
+        kept = self.tmp / "target-attachment-kept.mkv"
+        result = self.run_kestrel("convert", str(source), "-o", str(kept),
+                                  "-p", "web", "--target-size", "2M",
+                                  "--force", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["target_hit"], payload)
+        self.assertLessEqual(payload["size"], 2 * 1024 * 1024)
+        self.assertEqual(self.probe(kept)["attachments"], 1)
+
+        too_small = self.tmp / "target-attachment-too-small.mkv"
+        result = self.run_kestrel("convert", str(source), "-o", str(too_small),
+                                  "-p", "web", "--target-size", "200K",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("too small", result.stderr)
+        self.assertIn("try at least", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(too_small.exists())
+
+        stripped = self.tmp / "target-attachment-stripped.mkv"
+        result = self.run_kestrel("convert", str(source), "-o", str(stripped),
+                                  "-p", "web", "--target-size", "200K",
+                                  "--strip-metadata", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(stripped)["attachments"], 0)
+
+    def test_target_size_refuses_kept_bitmap_subtitles(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.probe import summarize
+        info = summarize(self.engine, self.sample)
+        info["subtitles"] = 1
+        info["subtitle_tracks"] = [{"codec": "hdmv_pgs_subtitle"}]
+        opts = ConvertOptions(inputs=[self.sample],
+                              output=self.tmp / "target-pgs.mkv",
+                              preset="web", target_size="500K")
+        with self.assertRaises(KestrelError) as caught:
+            build_plan(self.engine, self.sample, presets.get("web"), opts,
+                       probe_info=info)
+        self.assertIn("bitmap subtitle tracks", caught.exception.message)
+        self.assertIn("hdmv_pgs_subtitle", caught.exception.message)
+        self.assertIn("--target-bitrate", caught.exception.hint)
+
+        # A container that cannot store PGS drops the track with a warning,
+        # so the size target is still usable.
+        opts = ConvertOptions(inputs=[self.sample],
+                              output=self.tmp / "target-pgs.mp4",
+                              preset="web", target_size="500K")
+        plan = build_plan(self.engine, self.sample, presets.get("web"), opts,
+                          probe_info=info)
+        self.assertTrue(any("subtitle tracks will be dropped" in warning
+                            for warning in plan.warnings))
 
     def test_target_size_handles_a_negative_start_timeline(self):
         source = self._make_negative_start_target_source(1)

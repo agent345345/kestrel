@@ -950,7 +950,7 @@ def cmd_engine(args) -> int:
                           "try: kestrel engine -- -version")
     command = [str(engine.path), *tokens]
     try:
-        return subprocess.call(command)
+        return subprocess.call(command, env=engine.subprocess_env())
     except KeyboardInterrupt:
         return 130
     except OSError as exc:
