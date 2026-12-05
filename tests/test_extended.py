@@ -2058,6 +2058,16 @@ class ExtendedEndToEndTests(unittest.TestCase):
             total += info["duration"]
         self.assertAlmostEqual(total, source_info["duration"], delta=0.15)
 
+        joined = self.tmp / "tones-joined.ts"
+        result = self.run_kestrel("concat", *[str(part) for part in parts],
+                                  "-o", str(joined), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        joined_info = self.probe(joined)
+        self.assertAlmostEqual(joined_info["duration"], total, delta=0.15)
+        for at, frequency in ((0.2, 600), (1.2, 800), (2.2, 1000)):
+            self.assertAlmostEqual(tone_at(joined, at), frequency, delta=40,
+                                   msg=f"joined tone at {at}s")
+
     def test_audio_only_containers_choose_mp2_and_refuse_unmuxable_codecs(self):
         # MPEG-PS muxers only carry MPEG audio, PCM or AC-3, and ASF/FLV/
         # 3GP/MXF cannot hold the audio preset's Opus at all. Every
@@ -2149,6 +2159,43 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--quiet")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNotNone(self.probe(mka).get("audio"))
+
+    def test_stream_copy_concat_keeps_mpegps_audio_seams_contiguous(self):
+        # The concat demuxer drops each input's final packet duration unless
+        # the list states it. MPEG-PS audio then overlapped by one frame at
+        # every seam: three 0.336 s parts joined to only 0.96 s of valid
+        # timestamps even though every sample still decoded. Probe reported
+        # the join short and a late seek could be refused, so the list now
+        # names each part's duration.
+        source = self.tmp / "seam.mpg"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.0",
+            "-c:a", "mp2", "-b:a", "192k", "-f", "vob", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        outdir = self.tmp / "seam-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "3", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(outdir.glob("seam-part*.mpg"))
+        self.assertEqual(len(parts), 3)
+        total = 0.0
+        for part in parts:
+            info = self.probe(part)
+            self.assertIsNotNone(info.get("audio"), part.name)
+            total += info["duration"]
+        self.assertAlmostEqual(total, 1.008, delta=0.04)
+
+        joined = self.tmp / "seam-joined.mpg"
+        result = self.run_kestrel("concat", *[str(part) for part in parts],
+                                  "-o", str(joined), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(joined)["duration"], total,
+                               delta=0.04)
 
     def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
         # MPEG-PS seeks its audio and video by different amounts. A copied

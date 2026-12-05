@@ -643,7 +643,11 @@ Stream copy requires matching codecs, resolutions, frame rates, pixel formats,
 orientation and colour metadata and is refused otherwise; mismatched frame
 rates would distort timing, and mixing pixel formats, rotations or HDR/SDR
 tags would corrupt or miscolour part of the join, so use `--reencode` to
-normalise them. A re-encode of HDR clips requires `--preset hdr`; a non-HDR
+normalise them. Stream copy also records each clip's real duration in the
+concat list, so the final packet of one part is not dropped at the seam:
+MPEG-TS and MPEG-PS audio parts join back to their full length instead of
+overlapping by one frame per boundary. A re-encode of HDR clips requires
+`--preset hdr`; a non-HDR
 preset is refused instead of quietly flattening them, and mixing HDR with SDR
 is refused. The `hdr` preset likewise refuses all-SDR inputs. It also requires every clip to carry the same tracks in the
 same order. A second audio track or a subtitle track present in only one clip

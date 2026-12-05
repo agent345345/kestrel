@@ -2426,8 +2426,18 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
                                              encoding="utf-8") as handle:
                 listfile = Path(handle.name)
-                for path in inputs:
+                for path, info in zip(inputs, infos):
                     handle.write(f"file '{ffconcat_quote(safe_resolve(path))}'\n")
+                    # Without an explicit duration the concat demuxer derives
+                    # the next offset from the last timestamp and drops the
+                    # final packet's duration. MPEG-TS/PS audio has no packet
+                    # duration in the container, so every seam then overlapped
+                    # by one frame: probe reported the join short and some
+                    # players skipped the seam frame.
+                    duration = info.get("duration")
+                    if (isinstance(duration, (int, float))
+                            and 0 < float(duration) < 1e9):
+                        handle.write(f"duration {float(duration):.6f}\n")
         except OSError as exc:
             if listfile is not None:
                 try:

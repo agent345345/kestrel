@@ -278,6 +278,15 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Stream-copy `concat` now writes each input's duration into its concat list
+  instead of letting the demuxer infer it from the last timestamp. MPEG-TS
+  and MPEG-PS audio parts overlapped by one audio frame at every seam: a
+  three-part join reported 0.725 s of valid timestamps for 1.024 s of sound,
+  while every sample still decoded. That made the join look short and could
+  refuse a late cut. A 3×1 s MPEG-PS split joined back to only 0.96 s of
+  timestamps. The list now preserves the final packet's duration, so split
+  parts concatenate back to the source length with no backwards timestamps.
+  Regression coverage joins both an audio-only MPEG-TS and an MPEG-PS split.
 - Audio-only conversion now follows the output container instead of always
   trying the audio preset's Opus encoder. MPEG-PS (`.mpg`/`.mpeg`) picks MP2,
   while audio-only `convert`, `trim --reencode`, `concat --reencode` and
