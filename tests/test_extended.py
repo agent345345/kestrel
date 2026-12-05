@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from kestrel import completion, config, presets, util  # noqa: E402
 from kestrel.commands import (  # noqa: E402
     _split_windows,
+    _subtitle_copy_args,
     batch_job_is_current,
     batch_output_paths,
 )
@@ -170,6 +171,36 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertEqual(_duration_us({"duration": 10}, 8, 5), 2_000_000)
         self.assertEqual(_duration_us({"duration": 10}, 8, None), 2_000_000)
         self.assertEqual(_duration_us({"duration": 0}, 0, 5), 5_000_000)
+
+    def test_subtitle_copy_plan_for_remuxes(self):
+        text = {"name": "film.mkv", "subtitle_tracks": [
+            {"codec": "subrip"}, {"codec": "ass"},
+        ]}
+        self.assertEqual(_subtitle_copy_args(text, ".mp4"),
+                         ["-c:s:0", "mov_text", "-c:s:1", "mov_text"])
+        self.assertEqual(_subtitle_copy_args(text, ".mkv"), [])
+        self.assertEqual(_subtitle_copy_args(text, ".webm"),
+                         ["-c:s:0", "webvtt", "-c:s:1", "webvtt"])
+
+        mov_text = {"name": "film.mp4", "subtitle_tracks": [
+            {"codec": "mov_text"},
+        ]}
+        self.assertEqual(_subtitle_copy_args(mov_text, ".mp4"), [])
+        self.assertEqual(_subtitle_copy_args(mov_text, ".mkv"),
+                         ["-c:s:0", "srt"])
+
+        bitmap = {"name": "film.mkv", "subtitle_tracks": [
+            {"codec": "hdmv_pgs_subtitle"},
+        ]}
+        with self.assertRaises(KestrelError) as caught:
+            _subtitle_copy_args(bitmap, ".mp4")
+        self.assertIn("bitmap", str(caught.exception))
+        self.assertIn(".mkv", caught.exception.hint)
+
+        with self.assertRaises(KestrelError) as caught:
+            _subtitle_copy_args(text, ".avi")
+        self.assertIn("subrip", str(caught.exception))
+        self.assertIn(".mkv", caught.exception.hint)
 
 
 class SplitWindowTests(unittest.TestCase):
@@ -2806,6 +2837,98 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertAlmostEqual(self.probe(cut_mp4)["duration"], 1.0,
                                delta=0.15)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_stream_copy_repackages_text_subtitles(self):
+        captions = self.tmp / "subs.srt"
+        captions.write_text(
+            "1\n00:00:01,200 --> 00:00:01,800\nInside window\n",
+            encoding="utf-8")
+        source = self.tmp / "subs-source.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-i", str(captions), "-map", "0:v", "-map", "1:a", "-map", "2:s",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "2",
+            "-keyint_min", "2", "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", "96k", "-c:s", "srt", "-shortest",
+            str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(source)["subtitle_tracks"][0]["codec"],
+                         "subrip")
+
+        def subtitle_text(path: Path) -> str:
+            out = self.tmp / f"text-{path.stem}.srt"
+            result = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(path), "-map", "0:s:0", str(out),
+            ], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return out.read_text(encoding="utf-8")
+
+        # MP4 cannot store SubRip, but text can be repackaged as mov_text
+        # instead of failing with a muxer "could not find tag" error.
+        cut = self.tmp / "subs-cut.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--start", "1", "--duration", "1",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(cut)
+        self.assertEqual(info["subtitle_tracks"][0]["codec"], "mov_text")
+        self.assertIn("Inside window", subtitle_text(cut))
+
+        full = self.tmp / "subs-full.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(full),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(full)["subtitle_tracks"][0]["codec"],
+                         "mov_text")
+        self.assertIn("Inside window", subtitle_text(full))
+
+        # Matroska cannot copy mov_text; repackage it as SubRip.
+        back = self.tmp / "subs-back.mkv"
+        result = self.run_kestrel("trim", str(full), "-o", str(back),
+                                  "--start", "0.5", "--duration", "1",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(back)["subtitle_tracks"][0]["codec"],
+                         "subrip")
+        self.assertIn("Inside window", subtitle_text(back))
+
+        # The same planning applies to a stream-copy join.
+        joined_mp4 = self.tmp / "subs-join.mp4"
+        result = self.run_kestrel("concat", str(source), str(source),
+                                  "-o", str(joined_mp4), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.probe(joined_mp4)["subtitle_tracks"][0]["codec"], "mov_text")
+        self.assertIn("Inside window", subtitle_text(joined_mp4))
+
+        joined_mkv = self.tmp / "subs-join.mkv"
+        result = self.run_kestrel("concat", str(full), str(full),
+                                  "-o", str(joined_mkv), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.probe(joined_mkv)["subtitle_tracks"][0]["codec"], "subrip")
+        self.assertIn("Inside window", subtitle_text(joined_mkv))
+
+        # AVI cannot carry text subtitles; refuse cleanly and point at MKV
+        # or burning instead of letting the muxer print a codec error.
+        refused = self.tmp / "subs.avi"
+        result = self.run_kestrel("trim", str(source), "-o", str(refused),
+                                  "--start", "1", "--duration", "1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("text subtitles", result.stderr)
+        self.assertIn(".mkv", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(refused.exists())
+
+        dry = self.run_kestrel("trim", str(source), "-o",
+                               str(self.tmp / "subs-dry.mp4"),
+                               "--start", "1", "--duration", "1", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("-c:s:0 mov_text", dry.stdout)
 
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")

@@ -297,6 +297,14 @@ FFmpeg 7.0.2 engine.
   with a font used to fail inside the muxer instead. `probe` now reports
   `attachments` and `attachment_tracks`, and `concat` names the attachment in
   its refusal instead of saying "a attachment track".
+- Stream copy no longer dies in the muxer when a subtitle codec does not fit
+  the output container. Text subtitles are repackaged automatically —
+  SubRip to `mov_text` for MP4/MOV, `mov_text` to SubRip for Matroska, and
+  text to WebVTT for WebM — while matching codecs are copied untouched.
+  Bitmap subtitles such as PGS are kept in Matroska but refused for a
+  container that cannot store them, with a `.mkv` or `--burn-subtitles` hint.
+  `trim` and `concat` share the check, and `split` keeps subtitle tracks in
+  every part.
 - Audio-only stream-copy cuts now seek after the input. An Ogg or Opus trim
   could start at a coarse page boundary and add up to half a second of extra
   sound, so a requested 1s cut decoded as 1.5s. The requested window is now

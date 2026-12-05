@@ -392,6 +392,82 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
     return None
 
 
+_TEXT_SUBTITLE_CODECS = {
+    "subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text",
+    "microdvd", "sami", "realtext", "jacosub", "mpl2", "pjs", "stl",
+    "subviewer", "subviewer1", "vplayer",
+}
+
+# suffix -> (text codec to transcode into, codecs the container stores as-is)
+_SUBTITLE_TARGETS: dict[str, tuple[str | None, set[str]]] = {
+    ".mp4": ("mov_text", {"mov_text"}),
+    ".m4v": ("mov_text", {"mov_text"}),
+    ".mov": ("mov_text", {"mov_text"}),
+    ".3gp": ("mov_text", {"mov_text"}),
+    ".mkv": ("srt", {"subrip", "ass", "ssa", "webvtt",
+                     "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"}),
+    ".mka": ("srt", {"subrip", "ass", "ssa", "webvtt",
+                     "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"}),
+    ".webm": ("webvtt", {"webvtt"}),
+    ".ts": (None, {"dvb_subtitle", "hdmv_pgs_subtitle"}),
+    ".m2ts": (None, {"dvb_subtitle", "hdmv_pgs_subtitle"}),
+    ".mts": (None, {"dvb_subtitle", "hdmv_pgs_subtitle"}),
+    ".avi": (None, {"xsub"}),
+    ".mpg": (None, {"dvd_subtitle"}),
+    ".mpeg": (None, {"dvd_subtitle"}),
+}
+
+
+def _subtitle_hint(codec: str | None = None) -> str:
+    if codec == "xsub":
+        return ("choose an .avi output to copy XSUB subtitles, or burn them in "
+                "with `kestrel convert --burn-subtitles`")
+    return ("choose a .mkv output to copy the subtitles, or burn them in with "
+            "`kestrel convert --burn-subtitles`")
+
+
+def _subtitle_copy_args(info: dict, suffix: str) -> list[str]:
+    """Plan subtitle streams for a remux into a different container.
+
+    Text subtitles are repackaged into a text codec the destination can store
+    (mov_text for MP4, SubRip for Matroska, WebVTT for WebM). Bitmap subtitles
+    cannot be converted to text without OCR, so an incompatible destination is
+    refused with a hint instead of failing inside the muxer.
+    """
+    tracks = info.get("subtitle_tracks") or []
+    if not isinstance(tracks, list) or not tracks:
+        return []
+    suffix = suffix.lower()
+    name = str(info.get("name") or "the input")
+    config = _SUBTITLE_TARGETS.get(suffix)
+    if config is None:
+        count = len(tracks)
+        first_codec = str((tracks[0] or {}).get("codec") or "?")
+        raise KestrelError(
+            f"{name} has {count} subtitle track{'s' if count != 1 else ''}, "
+            f"which {suffix or 'the chosen output'} cannot store",
+            _subtitle_hint(first_codec))
+    target, native = config
+    args: list[str] = []
+    for index, track in enumerate(tracks):
+        codec = str((track or {}).get("codec") or "?")
+        if codec in native:
+            continue
+        if target and codec in _TEXT_SUBTITLE_CODECS:
+            args += [f"-c:s:{index}", target]
+            continue
+        if codec == "?":
+            raise KestrelError(
+                f"{name} has a subtitle track whose codec cannot be read",
+                "run `kestrel probe` on the file, or choose a .mkv output")
+        kind = "text" if codec in _TEXT_SUBTITLE_CODECS else "bitmap"
+        raise KestrelError(
+            f"{name} has {kind} subtitles ({codec}), which {suffix} cannot "
+            "store" + ("" if target else " or convert to text"),
+            _subtitle_hint(codec))
+    return args
+
+
 def _plain_audio(info: dict) -> bool:
     """True for a sound-only input with no embedded cover art."""
     video = info.get("video") or {}
@@ -466,6 +542,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                     f"  warning: {output.suffix} cannot store {count} attached "
                     "file(s) such as subtitle fonts; the output will drop "
                     "them"), file=stream)
+            subtitle_args = _subtitle_copy_args(info, output.suffix)
             # A stream copy can only start at a keyframe, so the seek lands
             # before --start and brings a little pre-roll with it. Use `-to`
             # for the end: it is measured on the original timeline, so the
@@ -518,7 +595,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 # A seek starts before --start at the previous keyframe, so
                 # normalise its negative timestamps for every container.
                 args += ["-avoid_negative_ts", "make_zero"]
-            args += ["-c", "copy", str(output)]
+            args += ["-c", "copy", *subtitle_args, str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -696,7 +773,8 @@ def _snap_split_windows(windows: list[tuple[float, float]],
 
 def _split_args(opts: SplitOptions, output: Path, start: float, length: float,
                 stream_map: list[str],
-                seek_after_input: bool = False) -> list[str]:
+                seek_after_input: bool = False,
+                subtitle_args: list[str] | None = None) -> list[str]:
     args: list[str] = []
     if seek_after_input:
         # Seek after -i so a plain audio cut lands inside the requested window
@@ -716,7 +794,7 @@ def _split_args(opts: SplitOptions, output: Path, start: float, length: float,
         # tiny timestamp offsets. Normalise them so every container starts at
         # zero instead of exposing negative or pre-roll timestamps.
         args += ["-avoid_negative_ts", "make_zero"]
-    args += ["-c", "copy", str(output)]
+    args += ["-c", "copy", *(subtitle_args or []), str(output)]
     return args
 
 
@@ -747,10 +825,12 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                           "use a video or audio file such as clip.mp4 or song.m4a")
     windows = _split_windows(duration, opts.every, opts.parts)
     stream_map: list[str] = []
+    subtitle_args: list[str] = []
     if not opts.reencode:
         problem = _stream_copy_problem(info, suffix)
         if problem:
             raise KestrelError(problem, "use --reencode to transcode each part")
+        subtitle_args = _subtitle_copy_args(info, suffix)
         cut_problem = _stream_copy_window_problem(info, suffix)
         if cut_problem:
             raise KestrelError(cut_problem,
@@ -826,7 +906,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
             else:
                 commands = [engine.build_command(
                     _split_args(opts, output, start, length, stream_map,
-                                seek_after_input=_plain_audio(info)))]
+                                seek_after_input=_plain_audio(info),
+                                subtitle_args=subtitle_args))]
             previews.append({"output": str(output), "start": start,
                              "duration": length, "commands": commands})
         if opts.json:
@@ -856,7 +937,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         else:
             _atomic_run(engine, _split_args(opts, output, start, length,
                                             stream_map,
-                                            seek_after_input=_plain_audio(info)),
+                                            seek_after_input=_plain_audio(info),
+                                            subtitle_args=subtitle_args),
                         output,
                         int(length * 1_000_000), palette, opts.force,
                         "none" if opts.quiet or opts.json else opts.progress)
@@ -1680,6 +1762,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     "stream copy preserves tracks by position and cannot drop "
                     "or reorder them; remove the extra track first, or "
                     "stream-copy clips that share the same full layout")
+        subtitle_args = _subtitle_copy_args(infos[0], output.suffix)
         # Keep the concat list in the system temp folder.  The entries are
         # absolute paths, and this keeps --dry-run free to run before the
         # output folder exists.
@@ -1719,8 +1802,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 args += ["-map", "0"]
             if opts.strip_metadata:
                 args += ["-map_metadata", "-1", "-map_chapters", "-1"]
-            args += ["-c", "copy", "-avoid_negative_ts", "make_zero",
-                     str(output)]
+            args += ["-c", "copy", *subtitle_args,
+                     "-avoid_negative_ts", "make_zero", str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))

@@ -291,7 +291,12 @@ markers and MP4's separate chapter track, because their timestamps no longer
 describe the new file; a trim with no window is only a remux and keeps its
 chapters. Other data tracks, such as timecode or telemetry, are
 refused for stream copy instead of being copied with stale timestamps; use
-`--reencode` to rebuild the output from picture and sound. Embedded cover art
+`--reencode` to rebuild the output from picture and sound. Subtitle tracks are
+kept. When the output container cannot store the source subtitle codec, text
+subtitles are repackaged into a text codec it does understand (`mov_text` for
+MP4/MOV, SubRip for Matroska, WebVTT for WebM); bitmap subtitles such as PGS
+cannot be converted to text without OCR, so an incompatible destination is
+refused with a hint to choose `.mkv` or burn the subtitles in. Embedded cover art
 in an audio file is artwork, not a timed picture, so it does not stop the audio
 from being trimmed. Artwork is kept in MP4, M4V, M4A, MP3 and FLAC output;
 when the destination container cannot store it (for example `.mkv` or
@@ -336,7 +341,9 @@ anything and reports how many parts the keyframes can support, suggesting a
 longer `--every`, fewer `--parts` or `--reencode`; a clip with a single
 keyframe at the start cannot be divided without transcoding. Parts drop
 chapter markers and MP4's chapter track, and inputs with other data tracks are
-refused rather than carrying stale timestamps. Audio-only parts seek after
+refused rather than carrying stale timestamps. Subtitle tracks are kept in
+each part; parts use the input container, so their codecs need no conversion.
+Audio-only parts seek after
 the input so Ogg and Opus do not pick up sound before the requested boundary.
 FLAC stream-copy splits are refused because each part would report the source
 duration in its header; `--reencode` is lossless for FLAC. `--reencode`
@@ -455,7 +462,10 @@ normalise them. It also requires every clip to carry the same tracks in the
 same order. A second audio track or a subtitle track present in only one clip
 is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
-keep them. An audio-only join treats embedded cover art as artwork rather than
+keep them. Matching text subtitle tracks are repackaged for the output
+container when their codec does not fit, as `trim` does; an incompatible
+bitmap subtitle is refused with a `.mkv`/burn hint instead of a muxer error.
+An audio-only join treats embedded cover art as artwork rather than
 a track that must match; the result keeps one copy of the cover when the output
 container can hold it (MP4, M4V, M4A, MP3 or FLAC), unless `--strip-metadata`
 is passed, which drops the artwork too. Passing a non-default
