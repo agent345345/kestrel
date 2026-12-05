@@ -642,6 +642,9 @@ FFmpeg 7.0.2 engine.
   to bypass the input/output and source protection checks that every typed op
   gets. A deliverable that disappears before the step summary also no longer
   raises a raw `OSError`.
+- `convert` with `auto` now recognises an `.aac` output as audio. It used to
+  choose the video recipe and fail with a misleading "libx264 cannot be stored
+  in a .aac file (try .mkv instead)" instead of extracting AAC audio.
 - `thumb --grid` no longer clamps sampling to 25 fps, which silently left
   cells blank on short clips: a 0.2-second clip with `--grid 3x3` filled only
   four of nine tiles. `thumb --every` now sizes the default sheet to hold

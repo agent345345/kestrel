@@ -238,7 +238,9 @@ output. With `auto`, an audio-only
 input written to a video-capable container
 (`.mp4`, `.mov`, `.mkv`, `.webm` or `.avi`) stays audio-only and uses a codec
 the container supports (AAC, Opus or MP3) instead of failing for a missing
-video track. With `auto`, a still image written with `--outdir` (or any
+video track. Audio extensions choose the audio recipe, including `.aac`
+(plain AAC), `.m4a`, `.mp3`, `.flac`, `.wav`, `.ogg` and `.opus`. With `auto`,
+a still image written with `--outdir` (or any
 generated name) stays a still image instead of becoming a one-frame video; an
 explicit video extension still asks for a video. For the `thumbnail` preset,
 `--start`, `--end`, `--duration`, `--fps` and `--speed` are refused; use

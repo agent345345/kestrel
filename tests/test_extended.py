@@ -4082,6 +4082,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("-b:a", sized.stderr)
         self.assertNotIn("Traceback", sized.stderr)
 
+    def test_auto_preset_treats_aac_as_audio(self):
+        out = self.tmp / "auto-aac.aac"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-c:a aac", result.stdout)
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["preset"], "audio")
+        self.assertEqual(data["audio"]["codec"], "aac")
+        self.assertIsNone(data["video"])
+
     def test_audio_preset_refuses_unstorable_codecs_and_supports_alac(self):
         for suffix, codec, choice in (("mp3", "aac", "libmp3lame"),
                                       ("flac", "aac", "flac")):

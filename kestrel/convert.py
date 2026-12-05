@@ -386,7 +386,7 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions,
     by_suffix = {
         ".webm": "vp9", ".mkv": "archive", ".mov": "web", ".gif": "gif",
         ".mp3": "podcast", ".wav": "audio", ".flac": "audio", ".ogg": "audio",
-        ".opus": "audio", ".m4a": "podcast",
+        ".opus": "audio", ".m4a": "podcast", ".aac": "audio",
         ".jpg": "thumbnail", ".jpeg": "thumbnail", ".png": "thumbnail",
         ".webp": "thumbnail",
     }
