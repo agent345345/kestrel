@@ -63,8 +63,13 @@ prints which encoder was actually used. Compare the result with
 ### How do I keep HDR?
 
 Use `--preset hdr` and do not pass `--tonemap`. Kestrel's `auto` preset detects
-HDR and chooses the HDR recipe. To make an SDR copy, pass `--tonemap`
-explicitly; the tonemap chain uses zscale and the Hable curve.
+HDR and chooses the HDR recipe for a `.mkv`, `.mp4`, `.mov`, `.ts` or `.m2ts`
+output. An SDR preset such as `web` refuses an HDR source instead of silently
+writing 8-bit pictures with HDR tags. To make an SDR copy, pass `--tonemap`
+explicitly; the tonemap chain uses zscale and the Hable curve. On a source
+that is already SDR, `--tonemap` warns and is skipped. The `hdr` preset itself
+refuses SDR input and refuses `--tonemap`, since that would label SDR pictures
+as HDR10.
 
 ### Can I burn subtitles?
 

@@ -278,6 +278,17 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `--tonemap` on an SDR source used to die inside zscale with a raw
+  "no path between colorspaces" error and no output. It now warns that the
+  source is already SDR, skips the filter chain and encodes normally. HDR
+  sources are no longer flattened silently by an SDR preset: `--preset web`
+  (and every other non-HDR preset) refuses HDR input with a hint to add
+  `--tonemap` or keep `--preset hdr`, because an 8-bit file with HDR tags
+  plays washed out. The `hdr` preset also refuses SDR input and refuses
+  `--tonemap`, which would tag SDR pictures as HDR10. `auto` now chooses the
+  `hdr` preset for HDR input written to `.mkv`, `.mp4`, `.m4v`, `.mov`,
+  `.ts` or `.m2ts` instead of picking `archive` for `.mkv` and losing HDR
+  signalling.
 - Burning a bitmap subtitle track (PGS, DVD or DVB) used to fail inside FFmpeg
   with `Not yet implemented in FFmpeg, patches welcome`. It is now refused
   before encoding with a clean hint naming a text track or `--subtitle-file`.

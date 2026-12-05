@@ -949,6 +949,15 @@ class PlanTests(unittest.TestCase):
             "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
             "-c:a", "aac", "-b:a", "64k", str(cls.sample),
         ], check=True, capture_output=True)
+        # An HDR-tagged copy is enough to exercise preset and tone-map
+        # decisions; the picture itself stays 8-bit so this costs no encode.
+        cls.hdr_sample = cls.tmp / "hdr-sample.mkv"
+        subprocess.run([
+            str(cls.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(cls.sample), "-c", "copy", "-color_primaries", "bt2020",
+            "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+            str(cls.hdr_sample),
+        ], check=True, capture_output=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -1081,16 +1090,17 @@ class PlanTests(unittest.TestCase):
 
     def test_target_size_headline_names_the_codec(self):
         from kestrel.convert import ConvertOptions, build_plan
-        opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "target.mkv",
+        opts = ConvertOptions(inputs=[self.hdr_sample],
+                              output=self.tmp / "target.mkv",
                               preset="hdr", target_size="120K",
                               audio_codec="aac")
-        plan = build_plan(self.engine, self.sample, presets.get("hdr"), opts)
+        plan = build_plan(self.engine, self.hdr_sample, presets.get("hdr"), opts)
         self.assertIn("2-pass HEVC", plan.headline)
         # The same preset keeps lossless FLAC by default, which no size
         # target can budget. That combination is refused, not guessed.
         with self.assertRaises(KestrelError) as caught:
-            build_plan(self.engine, self.sample, presets.get("hdr"),
-                       ConvertOptions(inputs=[self.sample],
+            build_plan(self.engine, self.hdr_sample, presets.get("hdr"),
+                       ConvertOptions(inputs=[self.hdr_sample],
                                       output=self.tmp / "target.mkv",
                                       preset="hdr", target_size="120K"))
         self.assertIn("cannot budget lossless flac audio",
@@ -1486,6 +1496,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
             # keyframe snapping instead of relying on one 1-second GOP.
             "-g", "2", "-keyint_min", "2", "-sc_threshold", "0",
             "-c:a", "aac", "-b:a", "64k", str(cls.sample),
+        ], check=True, capture_output=True)
+        # A tagged stream copy exercises HDR preset choices without an encode.
+        cls.hdr_sample = cls.tmp / "hdr-sample.mkv"
+        subprocess.run([
+            str(cls.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(cls.sample), "-c", "copy", "-color_primaries", "bt2020",
+            "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+            str(cls.hdr_sample),
         ], check=True, capture_output=True)
 
     @classmethod
@@ -5071,6 +5089,74 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("rotated differently", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_tonemap_on_sdr_is_skipped_with_a_warning(self):
+        out = self.tmp / "sdr-tonemap.mp4"
+        dry = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                               "--preset", "web", "--tonemap", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("already SDR", dry.stdout)
+        self.assertNotIn("zscale", dry.stdout)
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--preset", "web", "--tonemap", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertTrue(any("already SDR" in warning
+                            for warning in data["warnings"]), data["warnings"])
+        self.assertFalse(data["video"]["hdr"])
+
+    def test_hdr_sources_need_tonemap_or_the_hdr_preset(self):
+        hdr = self.hdr_sample
+        self.assertTrue(self.probe(hdr)["video"]["hdr"])
+
+        refused = self.run_kestrel("convert", str(hdr), "-o",
+                                   str(self.tmp / "hdr-web.mp4"),
+                                   "--preset", "web", "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("is HDR", refused.stderr)
+        self.assertIn("without tone mapping", refused.stderr)
+        self.assertIn("--tonemap", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
+        still = self.run_kestrel("convert", str(hdr), "-o",
+                                 str(self.tmp / "hdr-still.jpg"),
+                                 "--preset", "thumbnail", "--dry-run")
+        self.assertEqual(still.returncode, 2, still.stderr)
+        self.assertIn("flatten", still.stderr)
+
+        contradictory = self.run_kestrel("convert", str(hdr), "-o",
+                                         str(self.tmp / "hdr-keep.mkv"),
+                                         "--preset", "hdr", "--tonemap",
+                                         "--dry-run")
+        self.assertEqual(contradictory.returncode, 2, contradictory.stderr)
+        self.assertIn("--tonemap converts HDR to SDR", contradictory.stderr)
+
+        wrong_source = self.run_kestrel("convert", str(self.sample), "-o",
+                                        str(self.tmp / "sdr-as-hdr.mkv"),
+                                        "--preset", "hdr", "--dry-run")
+        self.assertEqual(wrong_source.returncode, 2, wrong_source.stderr)
+        self.assertIn("needs an HDR source", wrong_source.stderr)
+
+        kept = self.run_kestrel("convert", str(hdr), "-o",
+                                str(self.tmp / "hdr-kept.mkv"),
+                                "--preset", "auto", "--dry-run")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertIn("preset       hdr", kept.stdout)
+        self.assertIn("hdr10=1", kept.stdout)
+
+        toned_dry = self.run_kestrel("convert", str(hdr), "-o",
+                                     str(self.tmp / "hdr-toned.mp4"),
+                                     "--preset", "web", "--tonemap", "--dry-run")
+        self.assertEqual(toned_dry.returncode, 0, toned_dry.stderr)
+        self.assertIn("zscale=tin=smpte2084:min=bt2020nc:pin=bt2020",
+                      toned_dry.stdout)
+        toned = self.run_kestrel("convert", str(hdr), "-o",
+                                 str(self.tmp / "hdr-toned.mp4"),
+                                 "--preset", "web", "--tonemap", "--json")
+        self.assertEqual(toned.returncode, 0, toned.stderr)
+        data = json.loads(toned.stdout)
+        self.assertFalse(data["video"]["hdr"])
+        self.assertEqual(data["video"]["color_transfer"], "bt709")
 
     def test_concat_stream_copy_checks_colour_metadata(self):
         def make(name, pix_fmt, *colour):

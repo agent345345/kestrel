@@ -41,8 +41,10 @@ for masters.
 | `hdr` | `.mkv` | HEVC 10-bit | FLAC | HDR10 metadata, CRF 17 / 20 / 24 |
 
 `archive` and `hdr` use `-x265-params log-level=error` so a successful run is
-quiet. `hdr` sets `hdr10=1` and `yuv420p10le`; use it for HDR sources and do
-not combine it with `--tonemap` unless you intend to flatten to SDR.
+quiet. `hdr` sets `hdr10=1` and `yuv420p10le`; use it for HDR sources. It
+refuses an SDR source, and it refuses `--tonemap` because that would label SDR
+pictures as HDR10. To flatten to SDR, choose an SDR preset and pass
+`--tonemap`.
 
 ## Codec experiments
 
@@ -71,10 +73,13 @@ royalty-free web pair.
 
 `auto` looks at the output extension first, then the input:
 
+- HDR video (and no `--tonemap`) written to `.mkv`, `.mp4`, `.m4v`, `.mov`,
+  `.ts` or `.m2ts` → `hdr`. Other extensions keep the SDR preset named below
+  and ask for an explicit `--tonemap`.
 - `.webm` → `vp9`, `.mkv` → `archive`, `.mov` → `web`, `.mp3` → `podcast`,
-  `.wav`/`.flac`/`.opus`/`.ogg` → `audio`, `.gif` → `gif`.
+  `.m4a` → `podcast`, `.wav`/`.flac`/`.opus`/`.ogg`/`.aac` → `audio`,
+  `.gif` → `gif`, `.jpg`/`.png`/`.webp` → `thumbnail`.
 - No video stream → `audio`.
-- HDR video (and no `--tonemap`) → `hdr`.
 - Portrait (ratio < 0.85) → `social`, square (0.95–1.05) → `square`.
 - Otherwise → `web`.
 

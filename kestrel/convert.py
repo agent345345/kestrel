@@ -242,8 +242,21 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
                   opts: ConvertOptions, video: dict,
                   start: float = 0.0) -> str | None:
     parts: list[str] = []
-    if opts.tonemap:
-        parts.append("zscale=t=linear:npl=100")
+    if opts.tonemap and video.get("hdr") and not video.get("attached_pic"):
+        # zscale needs to know how to read the HDR transfer.  Files often
+        # carry the transfer but omit primaries or the matrix; spell out the
+        # HDR defaults so the chain works instead of failing with a raw
+        # "no path between colorspaces" error.
+        names = re.compile(r"[a-zA-Z0-9-]+")
+        def colour(key: str, fallback: str) -> str:
+            value = str(video.get(key) or "")
+            return value if names.fullmatch(value) else fallback
+        parts.append(
+            "zscale="
+            f"tin={colour('color_transfer', 'smpte2084')}:"
+            f"min={colour('color_space', 'bt2020nc')}:"
+            f"pin={colour('color_primaries', 'bt2020')}:"
+            "t=linear:npl=100")
         parts.append("format=gbrpf32le")
         parts.append("zscale=p=bt709")
         parts.append("tonemap=tonemap=hable:desat=0")
@@ -392,6 +405,12 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions,
     }
     info = probe_info if probe_info is not None else summarize(engine, input_path)
     has_video = has_real_video(info)
+    if (has_video and info["video"].get("hdr") and not opts.tonemap
+            and suffix in ("", ".mkv", ".mp4", ".m4v", ".mov", ".ts", ".m2ts")):
+        # Keep HDR unless the user asked for SDR.  Other suffixes fall through
+        # to a suffix-specific preset, where build_plan can explain that an
+        # SDR delivery needs an explicit --tonemap.
+        return preset_mod.get("hdr")
     if suffix in by_suffix:
         preset = preset_mod.get(by_suffix[suffix])
         # A container can carry audio alone.  `song.wav -o song.webm` should
@@ -408,8 +427,6 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions,
     if not suffix and is_still_image(info):
         return preset_mod.get("thumbnail")
     video = info["video"]
-    if video.get("hdr") and not opts.tonemap:
-        return preset_mod.get("hdr")
     width, height = video.get("width") or 0, video.get("height") or 0
     if width and height:
         ratio = width / height
@@ -642,6 +659,32 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         ("preset", f"{preset.name} — {preset.summary}"),
     ]
     warnings: list[str] = []
+    hdr_source = bool(video and video.get("hdr")
+                       and not video.get("attached_pic"))
+    if opts.tonemap and video and not hdr_source:
+        warnings.append(
+            f"{input_path.name} is already SDR; --tonemap has nothing to "
+            "tone-map and is skipped")
+    if video and preset.name == "hdr":
+        if not hdr_source:
+            raise KestrelError(
+                f"the hdr preset needs an HDR source, but {input_path.name} "
+                "is SDR",
+                "use --preset archive or web for an SDR master")
+        if opts.tonemap:
+            raise KestrelError(
+                "--tonemap converts HDR to SDR, but the hdr preset keeps HDR",
+                "drop --tonemap to keep HDR, or choose an SDR preset such as web")
+    elif hdr_source and not opts.tonemap and preset.kind != "audio":
+        if preset.kind in ("gif", "thumbnail"):
+            hint = ("add --tonemap to flatten the HDR picture to SDR before "
+                    f"making a {preset.kind}")
+        else:
+            hint = ("add --tonemap for a correct SDR copy, or use --preset "
+                    "hdr with a .mkv or .mp4 output to keep HDR")
+        raise KestrelError(
+            f"{input_path.name} is HDR; --preset {preset.name} would convert "
+            "it to SDR without tone mapping", hint)
     if opts.subtitle_track is not None:
         track_number = opts.subtitle_track
         if (isinstance(track_number, bool) or not isinstance(track_number, int)
@@ -939,7 +982,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if vf:
             args += ["-vf", vf]
         args += [str(output)]
-        return Plan([args], [1.0], output, 0, headline, details, preset_name=preset.name)
+        return Plan([args], [1.0], output, 0, headline, details,
+                    preset_name=preset.name, warnings=warnings)
 
     # ------------------------------------------------------------------- GIF
     if preset.kind == "gif":
@@ -978,7 +1022,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             details.append(("animation", f"still image held {hold:g}s at {fps:g} fps"))
             headline = f"Hold a still image for {hold:g}s as a GIF"
             return Plan([args], [1.0], output, int(hold * 1_000_000), headline,
-                        details, preset_name=preset.name)
+                        details, preset_name=preset.name, warnings=warnings)
         vf = (
             f"{prefix}fps={fps:g},scale={width}:-1:flags=lanczos,"
             "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
@@ -987,7 +1031,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 "-loop", "0", str(output)]
         details.append(("animation", f"{fps:g} fps, {width}px wide, palette-optimised"))
         headline = f"Animate to GIF at {fps:g} fps and {width}px wide"
-        return Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
+        return Plan([args], [1.0], output, duration_us, headline, details,
+                    preset_name=preset.name, warnings=warnings)
 
     # -------------------------------------------------------- regular transcode
     if not video:

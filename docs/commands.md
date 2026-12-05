@@ -126,7 +126,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference; an explicit backend that this engine lacks falls back to software with a warning |
 | `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
 | `--burn-subtitles`, `--subtitle-file FILE`, `--subtitle-track N` | Burn embedded or external subtitles; a file alone implies burn, and `N` picks an embedded track (1-based) |
-| `--tonemap` | Convert HDR to SDR |
+| `--tonemap` | Convert HDR to SDR; on an SDR source it warns and is skipped |
 | `--rotate 90\|180\|270`, `--flip h\|v` | Geometry |
 | `--speed 0.25…4` | Retime video and audio |
 | `--metadata KEY=VALUE` | Set a tag (repeatable) |
@@ -187,7 +187,14 @@ that hint instead of a blank format error. Contradictory options are refused: `-
 thumbnail preset, and `--no-audio`, `--fps` or `--resolution` with an audio
 preset. Audio overrides (`--audio-codec`, `--audio-bitrate`, `--loudnorm`) on
 a file with no audio track are refused, and `--no-audio` cannot be combined
-with them. Audio output refuses video-only options (`--codec`, `--crf`,
+with them. An HDR source converted with an SDR preset is refused unless you
+pass `--tonemap`: flattening it silently would leave washed-out colour and
+HDR tags on an 8-bit file. `--tonemap` on an already-SDR source warns and is
+skipped instead of failing in `zscale`. The `hdr` preset itself needs an HDR
+source and refuses `--tonemap`, which would tag SDR pictures as HDR10. With
+`auto`, HDR input chooses `hdr` for `.mkv`, `.mp4`, `.m4v`, `.mov`, `.ts` and
+`.m2ts` output; other extensions ask for an explicit `--tonemap`.
+Audio output refuses video-only options (`--codec`, `--crf`,
 `--hw`, `--rotate`, `--flip`, `--tonemap`, `--two-pass`, subtitle burning)
 and points at the audio equivalent where one exists. It also refuses an
 audio codec the chosen extension cannot store, such as AAC in an MP3, and
