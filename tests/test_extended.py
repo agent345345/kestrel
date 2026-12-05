@@ -4395,6 +4395,54 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIsNone(info["audio_tracks"][0]["language"])
         self.assertIsNone(info["subtitle_tracks"][0]["language"])
 
+    def test_concat_preserves_dispositions_and_refuses_mismatches(self):
+        captions = self.tmp / "disposition.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:00,800\nHello\n",
+                            encoding="utf-8")
+        tagged = {}
+        for name, flag in (("default", "default"), ("forced", "forced")):
+            path = self.tmp / f"disposition-{name}.mkv"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(self.sample), "-i", str(captions), "-map",
+                "0", "-map", "1:0", "-c", "copy",
+                "-disposition:a:0", "default",
+                "-disposition:s:0", flag, str(path),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            info = self.probe(path)
+            self.assertEqual(info["audio_tracks"][0]["disposition"], "default")
+            self.assertEqual(info["subtitle_tracks"][0]["disposition"], flag)
+            tagged[name] = path
+
+        refused = self.run_kestrel(
+            "concat", str(tagged["default"]), str(tagged["forced"]),
+            "-o", str(self.tmp / "disposition-joined.mkv"), "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("disposition 'forced' vs 'default'", refused.stderr)
+        self.assertIn("--strip-metadata", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
+        stripped = self.tmp / "disposition-stripped.mkv"
+        result = self.run_kestrel(
+            "concat", str(tagged["default"]), str(tagged["forced"]),
+            "-o", str(stripped), "--strip-metadata")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(stripped)
+        self.assertEqual(info["audio_tracks"][0]["disposition"], "")
+        self.assertEqual(info["subtitle_tracks"][0]["disposition"], "")
+
+        # The concat demuxer used to drop dispositions even when every input
+        # agreed. A matching forced track must stay forced after the join.
+        joined = self.tmp / "disposition-matching.mkv"
+        result = self.run_kestrel(
+            "concat", str(tagged["forced"]), str(tagged["forced"]),
+            "-o", str(joined))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertEqual(info["audio_tracks"][0]["disposition"], "default")
+        self.assertEqual(info["subtitle_tracks"][0]["disposition"], "forced")
+
     def test_concat_stream_copy_checks_channel_layout(self):
         first = self.tmp / "layout-51.wav"
         second = self.tmp / "layout-51-side.wav"

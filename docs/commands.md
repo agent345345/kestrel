@@ -294,7 +294,10 @@ File attachments such as subtitle fonts are counted in `attachments` and
 listed in `attachment_tracks` with their codec, filename and MIME type; the
 human report adds an `attachments N file(s)` line. `video_tracks` and
 `audio_tracks` list every picture and sound stream, including a
-`video_tracks[].attached_pic` flag for cover art. `data_tracks` lists timecode,
+`video_tracks[].attached_pic` flag for cover art. Each track list also reports
+`language`, `title` and a `disposition` string such as `default`, `forced` or
+`default+forced`, so the flags that decide which track a player picks are
+visible. `data_tracks` lists timecode,
 telemetry and similar streams; its `chapter` flag marks MP4's redundant
 chapter track, which the chapter list already represents.
 Shell globs are expanded by Kestrel, so a quoted
@@ -528,7 +531,11 @@ drop the extra track without a word; clips that share the same extra tracks
 keep them. Track language tags are part of that layout too: the concat demuxer
 labels every segment with the first clip's tags, so joining an English-tagged
 track with a Spanish-tagged one is refused instead of mislabelling half the
-join. Pass `--strip-metadata` when dropping the labels is intentional.
+join. Disposition flags such as `default` and `forced` are checked the same
+way. When every input agrees, the join keeps them, so a forced subtitle track
+does not arrive unflagged; when they differ, the join is refused rather than
+applying the first clip's flags to every segment. Pass `--strip-metadata` when
+dropping labels and flags is intentional.
 Matching text subtitle tracks are repackaged for the output
 container when their codec does not fit, as a whole-file `trim` does; a join
 has no window to retime, so this stays safe. An incompatible

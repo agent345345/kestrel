@@ -1503,7 +1503,7 @@ def _layout_difference(expected: list[dict], actual: list[dict],
         keys: set[str] = set()
         for key in ("type", "codec", "width", "height", "pix_fmt", "fps",
                     "rotation", "sample_rate", "channels", "layout",
-                    "language"):
+                    "language", "disposition"):
             if key in ignored:
                 continue
             if key in first or key in other:
@@ -1521,6 +1521,32 @@ def _layout_track_counts(layout: list[dict]) -> dict[str, int]:
         kind = str(entry.get("type") or "?")
         counts[kind] = counts.get(kind, 0) + 1
     return counts
+
+
+def _layout_disposition_args(layout: list[dict]) -> list[str]:
+    """Carry the first clip's track flags into a stream-copy join.
+
+    The concat demuxer drops dispositions, so a default or forced subtitle
+    track arrived unflagged even when every input agreed. Ordinals are counted
+    per media type because audio-only joins map only audio and subtitle
+    streams, while a normal join maps every stream.
+    """
+    specs = {"video": "v", "audio": "a", "subtitle": "s"}
+    seen = {"video": 0, "audio": 0, "subtitle": 0}
+    args: list[str] = []
+    for entry in layout:
+        kind = str(entry.get("type") or "")
+        spec = specs.get(kind)
+        if spec is None:
+            continue
+        ordinal = seen[kind]
+        seen[kind] = ordinal + 1
+        if entry.get("attached_pic"):
+            continue
+        flags = entry.get("disposition")
+        if flags:
+            args += [f"-disposition:{spec}:{ordinal}", str(flags)]
+    return args
 
 
 def _cover_art_source(infos: list[dict], suffix: str) -> int | None:
@@ -1797,15 +1823,14 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         # concat demuxer maps streams by position, so a second audio or
         # subtitle track in only one clip was previously dropped without a
         # word. Require the whole layout to match instead.
+        ignored = {"language", "disposition"} if opts.strip_metadata else None
         for path, layout in zip(inputs[1:], layouts[1:]):
-            difference = _layout_difference(
-                layouts[0], layout,
-                ignore={"language"} if opts.strip_metadata else None)
+            difference = _layout_difference(layouts[0], layout, ignore=ignored)
             if difference:
-                if difference.keys <= {"language"}:
-                    hint = ("stream copy keeps the first clip's language tags "
-                            "for every segment; align the tags, or pass "
-                            "--strip-metadata to drop track labels")
+                if difference.keys <= {"language", "disposition"}:
+                    hint = ("stream copy keeps the first clip's track labels "
+                            "and flags for every segment; align them, or pass "
+                            "--strip-metadata to drop them")
                 else:
                     hint = ("stream copy preserves tracks by position and "
                             "cannot drop or reorder them; remove the extra "
@@ -1815,6 +1840,9 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     f"{path.name} has a different track layout: "
                     f"{difference.detail}", hint)
         subtitle_args = _subtitle_copy_args(infos[0], output.suffix)
+        disposition_args = ([] if opts.strip_metadata
+                            else _layout_disposition_args(
+                                infos[0].get("stream_layout") or []))
         # Keep the concat list in the system temp folder.  The entries are
         # absolute paths, and this keeps --dry-run free to run before the
         # output folder exists.
@@ -1854,7 +1882,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 args += ["-map", "0"]
             if opts.strip_metadata:
                 args += ["-map_metadata", "-1", "-map_chapters", "-1"]
-            args += ["-c", "copy", *subtitle_args,
+            args += ["-c", "copy", *subtitle_args, *disposition_args,
                      "-avoid_negative_ts", "make_zero", str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:

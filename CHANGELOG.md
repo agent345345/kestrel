@@ -596,6 +596,13 @@ FFmpeg 7.0.2 engine.
   labels to every segment, so joining an English-tagged episode with a Spanish
   one used to produce a file whose second half was silently mislabelled. Pass
   `--strip-metadata` when dropping the labels is intentional.
+- `concat` stream copy now preserves track disposition flags (`default`,
+  `forced` and the other flags) when every input agrees. The concat demuxer
+  used to drop them outright, so even joining a file with itself turned a
+  forced subtitle track into an unflagged one. Inputs whose matching tracks
+  disagree are refused instead of applying the first clip's flags to every
+  segment. `probe --json` now exposes each track's `disposition` string, and
+  `--strip-metadata` drops the flags deliberately.
 - `concat` stream copy now refuses inputs whose audio channel layouts differ.
   Joining a 5.1 clip with a 5.1(side) clip used to succeed and label the second
   half with the first clip's layout, so those channels played through the wrong

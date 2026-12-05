@@ -174,6 +174,21 @@ def _malformed(detail: str) -> KestrelError:
         "ffprobe-compatible binary")
 
 
+def _disposition(stream: dict) -> str:
+    """Return a stream's active disposition flags as a stable string.
+
+    FFmpeg spells the flags with underscores and accepts them joined by ``+``
+    on ``-disposition``. ``attached_pic`` is reported separately for video, so
+    it is not repeated here.
+    """
+    disposition = stream.get("disposition")
+    if not isinstance(disposition, dict):
+        return ""
+    return "+".join(sorted(
+        name for name, active in disposition.items()
+        if active and name != "attached_pic"))
+
+
 def _layout_entry(stream: dict) -> dict:
     """Describe one stream precisely enough to compare two files' tracks."""
     kind = _text(stream.get("codec_type")) or "?"
@@ -185,6 +200,7 @@ def _layout_entry(stream: dict) -> dict:
     # applied to every segment. Normalise the tag so the layout comparison can
     # refuse two differently labelled tracks unless metadata is stripped.
     entry["language"] = language.strip().lower() or None if language else None
+    entry["disposition"] = _disposition(stream)
     if kind == "video":
         disposition = stream.get("disposition")
         entry.update({
@@ -290,6 +306,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
                                  if isinstance(item.get("disposition"), dict) else False),
                 "language": _text((item.get("tags") or {}).get("language")),
                 "title": _text((item.get("tags") or {}).get("title")),
+                "disposition": _disposition(item),
             }
             for item in videos
         ],
@@ -302,6 +319,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
                 "layout": _text(item.get("channel_layout")),
                 "language": _text((item.get("tags") or {}).get("language")),
                 "title": _text((item.get("tags") or {}).get("title")),
+                "disposition": _disposition(item),
             }
             for item in audios
         ],
@@ -322,6 +340,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
                 "codec": _text(item.get("codec_name")) or "?",
                 "language": _text((item.get("tags") or {}).get("language")),
                 "title": _text((item.get("tags") or {}).get("title")),
+                "disposition": _disposition(item),
             }
             for item in subtitles
         ],
