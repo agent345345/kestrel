@@ -531,20 +531,26 @@ class Engine:
             return 0.0
         return value if math.isfinite(value) else 0.0
 
-    def video_keyframes(self, path: Path | str,
-                        origin: float = 0.0) -> list[float]:
-        """Return video keyframe times in seconds, sorted by presentation time.
+    def video_keyframe_marks(self, path: Path | str,
+                             origin: float = 0.0) -> list[tuple[float, float]]:
+        """Return each video keyframe's presentation and decode times.
 
         Stream-copy cuts can only begin at keyframes. Knowing where they are
         lets `split` produce contiguous, non-overlapping parts instead of
         quietly duplicating the frames before each cut. Times are normalized
         to the container's origin so they can be compared with ``-ss`` values.
+
+        The decode time matters for codecs with B-frame reordering: a seek
+        aimed at the presentation time can skip the keyframe because its
+        decode timestamp is earlier, so callers use the pair to refuse a
+        copy that would start its sound before the picture.
         """
         text = str(path)
         name = Path(text).name or text
         cmd = [
             str(self.probe_path), "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", text,
+            "-show_entries", "packet=pts_time,dts_time,flags", "-of",
+            "csv=p=0", text,
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=120,
@@ -562,19 +568,33 @@ class Engine:
                 f"cannot read keyframes from {name}: {detail}",
                 explain_error(stderr)
                 or "check the file is complete and supported") from None
-        times: list[float] = []
+        marks: list[tuple[float, float]] = []
         for line in stdout.splitlines():
             fields = line.strip().split(",")
-            if len(fields) < 2 or "K" not in fields[1]:
+            if len(fields) < 3 or "K" not in fields[2]:
                 continue
             try:
-                value = float(fields[0]) - origin
+                presented = float(fields[0]) - origin
             except ValueError:
                 continue
-            if math.isfinite(value) and value >= -1e-6:
-                times.append(max(0.0, value))
-        times.sort()
-        return times
+            try:
+                decoded = float(fields[1]) - origin
+            except ValueError:
+                # A container without decode timestamps cannot show
+                # reordering; treating the keyframe as in order keeps it
+                # usable instead of dropping every boundary.
+                decoded = presented
+            if (math.isfinite(presented) and math.isfinite(decoded)
+                    and presented >= -1e-6):
+                marks.append((max(0.0, presented), decoded))
+        marks.sort()
+        return marks
+
+    def video_keyframes(self, path: Path | str,
+                        origin: float = 0.0) -> list[float]:
+        """Return video keyframe presentation times, sorted."""
+        return [presented for presented, _ in
+                self.video_keyframe_marks(path, origin=origin)]
 
     def subtitle_cues(self, path: Path | str,
                       origin: float = 0.0) -> list[tuple[float, float]]:

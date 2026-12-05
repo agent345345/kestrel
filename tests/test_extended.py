@@ -1923,6 +1923,61 @@ class ExtendedEndToEndTests(unittest.TestCase):
         # timestamps must not drift apart by an audio frame's worth of sound.
         self.assertLess(abs(first_packet("a") - first_packet("v")), 0.08)
 
+    def test_stream_copy_refuses_an_out_of_order_keyframe(self):
+        # HEVC can store a keyframe's decode timestamp before its
+        # presentation timestamp (open GOP / leading pictures). Seeking to the
+        # presentation time then skips the keyframe in decode order: the copy
+        # used to start its sound before the picture, or emit frames that
+        # could not be decoded. trim and split now refuse instead of writing
+        # a broken part; --reencode is the exact path.
+        encoders = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-encoders",
+        ], capture_output=True, text=True, env=self.engine.subprocess_env())
+        if "libx265" not in (encoders.stdout + encoders.stderr):
+            self.skipTest("libx265 is not available")
+
+        source = self.tmp / "open-gop.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "3", "-c:v", "libx265", "-preset", "ultrafast",
+            "-crf", "32", "-x265-params",
+            "keyint=24:min-keyint=24:scenecut=0:open-gop=1",
+            "-c:a", "aac", "-b:a", "64k", "-f", "mpegts", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        cut = self.tmp / "open-gop-cut.ts"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--start", "1.5", "--duration", "0.5",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("out of presentation order", result.stderr)
+        self.assertIn("--reencode", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(cut.exists())
+
+        outdir = self.tmp / "open-gop-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "2", "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("out of presentation order", result.stderr)
+        self.assertIn("--reencode", result.stderr)
+        self.assertFalse(outdir.exists())
+
+        exact = self.tmp / "open-gop-exact.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(exact),
+                                  "--start", "1.5", "--duration", "0.5",
+                                  "--reencode", "--preset", "web",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(exact)
+        self.assertIsNotNone(info["video"])
+        self.assertIsNotNone(info["audio"])
+        self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
+
     def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
         # MPEG-PS seeks its audio and video by different amounts. A copied
         # window used to exit 0 with the sound far ahead of the picture, so

@@ -278,6 +278,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Stream-copy `trim` and `split` now refuse a window that starts on a
+  keyframe stored out of presentation order, such as an open-GOP HEVC
+  keyframe whose decode timestamp precedes it. Copying from that
+  presentation time skipped reference frames and started the sound before
+  the picture, producing broken or out-of-sync parts. The refusal names the
+  keyframe time and suggests `--reencode`, whose decoded seek is exact.
+  Closed-GOP clips, including ordinary H.264 files, still copy as before.
 - Windowed stream copy of an MPEG-PS file is now refused with a hint to use
   `--reencode` or remux to MPEG-TS. Its demuxer seeks audio and video by
   different amounts: an input-side seek ran the sound more than a second

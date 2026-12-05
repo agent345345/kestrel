@@ -465,6 +465,24 @@ def _stream_copy_window_problem(info: dict, suffix: str) -> str | None:
     return None
 
 
+def _reordered_keyframe_at(marks: list[tuple[float, float]],
+                           target: float) -> bool:
+    """True when the keyframe at ``target`` decodes before it is presented.
+
+    Codecs with leading pictures (open-GOP HEVC, for example) store a
+    keyframe's decode timestamp before its presentation timestamp. A stream
+    copy seeks by timestamp, so starting at the keyframe's presentation time
+    skips the keyframe in decode order: the picture breaks up or starts late
+    while the sound begins at the seek point. There is no copy-time option
+    that realigns both streams, so callers refuse the cut and offer a
+    re-encode.
+    """
+    for presented, decoded in marks:
+        if abs(presented - target) <= 1e-3:
+            return decoded < presented - 1e-3
+    return False
+
+
 def trim(engine: Engine, opts: TrimOptions, palette: Palette,
          probe_info: dict | None = None,
          warnings_out: list[str] | None = None) -> int:
@@ -529,16 +547,25 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             if (start and has_real_video(info)
                     and _seek_after_input(info)):
                 timeline = engine.timeline_start(input_path)
-                keyframes = engine.video_keyframes(input_path,
-                                                   origin=timeline)
-                if not keyframes:
+                marks = engine.video_keyframe_marks(input_path,
+                                                    origin=timeline)
+                if not marks:
                     raise KestrelError(
                         f"stream copy cannot trim {input_path.name}: no video "
                         "keyframes were found",
                         "use --reencode to cut at an exact time")
+                keyframes = [presented for presented, _ in marks]
                 earlier = [time for time in keyframes
                            if time <= start + 1e-6]
                 seek_from = min(earlier[-1] if earlier else 0.0, start)
+                if (seek_from > 1e-6
+                        and _reordered_keyframe_at(marks, seek_from)):
+                    raise KestrelError(
+                        f"stream copy cannot trim {input_path.name} at "
+                        f"{start:g}s: the video keyframe at {seek_from:.2f}s "
+                        "is stored out of presentation order, so the copy "
+                        "would start its sound before the picture",
+                        "use --reencode for an exact cut")
                 if seek_from < start - 1e-6:
                     copy_warnings.append(
                         f"{input_path.name} has no keyframe at {start:g}s; the "
@@ -1071,14 +1098,23 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                                         keep_cover=keep_cover,
                                         keep_attachments=keep_attachments)
         if has_real_video(info):
-            keyframes = engine.video_keyframes(opts.input, origin=timeline)
-            if not keyframes:
+            marks = engine.video_keyframe_marks(opts.input, origin=timeline)
+            if not marks:
                 raise KestrelError(
                     f"stream copy cannot split {opts.input.name}: no video "
                     "keyframes were found",
                     "use --reencode to make frame-accurate parts")
+            keyframes = [presented for presented, _ in marks]
             windows = _snap_split_windows(windows, keyframes, opts.input.name,
                                           cues=cues, warnings=warnings)
+            for part_start, _length in windows[1:]:
+                if _reordered_keyframe_at(marks, part_start):
+                    raise KestrelError(
+                        f"stream copy cannot split {opts.input.name} at "
+                        f"{part_start:.2f}s: the video keyframe there is stored "
+                        "out of presentation order, so the part would start "
+                        "its sound before the picture",
+                        "use --reencode to make frame-accurate parts")
         else:
             windows = _avoid_cue_splits(windows, cues, opts.input.name,
                                         warnings)

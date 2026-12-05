@@ -381,7 +381,11 @@ input-side seek starts the picture at that keyframe but can leave slightly
 earlier audio attached, putting the sound ahead of the picture; seeking
 after the input keeps both streams on the same frame. If the source has no
 video keyframe at all, the stream copy is refused with a hint to use
-`--reencode`. MPEG-PS seeking moves its audio and video by different
+`--reencode`. A keyframe whose decode timestamp precedes its presentation
+timestamp (open-GOP HEVC, for example) cannot be copied starting at its
+presentation time without skipping reference frames and starting the sound
+early, so that cut is refused with a hint to use `--reencode` instead of
+writing a broken file. MPEG-PS seeking moves its audio and video by different
 amounts, so a windowed stream copy of an MPEG-PS file is refused with a
 hint to use `--reencode` or remux to MPEG-TS first. When that
 pre-roll makes the cut longer than requested, Kestrel says so, naming the
@@ -455,9 +459,13 @@ keyframes. Kestrel snaps each requested boundary to the nearest usable video
 keyframe (the earlier one wins a tie), which keeps equal parts balanced even
 when the keyframe phase is offset from zero. On an MPEG-TS capture the parts
 seek after the input, because that demuxer cannot reliably seek back to the
-snapped keyframe from before it. MPEG-PS seeking moves audio and video by
-different amounts, so a stream-copied split of an MPEG-PS file is refused
-with a hint to use `--reencode` or remux to MPEG-TS first. Parts stay
+snapped keyframe from before it. A snapped keyframe whose decode timestamp
+precedes its presentation timestamp (open-GOP HEVC, for example) cannot be
+copied without skipping reference frames and starting the sound early, so
+that split is refused with a hint to use `--reencode`. MPEG-PS seeking moves
+audio and video by different amounts, so a stream-copied split of an MPEG-PS
+file is refused with a hint to use `--reencode` or remux to MPEG-TS first.
+Parts stay
 contiguous — no frame is duplicated or lost — so their lengths can differ
 from the request. If there are more
 requested boundaries than usable keyframes, `split` refuses before writing
