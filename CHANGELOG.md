@@ -298,13 +298,19 @@ FFmpeg 7.0.2 engine.
   `attachments` and `attachment_tracks`, and `concat` names the attachment in
   its refusal instead of saying "a attachment track".
 - Stream copy no longer dies in the muxer when a subtitle codec does not fit
-  the output container. Text subtitles are repackaged automatically —
+  the output container. A whole-file remux repackages text subtitles —
   SubRip to `mov_text` for MP4/MOV, `mov_text` to SubRip for Matroska, and
   text to WebVTT for WebM — while matching codecs are copied untouched.
   Bitmap subtitles such as PGS are kept in Matroska but refused for a
   container that cannot store them, with a `.mkv` or `--burn-subtitles` hint.
-  `trim` and `concat` share the check, and `split` keeps subtitle tracks in
-  every part.
+  `concat` has no window and repackages the same way; `split` keeps subtitle
+  tracks in every part.
+- A windowed cut refuses cross-container subtitle conversion instead of
+  emitting a broken file. FFmpeg's subtitle re-encoder reads past `--to`, so
+  a 1s MKV-to-MP4 cut could include cues from later in the source and report
+  a subtitle track several seconds longer than the picture. The cut now stops
+  with a hint to keep a container that stores the source codec or burn the
+  subtitles in; a full-file remux still converts normally.
 - Audio-only stream-copy cuts now seek after the input. An Ogg or Opus trim
   could start at a coarse page boundary and add up to half a second of extra
   sound, so a requested 1s cut decoded as 1.5s. The requested window is now

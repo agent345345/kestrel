@@ -426,13 +426,31 @@ def _subtitle_hint(codec: str | None = None) -> str:
             "`kestrel convert --burn-subtitles`")
 
 
-def _subtitle_copy_args(info: dict, suffix: str) -> list[str]:
+def _subtitle_homes(codec: str) -> str:
+    """Name the output containers that store a subtitle codec without conversion."""
+    homes = [suffix for suffix, (_, native) in _SUBTITLE_TARGETS.items()
+             if codec in native]
+    if not homes:
+        return ""
+    if len(homes) == 1:
+        return homes[0]
+    return ", ".join(homes[:-1]) + " or " + homes[-1]
+
+
+def _subtitle_copy_args(info: dict, suffix: str,
+                        windowed: bool = False) -> list[str]:
     """Plan subtitle streams for a remux into a different container.
 
     Text subtitles are repackaged into a text codec the destination can store
     (mov_text for MP4, SubRip for Matroska, WebVTT for WebM). Bitmap subtitles
     cannot be converted to text without OCR, so an incompatible destination is
     refused with a hint instead of failing inside the muxer.
+
+    A windowed stream copy cannot safely repackage subtitles: FFmpeg's subtitle
+    re-encoder reads past the requested end and emits later events, which would
+    stretch the cut.  Such a cut is refused unless the output container already
+    stores the source codec, so a full-file remux remains available for
+    conversion.
     """
     tracks = info.get("subtitle_tracks") or []
     if not isinstance(tracks, list) or not tracks:
@@ -454,6 +472,14 @@ def _subtitle_copy_args(info: dict, suffix: str) -> list[str]:
         if codec in native:
             continue
         if target and codec in _TEXT_SUBTITLE_CODECS:
+            if windowed:
+                homes = _subtitle_homes(codec)
+                raise KestrelError(
+                    f"{name} has {codec} subtitles, and a windowed stream "
+                    f"copy cannot retime them for {suffix}",
+                    f"choose an output that stores {codec} ({homes}), or "
+                    "burn the subtitles in with `kestrel convert "
+                    "--burn-subtitles`")
             args += [f"-c:s:{index}", target]
             continue
         if codec == "?":
@@ -542,7 +568,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                     f"  warning: {output.suffix} cannot store {count} attached "
                     "file(s) such as subtitle fonts; the output will drop "
                     "them"), file=stream)
-            subtitle_args = _subtitle_copy_args(info, output.suffix)
+            subtitle_args = _subtitle_copy_args(
+                info, output.suffix, windowed=duration is not None)
             # A stream copy can only start at a keyframe, so the seek lands
             # before --start and brings a little pre-roll with it. Use `-to`
             # for the end: it is measured on the original timeline, so the
@@ -830,7 +857,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         problem = _stream_copy_problem(info, suffix)
         if problem:
             raise KestrelError(problem, "use --reencode to transcode each part")
-        subtitle_args = _subtitle_copy_args(info, suffix)
+        subtitle_args = _subtitle_copy_args(info, suffix, windowed=True)
         cut_problem = _stream_copy_window_problem(info, suffix)
         if cut_problem:
             raise KestrelError(cut_problem,

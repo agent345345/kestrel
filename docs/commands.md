@@ -292,11 +292,17 @@ describe the new file; a trim with no window is only a remux and keeps its
 chapters. Other data tracks, such as timecode or telemetry, are
 refused for stream copy instead of being copied with stale timestamps; use
 `--reencode` to rebuild the output from picture and sound. Subtitle tracks are
-kept. When the output container cannot store the source subtitle codec, text
-subtitles are repackaged into a text codec it does understand (`mov_text` for
-MP4/MOV, SubRip for Matroska, WebVTT for WebM); bitmap subtitles such as PGS
-cannot be converted to text without OCR, so an incompatible destination is
-refused with a hint to choose `.mkv` or burn the subtitles in. Embedded cover art
+kept. A whole-file remux can repackage text subtitles into a codec the output
+container understands (`mov_text` for MP4/MOV, SubRip for Matroska, WebVTT for
+WebM). A windowed cut refuses that conversion instead: FFmpeg's subtitle
+re-encoder reads past the requested end, so later cues would leak into the cut
+and stretch its subtitle track. Choose a container that already stores the
+source codec (`.mkv` for SubRip, MP4/MOV for `mov_text`) or burn the subtitles
+in with `kestrel convert --burn-subtitles`. Bitmap subtitles such as PGS cannot
+be converted to text without OCR, so an incompatible destination is refused
+with the same hint. A cue that begins inside the window keeps its original
+duration, so it may extend a little past the last video frame; stream copy
+never rewrites subtitle timing. Embedded cover art
 in an audio file is artwork, not a timed picture, so it does not stop the audio
 from being trimmed. Artwork is kept in MP4, M4V, M4A, MP3 and FLAC output;
 when the destination container cannot store it (for example `.mkv` or
@@ -463,7 +469,8 @@ same order. A second audio track or a subtitle track present in only one clip
 is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
 keep them. Matching text subtitle tracks are repackaged for the output
-container when their codec does not fit, as `trim` does; an incompatible
+container when their codec does not fit, as a whole-file `trim` does; a join
+has no window to retime, so this stays safe. An incompatible
 bitmap subtitle is refused with a `.mkv`/burn hint instead of a muxer error.
 An audio-only join treats embedded cover art as artwork rather than
 a track that must match; the result keeps one copy of the cover when the output

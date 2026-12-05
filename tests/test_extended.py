@@ -189,6 +189,19 @@ class ExtendedUtilTests(unittest.TestCase):
         self.assertEqual(_subtitle_copy_args(mov_text, ".mkv"),
                          ["-c:s:0", "srt"])
 
+        # A windowed cut cannot repackage a subtitle codec: FFmpeg's subtitle
+        # re-encoder reads past the requested end, so later events would leak
+        # into the cut and stretch the container.  Full-file remuxes still can.
+        with self.assertRaises(KestrelError) as caught:
+            _subtitle_copy_args(text, ".mp4", windowed=True)
+        self.assertIn("windowed stream copy cannot retime", str(caught.exception))
+        self.assertIn(".mkv", caught.exception.hint)
+        self.assertIn("--burn-subtitles", caught.exception.hint)
+
+        with self.assertRaises(KestrelError) as caught:
+            _subtitle_copy_args(mov_text, ".mkv", windowed=True)
+        self.assertIn(".mp4", caught.exception.hint)
+
         bitmap = {"name": "film.mkv", "subtitle_tracks": [
             {"codec": "hdmv_pgs_subtitle"},
         ]}
@@ -2841,7 +2854,9 @@ class ExtendedEndToEndTests(unittest.TestCase):
     def test_stream_copy_repackages_text_subtitles(self):
         captions = self.tmp / "subs.srt"
         captions.write_text(
-            "1\n00:00:01,200 --> 00:00:01,800\nInside window\n",
+            "1\n00:00:00,500 --> 00:00:00,900\nBefore window\n\n"
+            "2\n00:00:01,200 --> 00:00:01,800\nInside window\n\n"
+            "3\n00:00:02,200 --> 00:00:02,700\nAfter window\n",
             encoding="utf-8")
         source = self.tmp / "subs-source.mkv"
         made = subprocess.run([
@@ -2867,43 +2882,76 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return out.read_text(encoding="utf-8")
 
-        # MP4 cannot store SubRip, but text can be repackaged as mov_text
-        # instead of failing with a muxer "could not find tag" error.
-        cut = self.tmp / "subs-cut.mp4"
-        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+        # A windowed cut into Matroska keeps SubRip untouched, and cues that
+        # fall outside the window are dropped rather than leaking into the cut.
+        cut_mkv = self.tmp / "subs-cut.mkv"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut_mkv),
                                   "--start", "1", "--duration", "1",
                                   "--quiet")
         self.assertEqual(result.returncode, 0, result.stderr)
-        info = self.probe(cut)
-        self.assertEqual(info["subtitle_tracks"][0]["codec"], "mov_text")
-        self.assertIn("Inside window", subtitle_text(cut))
+        self.assertEqual(self.probe(cut_mkv)["subtitle_tracks"][0]["codec"],
+                         "subrip")
+        cut_text = subtitle_text(cut_mkv)
+        self.assertIn("Inside window", cut_text)
+        self.assertNotIn("Before window", cut_text)
+        self.assertNotIn("After window", cut_text)
 
+        # MP4 cannot store SubRip.  Repackaging would make FFmpeg's subtitle
+        # re-encoder read past --to, emitting later cues and a subtitle track
+        # longer than the picture, so the windowed cut is refused instead.
+        cut_mp4 = self.tmp / "subs-cut.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut_mp4),
+                                  "--start", "1", "--duration", "1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("windowed stream copy cannot retime", result.stderr)
+        self.assertIn(".mkv", result.stderr)
+        self.assertIn("--burn-subtitles", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(cut_mp4.exists())
+
+        # A whole-file remux has no window to retime, so the same text is
+        # repackaged as mov_text and every cue survives.
         full = self.tmp / "subs-full.mp4"
         result = self.run_kestrel("trim", str(source), "-o", str(full),
                                   "--quiet")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.probe(full)["subtitle_tracks"][0]["codec"],
                          "mov_text")
-        self.assertIn("Inside window", subtitle_text(full))
+        full_text = subtitle_text(full)
+        for line in ("Before window", "Inside window", "After window"):
+            self.assertIn(line, full_text)
 
-        # Matroska cannot copy mov_text; repackage it as SubRip.
+        # The reverse conversion is refused for a windowed cut too, whether
+        # the source container is MP4 or Matroska.
+        back_cut = self.tmp / "subs-back-cut.mkv"
+        result = self.run_kestrel("trim", str(full), "-o", str(back_cut),
+                                  "--start", "0.5", "--duration", "1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("windowed stream copy cannot retime", result.stderr)
+        self.assertIn(".mp4", result.stderr)
+        self.assertFalse(back_cut.exists())
+
+        # Matroska cannot copy mov_text; a full remux repackages it as SubRip.
         back = self.tmp / "subs-back.mkv"
         result = self.run_kestrel("trim", str(full), "-o", str(back),
-                                  "--start", "0.5", "--duration", "1",
                                   "--quiet")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.probe(back)["subtitle_tracks"][0]["codec"],
                          "subrip")
-        self.assertIn("Inside window", subtitle_text(back))
+        back_text = subtitle_text(back)
+        for line in ("Before window", "Inside window", "After window"):
+            self.assertIn(line, back_text)
 
-        # The same planning applies to a stream-copy join.
+        # A stream-copy join has no window to retime, so both directions are
+        # still repackaged and every cue from every segment survives.
         joined_mp4 = self.tmp / "subs-join.mp4"
         result = self.run_kestrel("concat", str(source), str(source),
                                   "-o", str(joined_mp4), "--quiet")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.probe(joined_mp4)["subtitle_tracks"][0]["codec"], "mov_text")
-        self.assertIn("Inside window", subtitle_text(joined_mp4))
+        joined_text = subtitle_text(joined_mp4)
+        self.assertEqual(joined_text.count("Inside window"), 2)
 
         joined_mkv = self.tmp / "subs-join.mkv"
         result = self.run_kestrel("concat", str(full), str(full),
@@ -2911,7 +2959,8 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.probe(joined_mkv)["subtitle_tracks"][0]["codec"], "subrip")
-        self.assertIn("Inside window", subtitle_text(joined_mkv))
+        joined_back_text = subtitle_text(joined_mkv)
+        self.assertEqual(joined_back_text.count("Inside window"), 2)
 
         # AVI cannot carry text subtitles; refuse cleanly and point at MKV
         # or burning instead of letting the muxer print a codec error.
@@ -2925,10 +2974,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertFalse(refused.exists())
 
         dry = self.run_kestrel("trim", str(source), "-o",
-                               str(self.tmp / "subs-dry.mp4"),
+                               str(self.tmp / "subs-dry.mkv"),
                                "--start", "1", "--duration", "1", "--dry-run")
         self.assertEqual(dry.returncode, 0, dry.stderr)
-        self.assertIn("-c:s:0 mov_text", dry.stdout)
+        self.assertIn("-c copy", dry.stdout)
+        self.assertNotIn("-c:s", dry.stdout)
+
+        refused_dry = self.run_kestrel(
+            "trim", str(source), "-o", str(self.tmp / "subs-dry.mp4"),
+            "--start", "1", "--duration", "1", "--dry-run")
+        self.assertEqual(refused_dry.returncode, 2, refused_dry.stderr)
+        self.assertIn("windowed stream copy cannot retime", refused_dry.stderr)
+
+        full_dry = self.run_kestrel("trim", str(source), "-o",
+                                    str(self.tmp / "subs-full-dry.mp4"),
+                                    "--dry-run")
+        self.assertEqual(full_dry.returncode, 0, full_dry.stderr)
+        self.assertIn("-c:s:0 mov_text", full_dry.stdout)
 
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")
