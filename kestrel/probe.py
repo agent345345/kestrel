@@ -304,13 +304,12 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
             and str(fmt.get("format_name") or "") in ("mpegts", "mpeg")):
         # A TS/PS duration comes from its PCRs and can end before the last
         # audio packets. That made an audio-only capture report a shorter
-        # clip than it contains and refused a late --start. Read just the
-        # tail to find the real final packet; keep the metadata value when
-        # the tail cannot be read for any reason.
+        # clip than it contains and refused a late --start. Decode just the
+        # tail to find the real final frame; keep the metadata value when
+        # the tail cannot be decoded for any reason.
         origin = _float(fmt.get("start_time"))
         origin = origin if origin is not None else 0.0
-        tail_start = origin + max(0.0, duration - 1.0)
-        end = engine.last_packet_end(local, tail_start)
+        end = engine.last_audio_end(local)
         if end is not None:
             refined = end - origin
             if math.isfinite(refined) and refined > duration:

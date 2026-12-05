@@ -493,21 +493,22 @@ class Engine:
         except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
 
-    def last_packet_end(self, path: Path | str, start_at: float,
-                        stream: str = "a") -> float | None:
-        """Return the last packet's end timestamp in ``stream``, if readable.
+    def last_audio_end(self, path: Path | str,
+                       seek_back: float = 1.0) -> float | None:
+        """Return the absolute end timestamp of the last decoded audio frame.
 
         MPEG-TS/PS duration metadata is anchored to PCRs and can stop before
-        the final audio PES packets, making an audio-only capture look a few
-        frames shorter than the sound it contains. Reading only the tail
-        keeps that correction cheap even for long recordings.
+        the final audio packets, making an audio-only capture look a few
+        frames shorter than the sound it contains. Decoding only the final
+        second keeps that correction cheap even for long recordings, and
+        avoids relying on the probe's container-seek path.
         """
         text = str(path)
         cmd = [
-            str(self.probe_path), "-v", "error", "-select_streams", stream,
-            "-read_intervals", f"{max(0.0, start_at):.6f}",
-            "-show_entries", "packet=pts_time,duration_time",
-            "-of", "csv=p=0", text,
+            str(self.path), "-hide_banner", "-nostdin", "-loglevel", "info",
+            "-sseof", f"-{max(0.1, seek_back):g}", "-copyts",
+            "-i", text, "-map", "0:a", "-af", "ashowinfo",
+            "-f", "null", "-",
         ]
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=120,
@@ -516,25 +517,22 @@ class Engine:
             return None
         if proc.returncode != 0:
             return None
+        stderr = proc.stderr.decode("utf-8", "replace")
         end: float | None = None
-        for line in proc.stdout.decode("utf-8", "replace").splitlines():
-            fields = line.strip().split(",")
-            if len(fields) < 2:
+        for line in stderr.splitlines():
+            match = re.search(
+                r"pts_time:([0-9.]+).*?rate:(\d+) nb_samples:(\d+)", line)
+            if match is None:
                 continue
             try:
-                presented = float(fields[0])
+                presented = float(match.group(1))
+                rate = int(match.group(2))
+                samples = int(match.group(3))
             except ValueError:
                 continue
-            if not math.isfinite(presented):
+            if rate <= 0 or not math.isfinite(presented):
                 continue
-            finish = presented
-            try:
-                length = float(fields[1])
-            except ValueError:
-                pass
-            else:
-                if math.isfinite(length) and length > 0:
-                    finish += length
+            finish = presented + samples / rate
             if end is None or finish > end:
                 end = finish
         return end
