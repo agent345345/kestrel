@@ -28,6 +28,7 @@ from .convert import (
     _execute,
     _parse_bitrate,
     _resolution_override,
+    _seek_after_input,
     _time_arg,
     _tonemap_filter,
     _valid_bitrate,
@@ -1212,6 +1213,14 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
                           "use --duration to set how long the GIF holds")
     start, duration, time_args = _window(None if still else opts.start,
                                          None if still else opts.end, opts.duration)
+    post_time_args: list[str] = []
+    if start and _seek_after_input(info):
+        # An unindexed MPEG-TS/PS cannot seek before -i; decoding from the
+        # start and seeking on the output side produces real frames.
+        time_args = []
+        post_time_args = ["-ss", f"{start:.6f}"]
+        if duration is not None:
+            post_time_args += ["-t", f"{duration:.6f}"]
     _check_start(start, info, opts.input.name)
     output = _output_path(opts.input, opts.output, ".gif", "",
                           opts.output_is_dir)
@@ -1246,7 +1255,8 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
             f"split[s0][s1];[s0]{palettegen}[p];"
             "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
         )
-        args = [*time_args, "-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
+        args = [*time_args, "-i", str(opts.input), *post_time_args,
+                "-map", "0:v:0", "-an", "-vf", vf,
                 "-loop", str(opts.loop), str(output)]
         total_us = _duration_us(info, start, duration)
     if warnings and not opts.quiet:
@@ -1473,7 +1483,11 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
                 f"--at {at:g}s is beyond the end of {opts.input.name} ({duration:g}s)",
                 "choose a time inside the clip, or omit --at to use 10% of the duration")
         at = min(at, max(0.0, duration - 0.05)) if duration else at
-        args = ["-ss", f"{at:.3f}", "-i", str(opts.input), "-map", "0:v:0", "-an",
+        if _seek_after_input(info):
+            seek = ["-i", str(opts.input), "-ss", f"{at:.3f}"]
+        else:
+            seek = ["-ss", f"{at:.3f}", "-i", str(opts.input)]
+        args = [*seek, "-map", "0:v:0", "-an",
                 "-frames:v", "1",
                 "-vf", f"{prefix}scale={opts.width}:-2:flags=lanczos",
                 "-q:v", "2", str(output)]
@@ -1775,7 +1789,14 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
                     "use a smaller --target-size, or trim the clip")
             file_bitrate = f"{max(16, int(target_kbps))}k"
         if has_real_video(info):
-            args = [*time_args, "-i", str(input_path)]
+            if start and _seek_after_input(info):
+                # An unindexed MPEG-TS/PS cannot seek before -i; decode from
+                # the start and drop the window on the output side.
+                args = ["-i", str(input_path), "-ss", f"{start:.6f}"]
+                if duration is not None:
+                    args += ["-t", f"{duration:.6f}"]
+            else:
+                args = [*time_args, "-i", str(input_path)]
         else:
             # Audio-only sources land on coarse container pages when they are
             # seeked before -i; seek after the input so Ogg/Opus extraction

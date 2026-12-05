@@ -233,6 +233,48 @@ class CompatibilityTests(unittest.TestCase):
         self.assertTrue(any("limited browser support" in note for note in result["notes"]))
 
 
+class ProbeSelectionTests(unittest.TestCase):
+    class _Engine:
+        def __init__(self, streams):
+            self.streams = streams
+
+        def probe_json(self, path):
+            return {"format": {"format_name": "mov,mp4", "duration": "2.0",
+                               "size": "1000"},
+                    "streams": self.streams}
+
+    def test_cover_art_before_real_video_does_not_hide_the_picture(self):
+        from kestrel.probe import one_line, summarize
+        info = summarize(self._Engine([
+            {"index": 0, "codec_type": "video", "codec_name": "mjpeg",
+             "width": 320, "height": 180,
+             "disposition": {"attached_pic": 1}},
+            {"index": 1, "codec_type": "audio", "codec_name": "aac"},
+            {"index": 2, "codec_type": "video", "codec_name": "h264",
+             "width": 640, "height": 360, "avg_frame_rate": "30/1",
+             "duration": "2.0"},
+        ]), "https://example.com/mix.mp4")
+        self.assertEqual(info["video"]["codec"], "h264")
+        self.assertFalse(info["video"]["attached_pic"])
+        self.assertTrue(info["video_tracks"][0]["attached_pic"])
+        self.assertFalse(any("Audio-only" in note
+                             for note in info["compatibility"]["notes"]))
+        self.assertNotIn("cover art", one_line(info))
+
+    def test_cover_only_file_still_reports_artwork(self):
+        from kestrel.probe import one_line, summarize
+        info = summarize(self._Engine([
+            {"index": 0, "codec_type": "video", "codec_name": "mjpeg",
+             "width": 320, "height": 180,
+             "disposition": {"attached_pic": 1}},
+            {"index": 1, "codec_type": "audio", "codec_name": "mp3"},
+        ]), "https://example.com/song.mp3")
+        self.assertTrue(info["video"]["attached_pic"])
+        self.assertTrue(any("Audio-only" in note
+                            for note in info["compatibility"]["notes"]))
+        self.assertIn("cover art", one_line(info))
+
+
 class EngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

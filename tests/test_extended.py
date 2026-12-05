@@ -975,6 +975,26 @@ class PlanTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
+    def test_a_successful_encode_missing_a_track_is_refused(self):
+        from kestrel.convert import Plan, _verify_streams
+        sound = self.tmp / "sound-only.m4a"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3",
+            "-c:a", "aac", str(sound),
+        ], check=True, capture_output=True)
+        with self.assertRaises(KestrelError) as caught:
+            _verify_streams(self.engine, sound,
+                            Plan([], [], sound, 0, "test", expect_video=True))
+        self.assertIn("without its video track", caught.exception.message)
+        self.assertTrue(caught.exception.hint)
+        # The same file is fine when only sound was expected.
+        _verify_streams(self.engine, sound,
+                        Plan([], [], sound, 0, "test", expect_audio=True))
+        _verify_streams(self.engine, self.sample,
+                        Plan([], [], self.sample, 0, "test",
+                             expect_video=True, expect_audio=True))
+
     def test_social_plan_crops_to_vertical(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "social.mp4",
@@ -1379,6 +1399,43 @@ class StudioRequestTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_refused_origin_cannot_smuggle_a_second_request(self):
+        import socket
+        from http.server import ThreadingHTTPServer
+        from kestrel.studio import Handler
+
+        handler = type("BoundHandler", (Handler,),
+                       {"studio": object(), "loopback_only": True})
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        host = f"127.0.0.1:{server.server_port}"
+        # The body was never read when the Origin check refused the POST.
+        # Unless the connection is closed, HTTP/1.1 parses those bytes as a
+        # second request whose missing Origin makes it look local.
+        smuggled = f"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"
+        request = (f"POST /api/upload HTTP/1.1\r\nHost: {host}\r\n"
+                   f"Origin: https://evil.example\r\n"
+                   f"Content-Length: {len(smuggled)}\r\n\r\n{smuggled}")
+        connection = socket.create_connection(("127.0.0.1", server.server_port),
+                                              timeout=10)
+        try:
+            connection.sendall(request.encode())
+            data = b""
+            while True:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        self.assertEqual(data.count(b"HTTP/1.1"), 1, data)
+        self.assertIn(b"cross-origin requests are not allowed", data)
+        self.assertNotIn(b"<!DOCTYPE html", data)
+
     def test_media_endpoint_refuses_a_replaced_folder(self):
         import urllib.error
         import urllib.request
@@ -1719,6 +1776,42 @@ class ExtendedEndToEndTests(unittest.TestCase):
             "engine", "--", "-hide_banner", "-loglevel", "error",
             "-i", str(source), "-f", "null", "-")
         self.assertEqual(passthrough.returncode, 0, passthrough.stderr)
+
+    def test_seeked_mpegts_keeps_the_picture(self):
+        # A raw MPEG-TS has no seek index: -ss before -i can land past the
+        # last decodable video packet. Convert used to exit 0 with a file that
+        # had sound but no picture, and GIF/thumbnail produced nothing.
+        source = self.tmp / "seeked.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-c", "copy", "-f", "mpegts", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        out = self.tmp / "seeked.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(out),
+                                  "-p", "web", "--start", "0.4",
+                                  "--duration", "0.4", "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertIsNotNone(info["video"], "the seek dropped the picture")
+        self.assertIsNotNone(info["audio"])
+        self.assertAlmostEqual(info["duration"], 0.4, delta=0.15)
+
+        gif = self.tmp / "seeked.gif"
+        result = self.run_kestrel("gif", str(source), "-o", str(gif),
+                                  "--start", "0.4", "--duration", "0.3",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNotNone(self.probe(gif)["video"])
+        self.assertGreater(gif.stat().st_size, 0)
+
+        thumb = self.tmp / "seeked.jpg"
+        result = self.run_kestrel("thumb", str(source), "-o", str(thumb),
+                                  "--at", "0.4", "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(thumb.stat().st_size, 0)
+        self.assertIsNotNone(self.probe(thumb)["video"])
 
     def test_literal_glob_characters_in_a_filename_are_not_expanded(self):
         named = self.tmp / "take[1].mp4"
@@ -3849,6 +3942,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         cut = self.tmp / "writable-container-trim.mp4"
         self.assertTrue(cut.is_file(), trimmed.stdout)
         self.assertAlmostEqual(self.probe(cut)["duration"], 0.5, delta=0.1)
+        self.assertIsNotNone(self.probe(cut)["video"])
 
         outdir = self.tmp / "writable-split"
         split = self.run_kestrel("split", str(source), "-o", str(outdir),
@@ -3859,6 +3953,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             sorted(path.name for path in outdir.glob("writable-container-part*")),
             ["writable-container-part001.mp4",
              "writable-container-part002.mp4"])
+        # The second part begins after zero, so it exercises an output-side
+        # seek on an unindexed TS; it used to contain only sound.
+        for part in sorted(outdir.glob("writable-container-part*")):
+            self.assertIsNotNone(self.probe(part)["video"], part.name)
 
         refused = self.run_kestrel("trim", str(source), "-o",
                                    str(self.tmp / "explicit.ts"),

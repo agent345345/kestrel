@@ -174,6 +174,25 @@ def _malformed(detail: str) -> KestrelError:
         "ffprobe-compatible binary")
 
 
+def _attached_pic(stream: dict) -> bool:
+    disposition = stream.get("disposition")
+    return bool(isinstance(disposition, dict)
+                and disposition.get("attached_pic"))
+
+
+def _primary_video(videos: list[dict]) -> dict | None:
+    """Pick the picture a player would show, not an embedded cover.
+
+    Most muxers append attached pictures after timed video, but track order is
+    not guaranteed. Choosing the first non-cover video keeps a file whose
+    artwork happens to precede the feature from looking audio-only.
+    """
+    for stream in videos:
+        if not _attached_pic(stream):
+            return stream
+    return videos[0] if videos else None
+
+
 def _disposition(stream: dict) -> str:
     """Return a stream's active disposition flags as a stable string.
 
@@ -267,10 +286,10 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
     if (not isinstance(chapters, list)
             or any(not isinstance(item, dict) for item in chapters)):
         raise _malformed("`chapters` is not a list of JSON objects")
-    video = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
     videos = [s for s in streams if s.get("codec_type") == "video"]
     audios = [s for s in streams if s.get("codec_type") == "audio"]
+    video = _primary_video(videos)
     data_streams = [s for s in streams if s.get("codec_type") == "data"]
     subtitles = [s for s in streams if s.get("codec_type") == "subtitle"]
     attachments = [s for s in streams if s.get("codec_type") == "attachment"]
@@ -307,8 +326,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
                 "width": _int(item.get("width")),
                 "height": _int(item.get("height")),
                 "fps": _fps(item.get("avg_frame_rate")) or _fps(item.get("r_frame_rate")),
-                "attached_pic": (bool((item.get("disposition") or {}).get("attached_pic"))
-                                 if isinstance(item.get("disposition"), dict) else False),
+                "attached_pic": _attached_pic(item),
                 "language": _text((item.get("tags") or {}).get("language")),
                 "title": _text((item.get("tags") or {}).get("title")),
                 "disposition": _disposition(item),
@@ -364,9 +382,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
     }
     if video:
         tags = video.get("tags") or {}
-        disposition = video.get("disposition")
-        attached = (bool(disposition.get("attached_pic"))
-                    if isinstance(disposition, dict) else False)
+        attached = _attached_pic(video)
         result["video"] = {
             "index": _int(video.get("index")),
             "codec": _text(video.get("codec_name")) or "?",
@@ -503,7 +519,7 @@ def render(info: dict, palette: Palette | None = None) -> str:
         if len(video_tracks) > 1:
             lines.append(
                 f"  {p.dim('tracks')}    {len(video_tracks)} video tracks; "
-                "the report shows the first")
+                "the report shows the primary picture")
     audio = info.get("audio")
     if audio:
         layout = audio.get("layout") or (f"{audio['channels']} ch" if audio.get("channels") else "?")
@@ -542,8 +558,11 @@ def one_line(info: dict) -> str:
     audio = info.get("audio") or {}
     bits = [info.get("duration_human") or "?"]
     if video:
-        bits.append(f"{video.get('width')}x{video.get('height')}")
-        bits.append(str(video.get("codec") or "?"))
+        if video.get("attached_pic"):
+            bits.append("cover art")
+        else:
+            bits.append(f"{video.get('width')}x{video.get('height')}")
+            bits.append(str(video.get("codec") or "?"))
     if audio:
         bits.append(str(audio.get("codec") or "?"))
     bits.append(info.get("size_human") or "?")

@@ -148,6 +148,13 @@ place relative to the action.
 Burned subtitles also follow `--start`: input seeking rebases the picture to
 zero while cue times stay on the source timeline, so Kestrel shifts the picture
 forward for the burn filter and back afterwards.
+An MPEG-TS or MPEG-PS capture has no seek index, so a seek before the input
+can land past its last decodable video packet. Kestrel decodes those files
+from the beginning and applies `--start`/`--duration` on the output side
+instead. The finished file is then checked for the picture and sound tracks
+the conversion promised; if a stream decoded no frames, Kestrel reports the
+missing track and deletes the partial result rather than publishing a
+sound-only "video".
 Copied subtitle tracks cannot be retimed by `setpts`; they would play at their
 old times and can make the output longer than its picture, so they are dropped
 with a warning that points at `--burn-subtitles`. Chapter markers are dropped
@@ -326,7 +333,11 @@ File attachments such as subtitle fonts are counted in `attachments` and
 listed in `attachment_tracks` with their codec, filename, MIME type and size
 in bytes; the human report adds an `attachments N file(s)` line. `video_tracks` and
 `audio_tracks` list every picture and sound stream, including a
-`video_tracks[].attached_pic` flag for cover art. Each track list also reports
+`video_tracks[].attached_pic` flag for cover art. The `video` entry and the
+human report always describe the primary timed picture, even if an attached
+picture appears earlier in the container; only a file whose sole picture is
+cover art reports the artwork. A `--summary` line says `cover art` instead of
+printing the artwork's dimensions as if it were video. Each track list also reports
 `language`, `title` and a `disposition` string such as `default`, `forced` or
 `default+forced`, so the flags that decide which track a player picks are
 visible. `data_tracks` lists timecode,
@@ -933,7 +944,9 @@ Python's JSON recursion limit is a clean JSON 400 like any other malformed
 body, not a server traceback and a dropped connection. A malformed absolute
 request target (for example a bad IPv6 literal) or a malformed Origin header
 gets a clean JSON 400 or 403 instead of a server traceback and a dropped
-connection. Every rejected Studio
+connection. A rejected request also closes its connection: a cross-origin
+POST is refused before its body is read, and keeping HTTP/1.1 alive would let
+those unread bytes be parsed as a second, apparently local request. Every rejected Studio
 request includes both an `error` and a `hint`: an unknown preset lists the
 accepted names, and a non-file path explains that a regular media file is
 required. The `--host` value must be a name or address, not a

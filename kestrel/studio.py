@@ -571,11 +571,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _json(self, payload, status: int = 200) -> None:
-        self._send(status, json.dumps(payload).encode(), "application/json")
+    def _json(self, payload, status: int = 200, headers: dict | None = None) -> None:
+        self._send(status, json.dumps(payload).encode(), "application/json",
+                   headers=headers)
 
     def _error(self, message: str, hint: str = "", status: int = 400) -> None:
-        self._json({"error": message, "hint": hint}, status)
+        # A refusal can happen before the request body is read (a cross-origin
+        # POST, or an upload whose name is rejected). Keeping the connection
+        # alive would let the unread body be parsed as a second request, so a
+        # page that was refused once could smuggle a write past the origin
+        # check. Close instead; it is a local UI, not a proxy.
+        self.close_connection = True
+        self._json({"error": message, "hint": hint}, status,
+                   headers={"Connection": "close"})
 
     def _content_length(self) -> int:
         raw = self.headers.get("Content-Length")

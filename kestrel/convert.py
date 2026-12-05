@@ -54,6 +54,11 @@ class Plan:
     cleanup: list[Path] = field(default_factory=list)
     preset_name: str = ""
     warnings: list[str] = field(default_factory=list)
+    # Tracks the finished file must contain. A decode that quietly yields no
+    # frames for one stream used to leave a successful file missing its video
+    # or sound; _execute checks these before publishing the output.
+    expect_video: bool = False
+    expect_audio: bool = False
 
 
 @dataclass
@@ -176,6 +181,18 @@ def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
             raise KestrelError("the trim window is empty", "check --start/--end/--duration")
         args += ["-t", f"{duration:.6f}"]
     return start, duration, args
+
+
+# Containers whose demuxer has no seek index. An input-side -ss can land past
+# the last decodable video packet (or rely on a byte estimate that overshoots
+# on short clips), silently yielding a sound-only file even though the engine
+# exits 0. These decode from the beginning and seek on the output side.
+UNSEEKABLE_INPUTS = {"mpegts", "mpeg"}
+
+
+def _seek_after_input(info: dict) -> bool:
+    """True when a seek must be placed after -i instead of before it."""
+    return str(info.get("format") or "").lower() in UNSEEKABLE_INPUTS
 
 
 def _kept_seconds(duration_s: float, start: float, duration: float | None,
@@ -652,6 +669,14 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             f"--faststart only applies to MP4, MOV and M4A output, not {suffix}",
             "drop --faststart, or choose an .mp4/.mov/.m4a output")
     start, duration, time_args = _time_window(opts)
+    # A seeked MPEG-TS/PS must decode from the start; placing its window after
+    # -i also keeps -t from cutting the input before the seek point.
+    post_time_args: list[str] = []
+    if start and _seek_after_input(info):
+        time_args = []
+        post_time_args = ["-ss", f"{start:.6f}"]
+        if duration is not None:
+            post_time_args += ["-t", f"{duration:.6f}"]
     duration_s = info.get("duration") or 0.0
     if start and duration_s and start >= duration_s:
         raise KestrelError(
@@ -901,7 +926,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 "pass --strip-metadata to drop the artwork, or use "
                 "--target-bitrate")
         if has_real_video(info) or bool(video.get("attached_pic")):
-            args = [*time_args, "-i", str(input_path)]
+            args = [*time_args, "-i", str(input_path), *post_time_args]
         else:
             # A plain audio container can only seek to a coarse page; a seek
             # after the input keeps the requested window.
@@ -962,7 +987,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         else:
             headline = f"Extract {str(codec).replace('lib', '')} audio at {opts.audio_bitrate or bitrate or 'source quality'}"
         return Plan([args], [1.0], output, duration_us, headline, details,
-                    preset_name=preset.name, warnings=warnings)
+                    preset_name=preset.name, warnings=warnings,
+                    expect_audio=True)
 
     # -------------------------------------------------------------- thumbnail
     if opts.target_size and preset.kind in ("gif", "thumbnail"):
@@ -1019,7 +1045,11 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     f"--at {at:g}s is beyond the end of {input_path.name} ({duration_s:g}s)",
                     "choose a time inside the clip, or omit --at to use 10% of the duration")
             at = min(at, max(0.0, duration_s - 0.05)) if duration_s else at
-            args = ["-ss", f"{at:.3f}", "-i", str(input_path), "-frames:v", "1", "-an",
+            if _seek_after_input(info):
+                seek = ["-i", str(input_path), "-ss", f"{at:.3f}"]
+            else:
+                seek = ["-ss", f"{at:.3f}", "-i", str(input_path)]
+            args = [*seek, "-frames:v", "1", "-an",
                     "-map", "0:v:0", "-q:v", "2"]
             details.append(("frame at", f"{at:.3f}s"))
             headline = f"Grab a still frame at {at:.2f}s"
@@ -1029,7 +1059,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             args += ["-vf", vf]
         args += [str(output)]
         return Plan([args], [1.0], output, 0, headline, details,
-                    preset_name=preset.name, warnings=warnings)
+                    preset_name=preset.name, warnings=warnings,
+                    expect_video=True)
 
     # ------------------------------------------------------------------- GIF
     if preset.kind == "gif":
@@ -1068,17 +1099,20 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             details.append(("animation", f"still image held {hold:g}s at {fps:g} fps"))
             headline = f"Hold a still image for {hold:g}s as a GIF"
             return Plan([args], [1.0], output, int(hold * 1_000_000), headline,
-                        details, preset_name=preset.name, warnings=warnings)
+                        details, preset_name=preset.name, warnings=warnings,
+                        expect_video=True)
         vf = (
             f"{prefix}fps={fps:g},scale={width}:-1:flags=lanczos,"
             "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
         )
-        args = [*time_args, "-i", str(input_path), "-map", "0:v:0", "-an", "-vf", vf,
+        args = [*time_args, "-i", str(input_path), *post_time_args,
+                "-map", "0:v:0", "-an", "-vf", vf,
                 "-loop", "0", str(output)]
         details.append(("animation", f"{fps:g} fps, {width}px wide, palette-optimised"))
         headline = f"Animate to GIF at {fps:g} fps and {width}px wide"
         return Plan([args], [1.0], output, duration_us, headline, details,
-                    preset_name=preset.name, warnings=warnings)
+                    preset_name=preset.name, warnings=warnings,
+                    expect_video=True)
 
     # -------------------------------------------------------- regular transcode
     if not video:
@@ -1162,7 +1196,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             f"cannot be stored in {suffix}; they will be dropped "
             "(use a .mkv output to keep them)")
 
-    args: list[str] = [*time_args, "-i", str(input_path), "-map", "0:v:0"]
+    args: list[str] = [*time_args, "-i", str(input_path), *post_time_args,
+                       "-map", "0:v:0"]
     if opts.no_audio or not audio:
         args += ["-an"]
     else:
@@ -1318,7 +1353,9 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if audio and not opts.no_audio:
         headline += " + audio"
     plan = Plan([args], [1.0], output, duration_us, headline, details,
-                preset_name=preset.name, warnings=warnings)
+                preset_name=preset.name, warnings=warnings,
+                expect_video=True,
+                expect_audio=bool(audio) and not opts.no_audio)
 
     # ------------------------------------------------------- target bitrate / size
     target_bytes = parse_size(opts.target_size) if opts.target_size else None
@@ -1420,7 +1457,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             plan.headline = (f"Aim for ~{target_kbps:.0f} kbit/s with {mode}"
                              f"{codec_label}")
         plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
-                            duration_s, target_kbps, target_bytes, audio,
+                            post_time_args, duration_s, target_kbps, target_bytes, audio,
                             bool(start or duration is not None
                                  or (opts.speed and opts.speed != 1.0)), plan,
                             extra_media_args=extra_media_args)
@@ -1440,14 +1477,16 @@ def _check_target_codec(codec: str) -> None:
 
 
 def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
-                 codec: str, vf: str | None, time_args: list[str], duration_s: float,
+                 codec: str, vf: str | None, time_args: list[str],
+                 post_time_args: list[str], duration_s: float,
                  target_kbps: float, target_bytes: int | None, audio: dict | None,
                  drop_chapters: bool, base_plan: Plan,
                  extra_media_args: list[str] | None = None) -> Plan:
     output = base_plan.output
     suffix = output.suffix.lower()
     passlog = output.parent / f".kestrel-pass-{os.getpid()}-{uuid.uuid4().hex[:6]}"
-    common = [*time_args, "-i", str(input_path), "-map", "0:v:0"]
+    common = [*time_args, "-i", str(input_path), *post_time_args,
+              "-map", "0:v:0"]
     if vf:
         common += ["-vf", vf]
     common += ["-c:v", codec, "-b:v", f"{max(1, int(target_kbps))}k",
@@ -1514,7 +1553,9 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
     return Plan(commands, weights, output, base_plan.duration_us, base_plan.headline,
                 details, target_bytes=target_bytes, cleanup=cleanup,
                 preset_name=base_plan.preset_name,
-                warnings=list(base_plan.warnings))
+                warnings=list(base_plan.warnings),
+                expect_video=base_plan.expect_video,
+                expect_audio=base_plan.expect_audio)
 
 
 def _validate_log_destination(path: Path | None) -> None:
@@ -1532,6 +1573,35 @@ def _validate_log_destination(path: Path | None) -> None:
     if path.parent.exists() and not path.parent.is_dir():
         raise KestrelError(f"log folder is a file: {path.parent}",
                           "choose a different --log path, or drop --log")
+
+
+def _verify_streams(engine: Engine, path: Path, plan: Plan) -> None:
+    """Refuse a successful exit whose file lost an expected track.
+
+    An input without a seek index can decode zero video frames for the
+    requested window while audio still writes, so the engine exits 0 and the
+    file is not empty. Reading the finished file back catches that instead of
+    publishing a silently sound-only result.
+    """
+    if not (plan.expect_video or plan.expect_audio):
+        return
+    try:
+        info = summarize(engine, path)
+    except KestrelError as exc:
+        raise KestrelError(
+            "the encode finished but its output could not be read back",
+            "check the input with `kestrel probe` and try again") from exc
+    missing = []
+    if plan.expect_video and not info.get("video"):
+        missing.append("video")
+    if plan.expect_audio and not info.get("audio"):
+        missing.append("audio")
+    if missing:
+        joined = " and ".join(missing)
+        raise KestrelError(
+            f"the encode produced a file without its {joined} track",
+            "the requested window could not be decoded; try a different "
+            "--start/--duration, or re-encode the source first")
 
 
 def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
@@ -1609,6 +1679,7 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         if not tmp.exists() or tmp.stat().st_size == 0:
             raise KestrelError("the engine reported success but produced no output",
                               "the input may be empty; try `kestrel probe`")
+        _verify_streams(engine, tmp, plan)
         try:
             tmp.replace(output)
         except OSError as exc:

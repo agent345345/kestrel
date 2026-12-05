@@ -278,6 +278,26 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A time-windowed conversion of an MPEG-TS/PS capture could exit successfully
+  with a file that had sound but no picture. Those containers have no seek
+  index, and `-ss` before `-i` sometimes lands past the last decodable video
+  packet. Convert, trim/split re-encodes, GIF, thumbnail and audio extraction
+  now decode such inputs from the start and seek on the output side. The
+  finished file is also read back and refused if a stream the conversion
+  promised (picture or sound) is absent, so a silent decoder failure can no
+  longer be published as success. Regression tests cover the seeked TS
+  conversion, GIF, thumbnail and split parts.
+- Studio refusals (a cross-origin POST, or an upload rejected before its body
+  was read) left the HTTP/1.1 connection open, so the unread body could be
+  parsed as a second request without an `Origin` header and slip past the
+  same-origin check. A rejected request now sends `Connection: close` and
+  closes the socket; a raw-socket regression test covers the attempt.
+- `probe` described the first video stream even when it was embedded cover
+  art, so a container whose artwork preceded the feature looked audio-only:
+  `has_real_video` was false and commands could treat the picture as
+  artwork. The primary timed picture is now chosen first, with cover art
+  used only when it is the sole picture. `--summary` labels such a picture
+  as `cover art` instead of printing its dimensions as if it were video.
 - `trim --reencode` and `split --reencode` named generated outputs after a
   `.ts`/`.m2ts` input and then refused to write that container, leaving no
   usable default output. They now choose `.mp4` for `auto`/`web` or the
