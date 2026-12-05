@@ -619,6 +619,14 @@ FFmpeg 7.0.2 engine.
   used to vanish; the messages now appear in normal output and in each step's
   `warnings` array under `recipe --json`. Dry-run results include warnings
   that are already known.
+- Stream-copy `split` no longer cuts subtitle cues in half. A cue crossing a
+  part boundary was copied whole, stretching that part's Matroska duration;
+  concatenating the parts then offset the next part and skipped video. Split
+  now chooses a keyframe outside every subtitle cue (or the nearest cue edge
+  when re-encoding), reports the moved boundary, and refuses when no safe
+  boundary exists. `trim` and `split` also include cover-art and attachment
+  losses in their normal and `--json` warnings instead of printing them only
+  on a non-quiet run.
 - `concat` treats track titles like language tags: a join no longer applies
   the first clip's commentary title to every segment. `--reencode` used to
   drop language, title and disposition from the result entirely; it now keeps

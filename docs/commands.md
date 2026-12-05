@@ -397,7 +397,13 @@ or lost — so their lengths can differ from the request. If there are more
 requested boundaries than usable keyframes, `split` refuses before writing
 anything and reports how many parts the keyframes can support, suggesting a
 longer `--every`, fewer `--parts` or `--reencode`; a clip with a single
-keyframe at the start cannot be divided without transcoding. Parts drop
+keyframe at the start cannot be divided without transcoding. Subtitle packets
+are copied whole, so a boundary inside a cue would stretch that part's
+reported duration and make a later concatenation skip the opening of the next
+part. Kestrel therefore chooses a keyframe outside every subtitle cue; with
+`--reencode` it can use the nearest cue edge instead. A moved boundary is
+reported in the warnings (also in `--json`), and if no safe boundary exists
+the split is refused before writing. Parts drop
 chapter markers and MP4's chapter track, with a warning when the source had
 any (also reported in `--json` as `warnings`), and inputs with other data
 tracks are refused rather than carrying stale timestamps. Subtitle tracks are kept in

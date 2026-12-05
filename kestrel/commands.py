@@ -7,6 +7,7 @@ JSON-friendly result.
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
 import os
@@ -482,10 +483,10 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
         total_us = _duration_us(info, start, duration)
 
         if opts.copy:
-            chapter_warning = None
+            copy_warnings: list[str] = []
             if ((start or duration is not None) and info.get("chapters")):
                 count = info["chapters"]
-                chapter_warning = (
+                copy_warnings.append(
                     f"{input_path.name} has {count} chapter marker"
                     f"{'s' if count != 1 else ''}; a time-windowed stream copy "
                     "drops them rather than leaving stale timestamps")
@@ -495,20 +496,21 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                                   "use --reencode, or `kestrel gif`/`kestrel audio`/`kestrel thumb`")
             keep_cover = output.suffix.lower() in COVER_ART_CONTAINERS
             if ((info.get("video") or {}).get("attached_pic")
-                    and not keep_cover and not opts.quiet):
-                stream = sys.stderr if opts.json else sys.stdout
-                print(palette.amber(
-                    f"  warning: {output.suffix} cannot store embedded cover "
-                    "art; the cut will be audio-only"), file=stream)
+                    and not keep_cover):
+                copy_warnings.append(
+                    f"{output.suffix} cannot store embedded cover art; the "
+                    "cut will be audio-only")
             keep_attachments = output.suffix.lower() in ATTACHMENT_CONTAINERS
-            if (info.get("attachments") and not keep_attachments
-                    and not opts.quiet):
-                stream = sys.stderr if opts.json else sys.stdout
+            if info.get("attachments") and not keep_attachments:
                 count = info["attachments"]
-                print(palette.amber(
-                    f"  warning: {output.suffix} cannot store {count} attached "
+                copy_warnings.append(
+                    f"{output.suffix} cannot store {count} attached "
                     "file(s) such as subtitle fonts; the output will drop "
-                    "them"), file=stream)
+                    "them")
+            if copy_warnings and not opts.quiet:
+                stream = sys.stderr if opts.json else sys.stdout
+                for message in copy_warnings:
+                    print(palette.amber(f"  warning: {message}"), file=stream)
             subtitle_args = _subtitle_copy_args(
                 info, output.suffix, windowed=duration is not None)
             # A stream copy can only start at a keyframe, so the seek lands
@@ -569,10 +571,10 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                     print(shell_join(engine.build_command(args)))
                 planned = {"dry_run": True, "output": str(output),
                            "commands": [engine.build_command(args)]}
-                if chapter_warning:
-                    planned["warnings"] = [chapter_warning]
+                if copy_warnings:
+                    planned["warnings"] = list(copy_warnings)
                     if warnings_out is not None:
-                        warnings_out.append(chapter_warning)
+                        warnings_out.extend(copy_warnings)
                 results.append(planned)
                 continue
             _atomic_run(engine, args, output, total_us, palette, opts.force,
@@ -606,8 +608,9 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                   "size_human": human_bytes(size), "copy": True}
         report = _trim_copy_report(engine, output, total_us / 1_000_000,
                                    start, info)
-        if chapter_warning:
-            report["warnings"] = [chapter_warning, *report.get("warnings", ())]
+        if copy_warnings:
+            report["warnings"] = [*copy_warnings,
+                                  *report.get("warnings", ())]
         if warnings_out is not None:
             warnings_out.extend(report.get("warnings", ()))
         result.update(report)
@@ -703,8 +706,96 @@ def _split_windows(duration: float, every: str | None,
     return windows
 
 
+CUE_EPSILON = 1e-6
+
+
+def _merge_cue_intervals(cues: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Sort overlapping subtitle cue intervals into a disjoint list."""
+    ordered = sorted((start, end) for start, end in cues if end > start)
+    merged: list[tuple[float, float]] = []
+    for start, end in ordered:
+        if (merged and start < merged[-1][1] - CUE_EPSILON):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _cue_at(value: float, cues: list[tuple[float, float]],
+            starts: list[float]) -> tuple[float, float] | None:
+    """Return the cue strictly containing ``value``, if any.
+
+    A boundary exactly at a cue start or end is safe: the cue belongs wholly
+    to one part rather than being cut in half.
+    """
+    if not cues:
+        return None
+    index = bisect.bisect_right(starts, value) - 1
+    if index < 0:
+        return None
+    start, end = cues[index]
+    if start + CUE_EPSILON < value < end - CUE_EPSILON:
+        return (start, end)
+    return None
+
+
+def _avoid_cue_splits(windows: list[tuple[float, float]],
+                      cues: list[tuple[float, float]], name: str,
+                      warnings: list[str] | None = None) -> list[tuple[float, float]]:
+    """Move exact split boundaries so no copied subtitle cue is cut in half.
+
+    Subtitle packets are copied whole, so a cue crossing a boundary stretches
+    that part's container duration; concatenating the parts would then offset
+    the next part and leave a gap. Re-encoded and audio-only splits can choose
+    any boundary, so use the nearest cue edge instead.
+    """
+    cues = _merge_cue_intervals(cues)
+    if not cues:
+        return windows
+    starts = [start for start, _end in cues]
+    total = windows[-1][0] + windows[-1][1]
+    requests = [start for start, _length in windows[1:]]
+    chosen_starts = [0.0]
+    for position, request in enumerate(requests):
+        remaining = len(requests) - position - 1
+        lower = chosen_starts[-1] + 0.04
+        upper = total - (remaining + 1) * 0.04 + 1e-6
+        cue = _cue_at(request, cues, starts)
+        if cue is None:
+            chosen = request
+        else:
+            options: list[float] = []
+            for start, end in cues:
+                for value in (start, end):
+                    if (lower <= value <= upper
+                            and _cue_at(value, cues, starts) is None):
+                        options.append(value)
+            if not options:
+                raise KestrelError(
+                    f"a subtitle cue at {cue[0]:g}-{cue[1]:g}s crosses the "
+                    f"split boundary at {request:g}s in {name}",
+                    "choose a different --parts or --every, or burn the "
+                    "subtitles into the picture with `kestrel convert "
+                    "--burn-subtitles`")
+            chosen = min(options, key=lambda value: (abs(value - request), value))
+            if warnings is not None:
+                warnings.append(
+                    f"subtitle cue at {cue[0]:g}-{cue[1]:g}s crosses the "
+                    f"requested part boundary at {request:g}s; moved it to "
+                    f"{chosen:g}s so the cue stays whole")
+        chosen_starts.append(chosen)
+    adjusted: list[tuple[float, float]] = []
+    for index, start in enumerate(chosen_starts):
+        stop = (chosen_starts[index + 1] if index + 1 < len(chosen_starts)
+                else total)
+        adjusted.append((start, stop - start))
+    return adjusted
+
+
 def _snap_split_windows(windows: list[tuple[float, float]],
-                        keyframes: list[float], name: str) -> list[tuple[float, float]]:
+                        keyframes: list[float], name: str,
+                        cues: list[tuple[float, float]] | None = None,
+                        warnings: list[str] | None = None) -> list[tuple[float, float]]:
     """Turn requested split points into contiguous keyframe-aligned windows.
 
     A stream copy can only start at a keyframe. Each requested boundary snaps
@@ -712,9 +803,15 @@ def _snap_split_windows(windows: list[tuple[float, float]],
     after zero, moving forward to the next keyframe is better than slicing off
     a few milliseconds. Parts remain strictly increasing and contiguous, so
     together they hold every source frame exactly once.
+
+    Subtitle cues are copied whole, so a keyframe inside a cue is not usable:
+    that choice would stretch the part and make a later concatenation skip
+    video. Prefer a keyframe outside every cue, nearest to the requested edge.
     """
     total = windows[-1][0] + windows[-1][1]
     requests = [start for start, _length in windows[1:]]
+    merged_cues = _merge_cue_intervals(cues or [])
+    cue_starts = [start for start, _end in merged_cues]
     # The opening part already starts at the first keyframe, and a keyframe
     # too close to either end cannot bound a useful part. Leave those out.
     base = min(keyframes)
@@ -722,8 +819,13 @@ def _snap_split_windows(windows: list[tuple[float, float]],
         round(value, 6) for value in keyframes
         if value >= base + 0.04 and value < total - 0.04
     })
-    if len(inside) < len(requests):
-        if inside:
+    safe = [value for value in inside
+            if _cue_at(value, merged_cues, cue_starts) is None]
+    if len(safe) < len(requests):
+        if len(inside) >= len(requests):
+            detail = ("its subtitle cues leave too few keyframes outside a "
+                      "cue to bound every requested part")
+        elif inside:
             detail = (f"its video has only {len(inside)} keyframe(s) inside "
                       f"the clip, enough for at most {len(inside) + 1} parts")
         else:
@@ -736,9 +838,9 @@ def _snap_split_windows(windows: list[tuple[float, float]],
     previous = -1
     for position, request in enumerate(requests):
         remaining = len(requests) - position - 1
-        last = len(inside) - remaining - 1
+        last = len(safe) - remaining - 1
         candidates = [
-            (index, value) for index, value in enumerate(inside)
+            (index, value) for index, value in enumerate(safe)
             if index > previous
             and index <= last
             and value >= starts[-1] + 0.04
@@ -750,8 +852,19 @@ def _snap_split_windows(windows: list[tuple[float, float]],
                 f"close together near {request:g}s to make every requested part",
                 "use fewer --parts, a longer --every, or add --reencode for "
                 "frame-accurate parts")
-        before = [item for item in candidates if item[1] <= request + 1e-6]
-        index, chosen = before[-1] if before else candidates[0]
+        cue = _cue_at(request, merged_cues, cue_starts)
+        if cue is not None:
+            index, chosen = min(candidates,
+                                key=lambda item: (abs(item[1] - request),
+                                                  item[1]))
+            if warnings is not None:
+                warnings.append(
+                    f"subtitle cue at {cue[0]:g}-{cue[1]:g}s crosses the "
+                    f"requested part boundary at {request:g}s; using the "
+                    f"keyframe at {chosen:g}s instead so the cue stays whole")
+        else:
+            before = [item for item in candidates if item[1] <= request + 1e-6]
+            index, chosen = before[-1] if before else candidates[0]
         starts.append(chosen)
         previous = index
     snapped: list[tuple[float, float]] = []
@@ -815,6 +928,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                           "use a video or audio file such as clip.mp4 or song.m4a")
     windows = _split_windows(duration, opts.every, opts.parts)
     warnings: list[str] = []
+    cues = (engine.subtitle_cues(opts.input)
+            if info.get("subtitle_tracks") else [])
     stream_map: list[str] = []
     subtitle_args: list[str] = []
     if not opts.reencode:
@@ -828,29 +943,22 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                               "use --reencode; FLAC re-encoding is lossless")
         if info.get("chapters"):
             chapters = info["chapters"]
-            message = (f"{opts.input.name} has {chapters} chapter "
-                       f"marker{'s' if chapters != 1 else ''}; split parts "
-                       "drop them rather than leaving stale timestamps")
-            warnings.append(message)
-            if not opts.quiet:
-                stream = sys.stderr if opts.json else sys.stdout
-                print(palette.amber(f"  warning: {message}"), file=stream)
+            warnings.append(
+                f"{opts.input.name} has {chapters} chapter "
+                f"marker{'s' if chapters != 1 else ''}; split parts "
+                "drop them rather than leaving stale timestamps")
         keep_cover = suffix in COVER_ART_CONTAINERS
         if ((info.get("video") or {}).get("attached_pic")
-                and not keep_cover and not opts.quiet):
-            stream = sys.stderr if opts.json else sys.stdout
-            print(palette.amber(
-                f"  warning: {suffix} cannot store embedded cover art; "
-                "the parts will be audio-only"), file=stream)
+                and not keep_cover):
+            warnings.append(
+                f"{suffix} cannot store embedded cover art; "
+                "the parts will be audio-only")
         keep_attachments = suffix in ATTACHMENT_CONTAINERS
-        if (info.get("attachments") and not keep_attachments
-                and not opts.quiet):
-            stream = sys.stderr if opts.json else sys.stdout
+        if info.get("attachments") and not keep_attachments:
             count = info["attachments"]
-            print(palette.amber(
-                f"  warning: {suffix} cannot store {count} attached file(s) "
-                "such as subtitle fonts; the parts will drop them"),
-                file=stream)
+            warnings.append(
+                f"{suffix} cannot store {count} attached file(s) "
+                "such as subtitle fonts; the parts will drop them")
         # Chapter tracks are dropped with the chapters; other data tracks
         # cannot be retimed per part, so refuse them before writing. The
         # stream map also leaves cover art out when this container cannot
@@ -865,7 +973,15 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                     f"stream copy cannot split {opts.input.name}: no video "
                     "keyframes were found",
                     "use --reencode to make frame-accurate parts")
-            windows = _snap_split_windows(windows, keyframes, opts.input.name)
+            windows = _snap_split_windows(windows, keyframes, opts.input.name,
+                                          cues=cues, warnings=warnings)
+        else:
+            windows = _avoid_cue_splits(windows, cues, opts.input.name,
+                                        warnings)
+        if warnings and not opts.quiet:
+            stream = sys.stderr if opts.json else sys.stdout
+            for message in warnings:
+                print(palette.amber(f"  warning: {message}"), file=stream)
     digits = max(3, len(str(len(windows))))
     outputs: list[tuple[Path, float, float]] = []
     for index, (start, length) in enumerate(windows, 1):
@@ -892,6 +1008,25 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                                         preset=opts.preset, quality=opts.quality,
                                         output_is_exact=True)
             preset = resolve_auto(engine, opts.input, probe_opts, probe_info=info)
+        if cues and preset.kind != "audio":
+            adjusted = _avoid_cue_splits(windows, cues, opts.input.name,
+                                         warnings)
+            if adjusted != windows:
+                windows = adjusted
+                outputs = [(output, windows[index][0], windows[index][1])
+                           for index, (output, _start, _length)
+                           in enumerate(outputs)]
+        elif cues:
+            count = len(info.get("subtitle_tracks") or []) or int(
+                info.get("subtitles") or 0)
+            warnings.append(
+                f"{opts.input.name} has {count} subtitle track"
+                f"{'s' if count != 1 else ''}; the audio preset writes sound "
+                "only, so the parts will drop them")
+        if warnings and not opts.quiet:
+            stream = sys.stderr if opts.json else sys.stdout
+            for message in warnings:
+                print(palette.amber(f"  warning: {message}"), file=stream)
     if opts.dry_run:
         previews = []
         for output, start, length in outputs:

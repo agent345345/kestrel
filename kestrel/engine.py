@@ -453,6 +453,55 @@ class Engine:
         times.sort()
         return times
 
+    def subtitle_cues(self, path: Path | str) -> list[tuple[float, float]]:
+        """Return subtitle packet intervals as ``(start, end)`` seconds.
+
+        Stream-copy splits carry subtitle packets whole. A cue that crosses a
+        part boundary therefore extends that part beyond its video and makes
+        concatenated parts overlap; knowing the cue windows lets `split` move
+        the boundary instead of producing a broken join.
+        """
+        text = str(path)
+        name = Path(text).name or text
+        cmd = [
+            str(self.probe_path), "-v", "error", "-select_streams", "s",
+            "-show_entries", "packet=pts_time,duration_time",
+            "-of", "csv=p=0", text,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise KestrelError(
+                f"could not read subtitle timing from {name}: {exc}",
+                "set KESTREL_PROBE to a working ffprobe-compatible binary") from exc
+        stdout = proc.stdout.decode("utf-8", "replace")
+        stderr = proc.stderr.decode("utf-8", "replace")
+        if proc.returncode != 0:
+            detail = (stderr.strip().splitlines()[-1] if stderr.strip()
+                      else "unknown error")
+            raise KestrelError(
+                f"cannot read subtitle timing from {name}: {detail}",
+                explain_error(stderr)
+                or "check the file is complete and supported") from None
+        cues: list[tuple[float, float]] = []
+        for line in stdout.splitlines():
+            fields = line.strip().split(",")
+            if len(fields) < 2:
+                continue
+            try:
+                start = float(fields[0])
+                duration = float(fields[1])
+            except ValueError:
+                continue
+            if (not math.isfinite(start) or not math.isfinite(duration)
+                    or start < 0 or duration <= 0):
+                continue
+            end = start + duration
+            if math.isfinite(end) and end > start:
+                cues.append((start, end))
+        cues.sort()
+        return cues
+
     # ------------------------------------------------------------------- running
     def build_command(self, args: list[str], progress: bool = True) -> list[str]:
         base = [str(self.path), "-hide_banner", "-nostdin", "-y"]

@@ -2926,6 +2926,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertFalse(info["video"])
         self.assertAlmostEqual(info["duration"], 0.8, delta=0.15)
 
+        # The same loss belongs in --json and in a dry-run preview; a quiet
+        # script must not have to scrape stderr to learn the artwork went.
+        moved_json = self.tmp / "covered-cut-json.mkv"
+        result = self.run_kestrel("trim", str(covered), "-o", str(moved_json),
+                                  "--start", "0.4", "--duration", "0.8",
+                                  "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(any("cover art" in item
+                            for item in payload.get("warnings", [])), payload)
+
+        preview = self.run_kestrel(
+            "trim", str(covered), "-o", str(self.tmp / "covered-cut-dry.mkv"),
+            "--start", "0.4", "--duration", "0.8", "--dry-run", "--json")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        preview_payload = json.loads(preview.stdout)
+        self.assertTrue(any("cover art" in item
+                            for item in preview_payload.get("warnings", [])),
+                        preview_payload)
+
         # Album art can be pulled out as an image, while commands that need a
         # timed picture refuse it with a useful hint instead of a raw error.
         art = self.tmp / "cover-art.jpg"
@@ -3070,6 +3090,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertAlmostEqual(self.probe(cut_mp4)["duration"], 1.0,
                                delta=0.15)
         self.assertNotIn("Traceback", result.stderr)
+
+        cut_json = self.tmp / "attach-cut-json.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut_json),
+                                  "--start", "1", "--duration", "1", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(any("attached file" in item
+                            for item in payload.get("warnings", [])), payload)
 
     def test_stream_copy_repackages_text_subtitles(self):
         captions = self.tmp / "subs.srt"
@@ -3477,6 +3505,78 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("--reencode", refused.stderr)
         self.assertNotIn("Traceback", refused.stderr)
         self.assertFalse(outdir.exists())
+
+    def test_split_keeps_subtitle_cues_whole(self):
+        captions = self.tmp / "split-cues.srt"
+        captions.write_text(
+            "1\n00:00:00,500 --> 00:00:00,900\nBefore\n\n"
+            "2\n00:00:01,200 --> 00:00:01,800\nMiddle\n\n"
+            "3\n00:00:02,200 --> 00:00:02,700\nAfter\n",
+            encoding="utf-8")
+        source = self.tmp / "split-cues.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-i", str(captions), "-map", "0:v", "-map", "1:a", "-map", "2:s",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "2",
+            "-keyint_min", "2", "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", "96k", "-c:s", "srt", "-shortest",
+            str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        def subtitle_text(path: Path) -> str:
+            out = self.tmp / f"split-cues-{path.stem}.srt"
+            extracted = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(path), "-map", "0:s:0", str(out),
+            ], capture_output=True, text=True)
+            self.assertEqual(extracted.returncode, 0, extracted.stderr)
+            return out.read_text(encoding="utf-8")
+
+        # The equal-parts boundary falls inside the middle cue. Copying that
+        # packet whole used to stretch part 1, so concatenating the parts
+        # skipped video. The boundary must move to a keyframe outside it.
+        outdir = self.tmp / "split-cues-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        warnings = payload.get("warnings", [])
+        self.assertTrue(any("subtitle cue" in item and "stays whole" in item
+                            for item in warnings), warnings)
+        parts = sorted(outdir.glob("split-cues-part*.mkv"))
+        self.assertEqual(len(parts), 2)
+        boundary = payload["outputs"][1]["start"]
+        self.assertFalse(1.2 < boundary < 1.8, boundary)
+        self.assertIn("Before", subtitle_text(parts[0]))
+        self.assertNotIn("Middle", subtitle_text(parts[0]))
+        self.assertIn("Middle", subtitle_text(parts[1]))
+        self.assertIn("After", subtitle_text(parts[1]))
+
+        joined = self.tmp / "split-cues-joined.mkv"
+        result = self.run_kestrel("concat", str(parts[0]), str(parts[1]),
+                                  "-o", str(joined), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A cue crossing the boundary used to stretch part 1 by half a
+        # second, which made the join skip the first half-second of part 2.
+        self.assertAlmostEqual(self.probe(joined)["duration"],
+                               self.probe(source)["duration"], delta=0.2)
+
+        # Re-encoding can choose any boundary, so it uses the nearest cue
+        # edge and reports the move instead of leaving an overlapping cue.
+        encoded_dir = self.tmp / "split-cues-reencoded"
+        result = self.run_kestrel("split", str(source), "-o", str(encoded_dir),
+                                  "--parts", "2", "--reencode", "--preset",
+                                  "web", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        warnings = payload.get("warnings", [])
+        self.assertTrue(any("subtitle cue" in item and "stays whole" in item
+                            for item in warnings), warnings)
+        encoded_boundary = payload["outputs"][1]["start"]
+        self.assertFalse(1.2 < encoded_boundary < 1.8, encoded_boundary)
 
     def test_split_copy_parts_are_contiguous_keyframes_in_matroska(self):
         source = self.tmp / "dense-split.mkv"
