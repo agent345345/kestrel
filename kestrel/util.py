@@ -370,6 +370,11 @@ def default_output(input_path: Path, suffix: str) -> Path:
 
 STILL_FORMATS = {"image2", "png_pipe", "webp_pipe", "bmp_pipe", "tiff_pipe", "jpeg_pipe"}
 
+# Containers where a copied attached picture lands as album art rather than a
+# normal video track. Keep the list conservative: these formats have a stable
+# mapping for `-c:v copy -disposition:v attached_pic`.
+COVER_ART_CONTAINERS = {".mp4", ".m4a", ".m4v", ".mp3", ".flac"}
+
 
 def is_still_image(info: dict) -> bool:
     """True when ffprobe describes a single-image source rather than a clip."""

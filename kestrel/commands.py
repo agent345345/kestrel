@@ -38,6 +38,7 @@ from .presets import Preset, get_checked, names as preset_names
 from .probe import summarize
 from .progress import Reporter, Spinner
 from .util import (
+    COVER_ART_CONTAINERS,
     Palette,
     atomic_write_text,
     default_output,
@@ -54,9 +55,6 @@ from .util import (
     shell_join,
     temp_output,
 )
-
-COVER_ART_CONTAINERS = {".mp4", ".m4a", ".m4v", ".mov", ".mp3"}
-
 
 MEDIA_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts",
@@ -269,12 +267,21 @@ def _chapter_track_indices(streams: list) -> set[int]:
     return found
 
 
-def _window_stream_map(engine: Engine, path: Path) -> list[str]:
+def _is_attached_pic(stream: dict) -> bool:
+    disposition = stream.get("disposition")
+    return (bool(disposition.get("attached_pic"))
+            if isinstance(disposition, dict) else False)
+
+
+def _window_stream_map(engine: Engine, path: Path,
+                       keep_cover: bool = True) -> list[str]:
     """Map picture, sound and subtitles for a time-window cut.
 
     The separate MP4 chapter track is removed by selecting stream types.
     Other data tracks carry real information (timecode, telemetry) that a cut
     cannot retime reliably, so refuse them instead of losing them silently.
+    When the destination cannot store cover art, map streams by index and
+    leave attached pictures out instead of turning them into a video track.
     """
     doc = engine.probe_json(path)
     streams = doc.get("streams")
@@ -291,30 +298,51 @@ def _window_stream_map(engine: Engine, path: Path) -> list[str]:
             f"{path.name} has a {codec} data track, which a time-window cut "
             "cannot carry",
             "use --reencode to rebuild the output from picture and sound")
-    return ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
+    if keep_cover:
+        return ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
+    args: list[str] = []
+    for stream in streams:
+        if not isinstance(stream, dict):
+            continue
+        kind = stream.get("codec_type")
+        index = stream.get("index")
+        if kind not in ("video", "audio", "subtitle"):
+            continue
+        if not isinstance(index, int) or isinstance(index, bool):
+            continue
+        if kind == "video" and _is_attached_pic(stream):
+            continue
+        args += ["-map", f"0:{index}"]
+    return args or ["-map", "0:a?", "-map", "0:s?"]
 
 
-def _full_stream_map(engine: Engine, path: Path) -> list[str]:
+def _full_stream_map(engine: Engine, path: Path,
+                     keep_cover: bool = True) -> list[str]:
     """Map a whole-file remux, dropping only the redundant chapter track.
 
     Mapping ``0`` copies the MP4 chapter track as a data stream, which makes
     Matroska muxing fail even though the chapters themselves could be written
-    as metadata. Select every real stream by index instead.
+    as metadata. Select every real stream by index instead. Cover art is left
+    out when the destination container cannot store it as album art.
     """
     doc = engine.probe_json(path)
     streams = doc.get("streams")
     if not isinstance(streams, list):
         return ["-map", "0"]
     chapters = _chapter_track_indices(streams)
-    if not chapters:
+    if not chapters and keep_cover:
         return ["-map", "0"]
     args: list[str] = []
     for stream in streams:
         if not isinstance(stream, dict):
             continue
         index = stream.get("index")
-        if isinstance(index, int) and index not in chapters:
-            args += ["-map", f"0:{index}"]
+        if not isinstance(index, int) or index in chapters:
+            continue
+        if not keep_cover and stream.get("codec_type") == "video" \
+                and _is_attached_pic(stream):
+            continue
+        args += ["-map", f"0:{index}"]
     return args or ["-map", "0"]
 
 
@@ -342,6 +370,25 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             return f"WebM stream copy needs VP9 or AV1 video, not {video}"
         if audio and audio not in ("opus", "vorbis"):
             return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
+    return None
+
+
+def _plain_audio(info: dict) -> bool:
+    """True for a sound-only input with no embedded cover art."""
+    video = info.get("video") or {}
+    return (bool(info.get("audio")) and not has_real_video(info)
+            and not bool(video.get("attached_pic")))
+
+
+def _stream_copy_window_problem(info: dict, suffix: str) -> str | None:
+    """Explain why a shortened stream copy cannot describe itself correctly."""
+    if (not has_real_video(info) and info.get("audio")
+            and suffix.lower() == ".flac"):
+        # The FLAC muxer keeps the source STREAMINFO total-sample count when
+        # packets are copied, so a 1 s cut still reports the original length.
+        # Re-encoding FLAC is lossless and writes a truthful header.
+        return ("FLAC stream copy keeps the source duration in the file header, "
+                "so a cut would report the wrong length")
     return None
 
 
@@ -384,6 +431,13 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             if problem:
                 raise KestrelError(problem,
                                   "use --reencode, or `kestrel gif`/`kestrel audio`/`kestrel thumb`")
+            keep_cover = output.suffix.lower() in COVER_ART_CONTAINERS
+            if ((info.get("video") or {}).get("attached_pic")
+                    and not keep_cover and not opts.quiet):
+                stream = sys.stderr if opts.json else sys.stdout
+                print(palette.amber(
+                    f"  warning: {output.suffix} cannot store embedded cover "
+                    "art; the cut will be audio-only"), file=stream)
             # A stream copy can only start at a keyframe, so the seek lands
             # before --start and brings a little pre-roll with it. Use `-to`
             # for the end: it is measured on the original timeline, so the
@@ -391,22 +445,45 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             # to the requested length. `make_zero` then gives every muxer
             # the same clean timestamps instead of leaving MP4 with hidden
             # negative packets and Matroska with a stretched file.
+            audio_only = not has_real_video(info)
+            attached = bool((info.get("video") or {}).get("attached_pic"))
+            if (start or duration is not None) and audio_only:
+                cut_problem = _stream_copy_window_problem(info, output.suffix)
+                if cut_problem:
+                    raise KestrelError(
+                        cut_problem,
+                        "use --reencode; FLAC re-encoding is lossless")
+            # A seek after -i keeps plain audio cuts inside the requested
+            # window. With cover art, seeking before the input keeps the
+            # single artwork packet; its container seek is accurate anyway.
+            seek_after_input = audio_only and not attached
             args: list[str] = []
-            if start:
-                args += ["-ss", f"{start:.6f}"]
-            if duration is not None:
+            if seek_after_input:
+                # Seeking before -i can land on a container page boundary, so
+                # an Ogg/Opus cut used to gain up to half a second of sound.
+                args += ["-i", str(input_path)]
                 if start:
-                    args += ["-to", f"{start + duration:.6f}"]
-                else:
+                    args += ["-ss", f"{start:.6f}"]
+                if duration is not None:
                     args += ["-t", f"{duration:.6f}"]
-            args += ["-i", str(input_path)]
+            else:
+                if start:
+                    args += ["-ss", f"{start:.6f}"]
+                if duration is not None:
+                    if start:
+                        args += ["-to", f"{start + duration:.6f}"]
+                    else:
+                        args += ["-t", f"{duration:.6f}"]
+                args += ["-i", str(input_path)]
             if start or duration is not None:
                 # A cut changes chapter timestamps, and MP4's chapter track
                 # cannot be copied into Matroska. Keep A/V/S, drop chapters.
-                args += _window_stream_map(engine, input_path)
+                args += _window_stream_map(engine, input_path,
+                                           keep_cover=keep_cover)
                 args += ["-map_chapters", "-1"]
             else:
-                args += _full_stream_map(engine, input_path)
+                args += _full_stream_map(engine, input_path,
+                                         keep_cover=keep_cover)
             if start:
                 # A seek starts before --start at the previous keyframe, so
                 # normalise its negative timestamps for every container.
@@ -587,13 +664,23 @@ def _snap_split_windows(windows: list[tuple[float, float]],
     return snapped
 
 
-def _split_args(opts: SplitOptions, output: Path, start: float, length: float) -> list[str]:
+def _split_args(opts: SplitOptions, output: Path, start: float, length: float,
+                stream_map: list[str],
+                seek_after_input: bool = False) -> list[str]:
     args: list[str] = []
-    if start:
-        args += ["-ss", f"{start:.6f}"]
-    args += ["-t", f"{length:.6f}", "-i", str(opts.input),
-             "-map", "0:v?", "-map", "0:a?", "-map", "0:s?",
-             "-map_chapters", "-1"]
+    if seek_after_input:
+        # Seek after -i so a plain audio cut lands inside the requested window
+        # instead of at a coarse container page boundary.
+        args += ["-i", str(opts.input)]
+        if start:
+            args += ["-ss", f"{start:.6f}"]
+        args += ["-t", f"{length:.6f}"]
+    else:
+        if start:
+            args += ["-ss", f"{start:.6f}"]
+        args += ["-t", f"{length:.6f}", "-i", str(opts.input)]
+    args += stream_map
+    args += ["-map_chapters", "-1"]
     if start:
         # Part boundaries are exact keyframes, but the muxers still differ on
         # tiny timestamp offsets. Normalise them so every container starts at
@@ -629,13 +716,28 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         raise KestrelError(f"cannot split {suffix or 'extensionless'} files",
                           "use a video or audio file such as clip.mp4 or song.m4a")
     windows = _split_windows(duration, opts.every, opts.parts)
+    stream_map: list[str] = []
     if not opts.reencode:
         problem = _stream_copy_problem(info, suffix)
         if problem:
             raise KestrelError(problem, "use --reencode to transcode each part")
+        cut_problem = _stream_copy_window_problem(info, suffix)
+        if cut_problem:
+            raise KestrelError(cut_problem,
+                              "use --reencode; FLAC re-encoding is lossless")
+        keep_cover = suffix in COVER_ART_CONTAINERS
+        if ((info.get("video") or {}).get("attached_pic")
+                and not keep_cover and not opts.quiet):
+            stream = sys.stderr if opts.json else sys.stdout
+            print(palette.amber(
+                f"  warning: {suffix} cannot store embedded cover art; "
+                "the parts will be audio-only"), file=stream)
         # Chapter tracks are dropped with the chapters; other data tracks
-        # cannot be retimed per part, so refuse them before writing.
-        _window_stream_map(engine, opts.input)
+        # cannot be retimed per part, so refuse them before writing. The
+        # stream map also leaves cover art out when this container cannot
+        # keep it as artwork.
+        stream_map = _window_stream_map(engine, opts.input,
+                                        keep_cover=keep_cover)
         if has_real_video(info):
             keyframes = engine.video_keyframes(opts.input)
             if not keyframes:
@@ -683,7 +785,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                 commands = [engine.build_command(command) for command in plan.commands]
             else:
                 commands = [engine.build_command(
-                    _split_args(opts, output, start, length))]
+                    _split_args(opts, output, start, length, stream_map,
+                                seek_after_input=_plain_audio(info)))]
             previews.append({"output": str(output), "start": start,
                              "duration": length, "commands": commands})
         if opts.json:
@@ -711,7 +814,10 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                            "parts": len(outputs), "start": start,
                            "duration": length})
         else:
-            _atomic_run(engine, _split_args(opts, output, start, length), output,
+            _atomic_run(engine, _split_args(opts, output, start, length,
+                                            stream_map,
+                                            seek_after_input=_plain_audio(info)),
+                        output,
                         int(length * 1_000_000), palette, opts.force,
                         "none" if opts.quiet or opts.json else opts.progress)
             size = output.stat().st_size
@@ -771,6 +877,11 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "GIFs need a video stream; try `kestrel audio` for sound")
+    if (info.get("video") or {}).get("attached_pic"):
+        raise KestrelError(
+            f"{opts.input.name} has only embedded cover art, not a video track",
+            "use `kestrel thumb` to extract the artwork, or `kestrel audio` "
+            "for the sound")
     still = is_still_image(info)
     if not still and not info.get("duration"):
         raise KestrelError(f"{opts.input.name} has no duration",
@@ -896,11 +1007,13 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "thumbnails need a video stream; try `kestrel audio` for sound")
-    still = is_still_image(info)
+    artwork = bool((info.get("video") or {}).get("attached_pic"))
+    still = is_still_image(info) or artwork
     if still and (opts.grid is not None or opts.every is not None or opts.smart):
         raise KestrelError(
             "contact sheets need a timed clip",
-            "a still image has only one frame; drop --grid, --every and --smart")
+            "a still image or embedded cover art has only one frame; drop "
+            "--grid, --every and --smart")
     if still and opts.at is not None:
         raise KestrelError("--at does not apply to a still image",
                           "the image has only one frame; drop --at")
@@ -954,7 +1067,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an",
                 "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",
                 "-q:v", "2", str(output)]
-        label = "resized still image"
+        label = "embedded cover art" if artwork else "resized still image"
     else:
         at = (parse_time(opts.at) if opts.at is not None
               else (duration * 0.1 if duration else 0))
@@ -1171,7 +1284,18 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
                     f"{human_bytes(target_bytes)} is too large for {kept:.1f}s of audio",
                     "use a smaller --target-size, or trim the clip")
             file_bitrate = f"{max(16, int(target_kbps))}k"
-        args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
+        if has_real_video(info):
+            args = [*time_args, "-i", str(input_path)]
+        else:
+            # Audio-only sources land on coarse container pages when they are
+            # seeked before -i; seek after the input so Ogg/Opus extraction
+            # honours the requested window.
+            args = ["-i", str(input_path)]
+            if start:
+                args += ["-ss", f"{start:.6f}"]
+            if duration is not None:
+                args += ["-t", f"{duration:.6f}"]
+        args += ["-vn", "-map", "0:a:0", "-c:a", codec]
         if file_bitrate:
             args += ["-b:a", file_bitrate]
         af: list[str] = []
@@ -1539,7 +1663,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 # The concat demuxer would expose every part's cover art as a
                 # separate video stream. Keep one copy from a real input
                 # instead, and let the joined audio carry the timing.
-                cover = _cover_art_source(infos, output.suffix)
+                cover = (None if opts.strip_metadata
+                         else _cover_art_source(infos, output.suffix))
                 if cover is not None:
                     args += ["-i", str(inputs[cover])]
                 args += ["-map", "0:a?", "-map", "0:s?"]
@@ -1616,7 +1741,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             args = []
             for path in inputs:
                 args += ["-i", str(path)]
-            cover = _cover_art_source(infos, suffix)
+            cover = (None if opts.strip_metadata
+                     else _cover_art_source(infos, suffix))
             if cover is not None:
                 # Keep one cover image; the audio filter graph only produces
                 # the joined sound.
@@ -2569,6 +2695,10 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
     enc_info = summarize(engine, opts.encoded)
     rv = ref_info.get("video") or {}
     ev = enc_info.get("video") or {}
+    if rv.get("attached_pic") or ev.get("attached_pic"):
+        raise KestrelError(
+            "compare needs timed pictures, not embedded cover art",
+            "compare video encodes; use `kestrel thumb` to extract album art")
     if not rv or not ev:
         raise KestrelError("both files need a video stream", "compare video encodes")
     ref_still = is_still_image(ref_info)

@@ -160,7 +160,9 @@ size and rate targets are computed over the shortened output, so a 2× clip
 needs twice the bitrate for the same file size; an audio budget that would
 need more than 1536 kbit/s is refused.
 `--start` beyond the clip's duration is refused
-instead of producing an empty or full-length file. `-o` and `--outdir`
+instead of producing an empty or full-length file. On audio-only input,
+`--start` is applied after the container read, so Ogg and Opus conversions
+land inside the requested window. `-o` and `--outdir`
 cannot be combined. An output filename needs a media extension; use
 `--outdir DIR` or `-o DIR/` for a folder. A missing extension is refused with
 that hint instead of a blank format error. Contradictory options are refused: `--at` outside the
@@ -176,7 +178,10 @@ applies the same check to an explicit `--audio-codec`: AAC in WebM is refused
 with Opus/Vorbis alternatives, and lossless overrides such as FLAC in MKV or
 ALAC in MP4 never get a bogus default bitrate. Metadata options do apply to
 audio output; a tag needs a non-empty key (`title=`) but its value may be
-empty. GIF and still outputs refuse audio overrides as well as
+empty. Converting an audio file keeps its embedded cover art when the output
+container can hold it (`.mp4`, `.m4v`, `.m4a`, `.mp3` or `.flac`);
+`--strip-metadata` drops it along with the tags. GIF and still outputs refuse
+audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and
 subtitles still apply to stills. The `gif` preset only writes `.gif`, and the
@@ -238,8 +243,9 @@ the chapter count, and a playback-compatibility score with notes (for example "1
 universe on the web"). `--summary` prints one line per file; `--json` returns
 the full metadata document, including a `chapter_list` with each usable
 chapter's start, end and title. A video stream that is really embedded cover
-art is marked `attached_pic: true`; audio commands treat it as artwork rather
-than as a timed picture. Shell globs are expanded by Kestrel, so a quoted
+art is marked `attached_pic: true` and labelled `cover art` in the human
+report; audio commands treat it as artwork rather than as a timed picture.
+Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
@@ -266,16 +272,25 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 Stream copy by default: fast and lossless, but a cut can only begin at a
 keyframe. The output starts at the keyframe at or before `--start`, so it may
 include up to one keyframe interval of extra material before the requested
-point; `--end` and `--duration` still stop at the requested end. `--reencode`
-gives frame-accurate boundaries and applies a preset. A cut drops chapter
+point; `--end` and `--duration` still stop at the requested end. Audio-only
+files seek after the input instead, so Ogg and Opus cuts land inside the
+requested window instead of at a coarse page boundary; audio cuts are still
+packet-aligned, so their length can differ by one or two frames. FLAC
+stream-copy cuts are refused because the muxer keeps the source length in the
+file header (a 1s cut would claim the original duration); `--reencode` is
+lossless for FLAC and writes a correct header, and also gives frame-accurate
+boundaries and applies a preset. A cut drops chapter
 markers and MP4's separate chapter track, because their timestamps no longer
 describe the new file; a trim with no window is only a remux and keeps its
 chapters. Other data tracks, such as timecode or telemetry, are
 refused for stream copy instead of being copied with stale timestamps; use
 `--reencode` to rebuild the output from picture and sound. Embedded cover art
 in an audio file is artwork, not a timed picture, so it does not stop the audio
-from being trimmed. Still images are refused because they are not timed clips;
-use `convert` or `thumb` for those. Passing
+from being trimmed. Artwork is kept in MP4, M4V, M4A, MP3 and FLAC output;
+when the destination container cannot store it (for example `.mkv` or
+`.wav`), stream copy drops it with a warning and keeps the sound instead of
+writing a stray one-frame video track. Still images are refused because they
+are not timed clips; use `convert` or `thumb` for those. Passing
 a non-default `--preset` or `--quality` without `--reencode` is refused instead
 of being ignored. Stream copy also checks the target container and refuses
 impossible combinations (for example H.264 into WebM, or AAC into MP3) with a
@@ -310,8 +325,12 @@ anything and reports how many parts the keyframes can support, suggesting a
 longer `--every`, fewer `--parts` or `--reencode`; a clip with a single
 keyframe at the start cannot be divided without transcoding. Parts drop
 chapter markers and MP4's chapter track, and inputs with other data tracks are
-refused rather than carrying stale timestamps. `--reencode` re-encodes each part with `--preset`
-and `--quality` for frame-accurate boundaries. A non-default preset or quality
+refused rather than carrying stale timestamps. Audio-only parts seek after
+the input so Ogg and Opus do not pick up sound before the requested boundary.
+FLAC stream-copy splits are refused because each part would report the source
+duration in its header; `--reencode` is lossless for FLAC. `--reencode`
+re-encodes each part with `--preset` and `--quality` for frame-accurate
+boundaries. A non-default preset or quality
 without `--reencode` is refused instead of ignored. An audio file with embedded
 cover art is split as audio, with the artwork copied into each part. The input
 must be a timed video or audio clip with a readable duration; GIFs and still
@@ -330,7 +349,9 @@ track (use `audio` for sound-only files). A start past the end is refused.
 Without `-o`, an existing `.gif` input produces `name-kestrel.gif` rather than
 replacing the source.
 A still image becomes a static GIF held for `--duration` seconds (default 1);
-`--start` and `--end` do not apply to stills.
+`--start` and `--end` do not apply to stills. An audio file whose only video
+stream is embedded cover art is refused, pointing at `thumb` to extract the
+artwork and `audio` to work with the sound.
 
 ## thumb
 
@@ -341,7 +362,9 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 - default: one frame at 10% of the duration, or `--at`. A time past the end
   of the clip is refused with a hint instead of silently grabbing the last
   frame; `--at` cannot be combined with `--grid`, `--every` or `--smart`,
-  which build contact sheets.
+  which build contact sheets. Embedded cover art in an audio file is
+  extracted as a still image; the contact-sheet options and `--at` are
+  refused because there is only one picture.
 - `--grid 3x3` or `--grid 9`: evenly spaced contact sheet. A tile count
   fills the nearest rectangle (`6` becomes 3×2); up to 100 tiles.
 - `--every T`: place a frame every T seconds on a contact sheet; implies
@@ -387,7 +410,10 @@ single-pass average bitrate over the audio actually encoded, so a `--start`
 point and a duration reaching past the end are accounted for. It refuses
 lossless output, sizes too small or too large for the clip, and cannot be
 combined with `--bitrate` or `--target-bitrate` because all three set the same
-rate. `.m4a` accepts AAC or ALAC.
+rate. `.m4a` accepts AAC or ALAC. Audio-only inputs seek after the container
+read, so an Ogg or Opus `--start` lands inside the requested window instead
+of at a coarse page boundary. `audio` extracts the sound only; use `convert`
+when embedded cover art should follow the audio into the new file.
 Several inputs need an existing output folder
 with `-o`; outputs that would share a name are disambiguated with the source
 extension.
@@ -416,7 +442,8 @@ is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
 keep them. An audio-only join treats embedded cover art as artwork rather than
 a track that must match; the result keeps one copy of the cover when the output
-container can hold it (MP4, M4A, MOV or MP3). Passing a non-default
+container can hold it (MP4, M4V, M4A, MP3 or FLAC), unless `--strip-metadata`
+is passed, which drops the artwork too. Passing a non-default
 `--preset` or `--quality`
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate, channel count and
@@ -584,7 +611,9 @@ is scaled back to the reference size and the result notes the resize. A
 different frame shape (a crop or rotation) is refused, because a score across
 mismatched geometry would be misleading. A still image can be compared with
 another still image, but mixing a one-frame image with a timed clip is refused
-because the score would only cover the opening frames. `auto` uses VMAF when the
+because the score would only cover the opening frames. Embedded cover art is
+not a timed picture, so an audio file is refused with a pointer to `thumb`
+for extracting the artwork. `auto` uses VMAF when the
 engine has
 libvmaf, otherwise SSIM. When the durations differ, only the shared window is
 compared and the result says so rather than producing a meaningless score. If

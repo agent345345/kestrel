@@ -2464,6 +2464,82 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", refused.stderr)
         self.assertFalse(outdir.exists())
 
+    def test_audio_cuts_respect_the_window_and_flac_is_honest(self):
+        opus = self.tmp / "tone.opus"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+            "-c:a", "libopus", "-b:a", "96k", str(opus),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        # Seeking before the input used to land on an Ogg page boundary and
+        # turn a 1s cut into 1.5s of sound.
+        cut = self.tmp / "tone-cut.opus"
+        result = self.run_kestrel("trim", str(opus), "-o", str(cut),
+                                  "--start", "0.5", "--duration", "1",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(cut)["duration"], 1.0, delta=0.1)
+
+        outdir = self.tmp / "tone-parts"
+        result = self.run_kestrel("split", str(opus), "-o", str(outdir),
+                                  "--parts", "2", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for part in sorted(outdir.glob("tone-part*.opus")):
+            self.assertAlmostEqual(self.probe(part)["duration"], 1.0,
+                                   delta=0.12)
+
+        extracted = self.tmp / "tone-audio.opus"
+        result = self.run_kestrel("audio", str(opus), "-o", str(extracted),
+                                  "--start", "0.5", "--duration", "1",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(extracted)["duration"], 1.0,
+                               delta=0.1)
+
+        converted = self.tmp / "tone-convert.opus"
+        result = self.run_kestrel("convert", str(opus), "-o", str(converted),
+                                  "--preset", "audio", "--start", "0.5",
+                                  "--duration", "1", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(converted)["duration"], 1.0,
+                               delta=0.1)
+
+        # FLAC's muxer keeps the source total-sample count when packets are
+        # copied, so a stream-copy cut would report the original length.
+        flac = self.tmp / "tone.flac"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+            "-c:a", "flac", str(flac),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        refused = self.tmp / "tone-cut.flac"
+        result = self.run_kestrel("trim", str(flac), "-o", str(refused),
+                                  "--start", "0.5", "--duration", "1")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("FLAC", result.stderr)
+        self.assertIn("lossless", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(refused.exists())
+
+        refused_dir = self.tmp / "flac-parts"
+        result = self.run_kestrel("split", str(flac), "-o", str(refused_dir),
+                                  "--parts", "2")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("FLAC", result.stderr)
+        self.assertFalse(refused_dir.exists())
+
+        # Re-encoding FLAC is lossless and produces a truthful header.
+        result = self.run_kestrel("trim", str(flac), "-o", str(refused),
+                                  "--start", "0.5", "--duration", "1",
+                                  "--reencode", "--preset", "audio",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(refused)["duration"], 1.0,
+                               delta=0.15)
+
     def test_cover_art_does_not_block_audio_edits(self):
         audio = self.tmp / "cover-base.m4a"
         made = subprocess.run([
@@ -2486,7 +2562,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             "-c", "copy", "-disposition:v", "attached_pic", str(covered),
         ], capture_output=True, text=True)
         self.assertEqual(made.returncode, 0, made.stderr)
-        self.assertTrue(self.probe(covered)["video"]["attached_pic"])
+        info = self.probe(covered)
+        self.assertTrue(info["video"]["attached_pic"])
+        self.assertIsInstance(info["video"]["index"], int)
+        self.assertEqual(info["compatibility"]["score"], 100)
 
         outdir = self.tmp / "cover-parts"
         split = self.run_kestrel("split", str(covered), "-o", str(outdir),
@@ -2518,6 +2597,13 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(info["video"]["attached_pic"])
         self.assertAlmostEqual(info["duration"], 4.0, delta=0.2)
 
+        stripped_join = self.tmp / "cover-joined-strip.m4a"
+        result = self.run_kestrel("concat", str(covered), str(audio),
+                                  "-o", str(stripped_join),
+                                  "--strip-metadata", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.probe(stripped_join)["video"])
+
         reencoded = self.tmp / "cover-joined-re.m4a"
         result = self.run_kestrel("concat", str(covered), str(audio),
                                   "-o", str(reencoded), "--reencode",
@@ -2526,6 +2612,84 @@ class ExtendedEndToEndTests(unittest.TestCase):
         info = self.probe(reencoded)
         self.assertTrue(info["video"]["attached_pic"])
         self.assertAlmostEqual(info["duration"], 4.0, delta=0.2)
+
+        # Re-encoding parts is audio work too, and must not lose the artwork.
+        encoded_parts = self.tmp / "cover-parts-re"
+        result = self.run_kestrel("split", str(covered), "-o",
+                                  str(encoded_parts), "--parts", "2",
+                                  "--reencode", "--preset", "audio", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(encoded_parts.glob("covered-part*.m4a"))
+        self.assertEqual(len(parts), 2)
+        for part in parts:
+            info = self.probe(part)
+            self.assertTrue(info["video"]["attached_pic"])
+            self.assertAlmostEqual(info["duration"], 1.0, delta=0.15)
+
+        # Automatic preset selection sees an audio file, and converting an
+        # album keeps its cover; --strip-metadata is the explicit way to
+        # drop it.
+        converted = self.tmp / "covered-convert.m4a"
+        result = self.run_kestrel("convert", str(covered), "-o",
+                                  str(converted), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(converted)
+        self.assertTrue(info["video"]["attached_pic"])
+        self.assertAlmostEqual(info["duration"], 2.0, delta=0.2)
+
+        stripped = self.tmp / "covered-stripped.m4a"
+        result = self.run_kestrel("convert", str(covered), "-o", str(stripped),
+                                  "--preset", "audio", "--strip-metadata",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.probe(stripped)["video"])
+
+        # FLAC can hold the picture, so converting to it keeps the artwork.
+        flac = self.tmp / "covered.flac"
+        result = self.run_kestrel("convert", str(covered), "-o", str(flac),
+                                  "--preset", "audio", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.probe(flac)["video"]["attached_pic"])
+
+        # A container that cannot store the artwork must not get a bogus
+        # one-frame video track; the sound is kept and the loss is announced.
+        moved = self.tmp / "covered-cut.mkv"
+        result = self.run_kestrel("trim", str(covered), "-o", str(moved),
+                                  "--start", "0.4", "--duration", "0.8")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("cover art", result.stdout)
+        info = self.probe(moved)
+        self.assertFalse(info["video"])
+        self.assertAlmostEqual(info["duration"], 0.8, delta=0.15)
+
+        # Album art can be pulled out as an image, while commands that need a
+        # timed picture refuse it with a useful hint instead of a raw error.
+        art = self.tmp / "cover-art.jpg"
+        result = self.run_kestrel("thumb", str(covered), "-o", str(art),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        art_info = self.probe(art)
+        self.assertEqual((art_info["video"]["width"],
+                          art_info["video"]["height"]), (480, 480))
+
+        animated = self.tmp / "cover.gif"
+        result = self.run_kestrel("gif", str(covered), "-o", str(animated),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cover art", result.stderr)
+        self.assertIn("thumb", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(animated.exists())
+
+        result = self.run_kestrel("compare", str(covered), str(covered),
+                                  "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cover art", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+        human = self.run_kestrel("probe", str(covered))
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("cover art", human.stdout)
 
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")

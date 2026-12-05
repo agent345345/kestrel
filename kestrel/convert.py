@@ -17,6 +17,7 @@ from .presets import Preset
 from .probe import summarize
 from .progress import Reporter
 from .util import (
+    COVER_ART_CONTAINERS,
     Palette,
     default_output,
     ensure_even,
@@ -655,7 +656,33 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     "use a smaller --target-size, or slow the clip down")
             bitrate = f"{max(16, int(target_kbps))}k"
             details.append(("target", f"{human_bytes(target_bytes)} at ~{target_kbps:.0f} kbit/s"))
-        args = [*time_args, "-i", str(input_path), "-vn", "-map", "0:a:0", "-c:a", codec]
+        video = info.get("video") or {}
+        cover_index = video.get("index")
+        # Map the one artwork stream the probe reported, not every video
+        # stream: an odd file with both cover art and a timed picture must
+        # still produce audio-only output.
+        cover = (bool(video.get("attached_pic"))
+                 and isinstance(cover_index, int)
+                 and not isinstance(cover_index, bool)
+                 and suffix in COVER_ART_CONTAINERS
+                 and not opts.strip_metadata)
+        if has_real_video(info) or bool(video.get("attached_pic")):
+            args = [*time_args, "-i", str(input_path)]
+        else:
+            # A plain audio container can only seek to a coarse page; a seek
+            # after the input keeps the requested window.
+            args = ["-i", str(input_path)]
+            if start:
+                args += ["-ss", f"{start:.6f}"]
+            if duration is not None:
+                args += ["-t", f"{duration:.6f}"]
+        if not cover:
+            args += ["-vn"]
+        args += ["-map", "0:a:0"]
+        if cover:
+            args += ["-map", f"0:{cover_index}", "-c:v", "copy",
+                     "-disposition:v", "attached_pic"]
+        args += ["-c:a", codec]
         if bitrate:
             args += ["-b:a", bitrate]
         af = _audio_filter(opts)

@@ -286,6 +286,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
         attached = (bool(disposition.get("attached_pic"))
                     if isinstance(disposition, dict) else False)
         result["video"] = {
+            "index": _int(video.get("index")),
             "codec": _text(video.get("codec_name")) or "?",
             "codec_long": _text(video.get("codec_long_name")),
             "profile": _text(video.get("profile")),
@@ -330,6 +331,10 @@ def compatibility(info: dict) -> dict:
     """A short, opinionated playability note for the 90% case."""
     video = info.get("video")
     video = video if isinstance(video, dict) else {}
+    cover_art = bool(video.get("attached_pic"))
+    if cover_art:
+        # Album art is not a timed picture; playability depends on the audio.
+        video = {}
     audio = info.get("audio")
     audio = audio if isinstance(audio, dict) else {}
     container = str(info.get("format") or "").lower()
@@ -354,6 +359,8 @@ def compatibility(info: dict) -> dict:
             notes.append("Universal: MP3 audio plays almost everywhere.")
         elif "ogg" in container and acodec == "opus":
             notes.append("Modern: Opus in Ogg is efficient and widely supported.")
+        if cover_art:
+            notes.append("Embedded cover art is album art; it does not affect playback.")
         return {"score": max(0, min(100, score)), "notes": notes}
 
     if codec in ("h264", "vp8", "vp9", "av1", "hevc", "h265"):
@@ -391,18 +398,25 @@ def render(info: dict, palette: Palette | None = None) -> str:
     video = info.get("video")
     if video:
         dimensions = f"{video['width']}x{video['height']}" if video.get("width") else "?"
-        fps = f"{video['fps']:.3g} fps" if video.get("fps") else "?"
-        extras = []
-        if video.get("pix_fmt"):
-            extras.append(str(video["pix_fmt"]))
-        if video.get("hdr"):
-            extras.append("HDR")
-        if video.get("rotation"):
-            extras.append(f"rotate {video['rotation']}°")
-        suffix = "  " + "  ".join(extras) if extras else ""
-        lines.append(
-            f"  {p.cyan('video')}      {video['codec']}  {dimensions}  {fps}{suffix}".rstrip()
-        )
+        if video.get("attached_pic"):
+            # Album art is a video stream to the container, but calling it
+            # "video" in the report would suggest a timed picture.
+            lines.append(
+                f"  {p.cyan('cover art')} {video['codec']}  {dimensions}"
+            )
+        else:
+            fps = f"{video['fps']:.3g} fps" if video.get("fps") else "?"
+            extras = []
+            if video.get("pix_fmt"):
+                extras.append(str(video["pix_fmt"]))
+            if video.get("hdr"):
+                extras.append("HDR")
+            if video.get("rotation"):
+                extras.append(f"rotate {video['rotation']}°")
+            suffix = "  " + "  ".join(extras) if extras else ""
+            lines.append(
+                f"  {p.cyan('video')}      {video['codec']}  {dimensions}  {fps}{suffix}".rstrip()
+            )
     audio = info.get("audio")
     if audio:
         layout = audio.get("layout") or (f"{audio['channels']} ch" if audio.get("channels") else "?")

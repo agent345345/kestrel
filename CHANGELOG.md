@@ -278,10 +278,24 @@ FFmpeg 7.0.2 engine.
 - `split` and `trim` no longer mistake embedded cover art for a video track.
   An audio file with album art was refused with "cannot put a video track in
   a .m4a file"; it now splits and cuts as audio, copying the artwork into each
-  part. `concat` also joins audio with cover art now, keeping one copy in a
-  compatible output container instead of failing in the muxer; re-encoded
-  joins keep it too. `probe --json` marks such streams with
-  `attached_pic: true`.
+  part. Re-encoded parts and audio conversions keep the artwork too, unless
+  `--strip-metadata` is passed. Artwork survives in MP4, M4V, M4A, MP3 and
+  FLAC output; cutting an album to a container that cannot hold it keeps the
+  sound and warns instead of writing a stray one-frame video track. `concat`
+  also joins audio with cover art now, keeping one copy in a compatible output
+  container instead of failing in the muxer; re-encoded joins keep it too.
+  `probe --json` marks such streams with `attached_pic: true`, and the human
+  report labels them `cover art`.
+  `thumb` extracts the artwork as a still image, while `gif` and `compare`
+  refuse it with a clean hint instead of a raw engine error.
+- Audio-only stream-copy cuts now seek after the input. An Ogg or Opus trim
+  could start at a coarse page boundary and add up to half a second of extra
+  sound, so a requested 1s cut decoded as 1.5s. The requested window is now
+  honoured for AAC, MP3, Ogg, Opus, WAV and ALAC, within packet granularity;
+  `audio` uses the same seek placement whenever its input has no timed video.
+  FLAC stream copy is refused for a cut or split because the muxer keeps the
+  source duration in the file header: a 1s part reported 2s. `--reencode` is
+  lossless for FLAC and writes a truthful duration.
 - `concat` now refuses chapter markers and data tracks instead of mishandling
   them. Stream copy dropped all chapters and any data track, while re-encoding
   copied only the first clip's chapters with times that did not describe the
