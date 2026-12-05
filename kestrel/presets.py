@@ -298,6 +298,28 @@ def audio_container_error(codec: str, suffix: str) -> str | None:
             f"(choose {', '.join(sorted(allowed))})")
 
 
+# A stream copy keeps the source codec, whose FFmpeg name differs from the
+# encoder name the output policy uses.
+COPY_AUDIO_NAMES = {
+    "opus": "libopus",
+    "vorbis": "libvorbis",
+    "mp3": "libmp3lame",
+}
+
+
+def copy_audio_problem(codec: str, suffix: str) -> str | None:
+    """Return why a copied source audio codec cannot go in a container."""
+    suffix = suffix.lower()
+    allowed = AUDIO_IN_CONTAINERS.get(suffix)
+    if allowed is None:
+        return (f"stream copy cannot promise {codec} audio in a {suffix} file")
+    canonical = COPY_AUDIO_NAMES.get(codec, codec)
+    if canonical in allowed:
+        return None
+    return (f"stream copy cannot put {codec} audio in a {suffix} file "
+            f"(it holds {', '.join(sorted(allowed))})")
+
+
 CONTAINER_CODECS = {
     ".mp4": {"libx264", "libx265", "libaom-av1", "libsvtav1", "aac", "libmp3lame", "flac", *HARDWARE_CODECS},
     ".m4v": {"libx264", "libx265", "aac", *HARDWARE_CODECS},

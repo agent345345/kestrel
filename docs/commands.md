@@ -396,7 +396,10 @@ presentation time without skipping reference frames and starting the sound
 early, so that cut is refused with a hint to use `--reencode` instead of
 writing a broken file. MPEG-PS seeking moves its audio and video by different
 amounts, so a windowed stream copy of an MPEG-PS file is refused with a
-hint to use `--reencode` or remux to MPEG-TS first. When that
+hint to use `--reencode` or remux to MPEG-TS first. An audio-only stream copy
+keeps the source codec, so the destination must hold it: copying Opus, AAC or
+FLAC into an MPEG-PS file is refused with a hint to choose another extension
+or re-encode to MP2. When that
 pre-roll makes the cut longer than requested, Kestrel says so, naming the
 requested and actual lengths; `--json` adds `duration`,
 `requested_duration`, `preroll` and `warnings`. Use `--reencode` when the cut
@@ -474,6 +477,8 @@ copied without skipping reference frames and starting the sound early, so
 that split is refused with a hint to use `--reencode`. MPEG-PS seeking moves
 audio and video by different amounts, so a stream-copied split of an MPEG-PS
 file is refused with a hint to use `--reencode` or remux to MPEG-TS first.
+An audio-only split keeps the source codec, so a source codec the destination
+cannot hold is refused before any part is written.
 Parts stay
 contiguous — no frame is duplicated or lost — so their lengths can differ
 from the request. If there are more

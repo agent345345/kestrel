@@ -2120,6 +2120,36 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual((info.get("audio") or {}).get("codec"), "mp2")
         self.assertAlmostEqual(info["duration"], 1.2, delta=0.1)
 
+        # A stream copy keeps the source codec, so an Opus file cannot become
+        # an MPEG-PS file even though re-encoding it to MP2 is supported.
+        opus = self.tmp / "container.opus"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error",
+            "-y", "-f", "lavfi", "-i",
+            "sine=frequency=330:sample_rate=48000:duration=0.6",
+            "-c:a", "libopus", str(opus),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        copied = self.tmp / "container-copy.mpg"
+        result = self.run_kestrel("trim", str(opus), "-o", str(copied),
+                                  "--start", "0.2", "--duration", "0.3",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("stream copy cannot put opus audio in a .mpg file",
+                      result.stderr)
+        self.assertIn("hint:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(copied.exists())
+
+        mka = self.tmp / "container.mka"
+        result = self.run_kestrel("trim", str(first), "-o", str(mka),
+                                  "--start", "0.1", "--duration", "0.2",
+                                  "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNotNone(self.probe(mka).get("audio"))
+
     def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
         # MPEG-PS seeks its audio and video by different amounts. A copied
         # window used to exit 0 with the sound far ahead of the picture, so

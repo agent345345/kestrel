@@ -286,9 +286,14 @@ FFmpeg 7.0.2 engine.
   the selected codec — `.wmv`, `.flv`, `.3gp`, `.mxf`, `.wma`,
   `.aif`/`.aiff` or `.alac` — is refused with a Kestrel hint before anything
   is written, instead of failing mid-encode with a raw muxer error and an
-  empty output. Regression coverage checks MP2 selection for MPEG-PS, a
-  re-encoded late cut, a clean Opus-in-PS refusal, a clean `.wmv` refusal and
-  an audio-only join into an MPEG-PS file.
+  empty output. Stream-copy `trim`, `split` and `concat` now compare the
+  source audio codec with the destination too: copying Opus, AAC or FLAC into
+  an MPEG-PS, ASF, MXF or AIFF muxer is refused with a hint before the output
+  is created, instead of a raw `Could not write header` error. Regression
+  coverage checks MP2 selection for MPEG-PS, a
+  re-encoded late cut, a clean Opus-in-PS refusal, a clean `.wmv` refusal, an
+  audio-only join into an MPEG-PS file, and an Opus stream copy into MPEG-PS
+  being refused.
 - An audio-only MPEG-TS/PS capture now reports its real duration. Those
   containers derive duration from PCRs, which can stop about 0.2 s before the
   final audio packets; `probe` showed a shorter clip than the file contained,

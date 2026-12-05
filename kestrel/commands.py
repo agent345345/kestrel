@@ -443,6 +443,21 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             return f"WebM stream copy needs VP9 or AV1 video, not {video}"
         if audio and audio not in ("opus", "vorbis"):
             return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
+    pure_audio = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"}
+    if not video and audio and suffix not in pure_audio:
+        # Audio-only copies keep the source codec, so the destination must
+        # hold that codec. Checking only the extension let Opus, AAC or FLAC
+        # reach an MPEG-PS/ASF/MXF/AIFF muxer, which failed with a raw
+        # "Could not write header" after the output was created.
+        tracks = info.get("audio_tracks") or []
+        codecs = {str(track.get("codec")) for track in tracks
+                  if isinstance(track, dict) and track.get("codec")}
+        if not codecs:
+            codecs = {str(audio)}
+        for codec in sorted(codecs):
+            problem = preset_mod.copy_audio_problem(codec, suffix)
+            if problem:
+                return problem
     return None
 
 
