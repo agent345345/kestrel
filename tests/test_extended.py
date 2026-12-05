@@ -4252,13 +4252,17 @@ class ExtendedEndToEndTests(unittest.TestCase):
     def test_thumb_every_implies_contact_sheet(self):
         result = self.run_kestrel("thumb", str(self.sample), "--every", "0.2", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("tile=3x3", result.stdout)
+        # A 1-second clip sampled every 0.2s yields five frames: the sheet
+        # shrinks to a tidy 3x2 instead of padding a 3x3 with four blanks.
+        self.assertIn("tile=3x2", result.stdout)
+        self.assertIn("nb_frames=5", result.stdout)
         self.assertIn("-contact.jpg", result.stdout)
         sheet = self.tmp / "every-sheet.jpg"
         result = self.run_kestrel("thumb", str(self.sample), "-o", str(sheet),
                                   "--every", "0.2", "--force")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(sheet.stat().st_size, 500)
+        self.assertIn("5-frame 3×2 contact sheet", result.stdout)
         result = self.run_kestrel("thumb", str(self.sample), "--every", "1000", "--force")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("yields no frames", result.stderr)
@@ -4269,6 +4273,44 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--smart", "--force")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("cannot be combined", result.stderr)
+
+    def test_thumb_every_never_drops_samples(self):
+        # Ten samples do not fit a fixed 3x3 sheet. Refuse before writing
+        # rather than silently keeping the first nine frames.
+        out = self.tmp / "every-cramped.jpg"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(out),
+                                  "--every", "0.1", "--grid", "3x3")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("yields 10 frames", result.stderr)
+        self.assertIn("holds 9", result.stderr)
+        self.assertIn("drop --grid", result.stderr)
+        self.assertFalse(out.exists())
+        self.assertNotIn("Traceback", result.stderr)
+
+        # More samples than one 100-cell sheet can hold are refused too.
+        result = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "every-dense.jpg"),
+                                  "--every", "0.005")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("more than one 10×10 sheet", result.stderr)
+        self.assertIn("longer --every", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_thumb_grid_keeps_sampling_short_clips(self):
+        clip = self.tmp / "short-grid.mp4"
+        subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=0.2",
+            "-c:v", "libx264", "-preset", "ultrafast", str(clip),
+        ], check=True, capture_output=True, text=True)
+        out = self.tmp / "short-grid.jpg"
+        result = self.run_kestrel("thumb", str(clip), "-o", str(out),
+                                  "--grid", "3x3", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Nine cells over 0.2s needs 45 fps; clamping to 25 fps used to leave
+        # four cells blank even though the grid promises to fill them.
+        self.assertIn("fps=1/0.022222", result.stdout)
+        self.assertNotIn("nb_frames", result.stdout)
 
     def test_studio_refuses_a_file_at_the_inbox_path(self):
         folder = self.tmp / "studio-inbox-file"

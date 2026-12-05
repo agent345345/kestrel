@@ -1254,6 +1254,11 @@ def _parse_grid(value: str | int | None, duration: float) -> tuple[int, int]:
     if count < 1 or count > 100:
         raise KestrelError("grid must be between 1 and 100 tiles",
                           "for example 9 gives a 3x3 contact sheet")
+    return _grid_shape(count)
+
+
+def _grid_shape(count: int) -> tuple[int, int]:
+    """Nearest square-ish tile shape that can hold ``count`` frames."""
     columns = int(count ** 0.5)
     if columns * columns < count:
         columns += 1
@@ -1305,36 +1310,60 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
     total_us = 0
 
     if contact_sheet:
-        cols, rows = _parse_grid(opts.grid, duration)
+        cols, rows = (_parse_grid(opts.grid, duration)
+                      if opts.grid is not None else (3, 3))
         capacity = cols * rows
         # A bare tile count such as `--grid 7` asks for seven frames, not a
         # full 3x3 sheet with two extra frames the user never requested.
-        requested = cols * rows
+        requested = capacity
         if opts.grid is not None and "x" not in str(opts.grid).lower():
             try:
                 requested = int(str(opts.grid).strip())
             except ValueError:
                 requested = capacity
-        cells = capacity if opts.every is not None else min(requested, capacity)
+        cells = min(requested, capacity)
         if opts.every is not None:
             try:
                 interval = parse_time(opts.every)
             except ValueError as exc:
                 raise KestrelError(f"cannot understand --every {opts.every!r}",
                                   "use seconds or a timestamp such as 2, 0:02 or 250ms") from exc
-            if interval <= 0:
+            if not math.isfinite(interval) or interval <= 0:
                 raise KestrelError("--every must be greater than zero",
                                   "use a value such as 2 or 0:02")
             if duration <= 0:
                 raise KestrelError("--every needs a clip with a known duration",
                                   "use --at for a single frame, or --smart for scene picks")
-            if int(duration / interval + 0.5) < 1:
+            if interval > duration:
                 raise KestrelError(
                     f"--every {opts.every} yields no frames in a {duration:g}s clip",
                     "use a smaller interval, or --at for a single frame")
+            count = int(math.ceil(duration / interval))
+            if count < 2:
+                raise KestrelError(
+                    f"--every {opts.every} yields only one frame in a {duration:g}s clip",
+                    "use a smaller interval, or --at for a single frame")
+            if opts.grid is None:
+                # Size the sheet around every sampled frame instead of
+                # silently keeping the first nine. A 10-frame sheet is
+                # friendlier than dropping the tenth frame without a word.
+                if count > 100:
+                    raise KestrelError(
+                        f"--every {opts.every} yields {count} frames, more "
+                        "than one 10×10 sheet can hold",
+                        "use a longer --every so every sampled frame fits "
+                        "in one sheet")
+                cols, rows = _grid_shape(count)
+                capacity = cols * rows
+                cells = count
+            elif count > cells:
+                raise KestrelError(
+                    f"--every {opts.every} yields {count} frames, but the "
+                    f"{cols}×{rows} sheet holds {cells}",
+                    "use a longer --every, a larger --grid, or drop --grid "
+                    "to size the sheet automatically")
         else:
             interval = duration / cells if duration else 1.0
-        interval = max(0.04, interval)
         tiled = f"tile={cols}x{rows}"
         if cells < capacity:
             tiled += f":nb_frames={cells}"

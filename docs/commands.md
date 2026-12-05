@@ -461,11 +461,15 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 - `--grid 3x3` or `--grid 9`: evenly spaced contact sheet. A bare tile count
   fills the nearest rectangle (`6` becomes 3×2), and a count that leaves spare
   cells (`7` in a 3×3 grid) renders exactly that many frames and leaves the
-  rest blank; up to 100 tiles. An explicit `COLSxROWS` grid always fills
-  every cell.
-- `--every T`: place a frame every T seconds on a contact sheet; implies
-  `--grid 3x3` when no grid is given. Cannot be combined with `--smart`.
-  An interval that would yield no frames is refused with a hint.
+  rest blank; up to 100 tiles. An explicit `COLSxROWS` grid fills every cell
+  by sampling fast enough for the clip, even when that repeats a source frame.
+- `--every T`: place a frame every T seconds on a contact sheet. Without
+  `--grid`, the sheet grows to the smallest rectangle that holds every
+  sampled frame (up to 10×10); a longer clip sampled so finely that the
+  frames cannot fit one sheet is refused instead of truncated. With an
+  explicit grid, more samples than cells are refused with a hint, and
+  unused cells stay blank. Cannot be combined with `--smart`. An interval
+  that would yield no frames, or only one, is refused with a hint.
 - `--smart`: picks scene changes (up to six frames). Cannot be combined with
   `--grid` or `--every`, which choose frames on a fixed schedule. A clip with
   no scene changes reports that clearly and suggests `--grid` or `--at`.
