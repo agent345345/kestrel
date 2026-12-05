@@ -187,7 +187,9 @@ at the source container or `--burn-subtitles`. Bitmap subtitles such as PGS
 need OCR and are dropped with the same warning when the destination cannot
 store them. Matroska output also keeps file
 attachments such as subtitle fonts; other containers warn before dropping
-them. Extra video tracks (camera angles, picture-in-picture) are not dropped
+them. A time-windowed audio-preset conversion drops chapters for the same
+reason and warns when there were any. Extra video tracks (camera angles,
+picture-in-picture) are not dropped
 silently either: the first is transcoded and the rest are named in a
 warning. Timed data tracks such as timecode or telemetry are dropped with a
 warning after re-encoding, because their timestamps describe the old frames;
@@ -460,9 +462,11 @@ rate. `.m4a` accepts AAC or ALAC. Audio-only inputs seek after the container
 read, so an Ogg or Opus `--start` lands inside the requested window instead
 of at a coarse page boundary. A source with several audio tracks extracts
 track 1 by default and says so; `--track N` picks another, and a number
-outside the available range is refused before any output is written. `audio`
-extracts the sound only; use `convert` when embedded cover art should follow
-the audio into the new file.
+outside the available range is refused before any output is written. A
+full-file extraction keeps chapters; a time-windowed one drops them with a
+warning, because the sound is rebased but the source chapter table is not.
+`audio` extracts the sound only; use `convert` when embedded cover art should
+follow the audio into the new file.
 Several inputs need an existing output folder
 with `-o`; outputs that would share a name are disambiguated with the source
 extension.

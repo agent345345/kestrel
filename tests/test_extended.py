@@ -1819,6 +1819,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(cut.returncode, 0, cut.stderr)
         self.assertEqual(self.probe(windowed)["chapters"], 0)
 
+        # Audio extraction keeps chapters in a full-file copy, but a cut
+        # cannot rebase the chapter table; stale markers used to stretch the
+        # reported format duration. The cut drops them and says so.
+        audio_full = self.tmp / "chapters-audio-full.m4a"
+        full_audio = self.run_kestrel("audio", str(chaptered), "-o",
+                                      str(audio_full), "--json")
+        self.assertEqual(full_audio.returncode, 0, full_audio.stderr)
+        self.assertNotIn("warnings", json.loads(full_audio.stdout))
+        self.assertEqual(self.probe(audio_full)["chapters"], 2)
+        audio_cut = self.tmp / "chapters-audio-cut.m4a"
+        cut_audio = self.run_kestrel("audio", str(chaptered), "-o",
+                                     str(audio_cut), "--start", "0.4",
+                                     "--duration", "0.3", "--json")
+        self.assertEqual(cut_audio.returncode, 0, cut_audio.stderr)
+        audio_warnings = json.loads(cut_audio.stdout).get("warnings", [])
+        self.assertTrue(any("chapter marker" in item for item in audio_warnings),
+                        audio_warnings)
+        audio_info = self.probe(audio_cut)
+        self.assertEqual(audio_info["chapters"], 0)
+        self.assertFalse(any(track["chapter"]
+                             for track in audio_info["data_tracks"]))
+        self.assertAlmostEqual(audio_info["duration"], 0.3, delta=0.1)
+        audio_preset = self.tmp / "chapters-audio-preset.m4a"
+        preset_cut = self.run_kestrel("convert", str(chaptered), "-o",
+                                      str(audio_preset), "--preset", "audio",
+                                      "--start", "0.4", "--duration", "0.3",
+                                      "--json")
+        self.assertEqual(preset_cut.returncode, 0, preset_cut.stderr)
+        preset_warnings = json.loads(preset_cut.stdout).get("warnings", [])
+        self.assertTrue(any("chapter marker" in item
+                            for item in preset_warnings), preset_warnings)
+        self.assertEqual(self.probe(audio_preset)["chapters"], 0)
+
         trimmed = self.tmp / "chapters-trim.mkv"
         cut = self.run_kestrel("trim", str(chaptered), "-o", str(trimmed),
                                "--start", "0.4", "--duration", "0.3", "--quiet")

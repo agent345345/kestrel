@@ -1342,6 +1342,13 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
         ensure_dir(output.parent, create=not opts.dry_run)
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
+        windowed = bool(start) or duration is not None
+        if windowed and info.get("chapters"):
+            chapters = info["chapters"]
+            warnings.append(
+                f"{input_path.name} has {chapters} chapter marker"
+                f"{'s' if chapters != 1 else ''}; a time-windowed extraction "
+                "drops them rather than leaving stale timestamps")
         file_bitrate = bitrate
         if opts.target_size:
             target_bytes = parse_size(opts.target_size)
@@ -1384,7 +1391,13 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
             args += ["-af", ",".join(af)]
         if opts.channels:
             args += ["-ac", str(opts.channels)]
-        args += ["-map_metadata", "0", str(output)]
+        args += ["-map_metadata", "0"]
+        if windowed:
+            # A cut rebases the sound but not the chapter table; copying it
+            # leaves chapters pointing at the old timeline and can stretch the
+            # reported format duration. The audio itself stays the right length.
+            args += ["-map_chapters", "-1"]
+        args += [str(output)]
         total_us = _duration_us(info, start, duration)
         if warnings and not opts.quiet:
             stream = sys.stderr if opts.json else sys.stdout

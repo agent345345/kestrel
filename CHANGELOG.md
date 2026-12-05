@@ -272,6 +272,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A time-windowed `audio` extraction or audio-preset `convert` no longer copies
+  the source chapter table into the cut. The markers used to keep their old
+  timestamps, and an MP4 chapter track could stretch the reported format
+  duration past the sound; the cut now drops them with a warning. A full-file
+  extraction still keeps and rebases nothing.
 - Time-windowed output no longer carries stale chapter timestamps. `convert`,
   `trim` and `split` now drop chapter markers — and MP4's separate chapter
   track — whenever they cut a window; a full-file conversion still keeps them.

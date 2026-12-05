@@ -704,6 +704,16 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             args += ["-map_metadata", "-1", "-map_chapters", "-1"]
         else:
             args += ["-map_metadata", "0"]
+            if start or duration is not None:
+                # The sound is rebased but the chapter table is not; dropping
+                # it avoids stale markers and a stretched reported duration.
+                args += ["-map_chapters", "-1"]
+                if info.get("chapters"):
+                    count = info["chapters"]
+                    warnings.append(
+                        f"{input_path.name} has {count} chapter marker"
+                        f"{'s' if count != 1 else ''}; a time-windowed audio "
+                        "conversion drops them rather than leaving stale timestamps")
         for item in (opts.metadata or []):
             args += ["-metadata", item]
         faststart = opts.faststart if opts.faststart is not None else preset.faststart
