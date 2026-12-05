@@ -382,6 +382,18 @@ def is_still_image(info: dict) -> bool:
     return video.get("frames") in (None, 1)
 
 
+def has_real_video(info: dict) -> bool:
+    """True when the source has a timed picture, not just embedded cover art.
+
+    Audio files often carry album art in a video stream flagged as an attached
+    picture. It is useful metadata, but it is not a clip: splitting or cutting
+    such a file must treat it as audio instead of refusing because a container
+    "cannot hold video".
+    """
+    video = info.get("video")
+    return bool(video) and not bool(video.get("attached_pic"))
+
+
 def ensure_even(value: int) -> int:
     return value if value % 2 == 0 else value - 1
 

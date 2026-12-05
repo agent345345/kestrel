@@ -275,6 +275,13 @@ FFmpeg 7.0.2 engine.
   with more boundaries than usable keyframes is refused before anything is
   written; the message says how many parts the keyframes can support and
   points at a longer `--every`, fewer `--parts` or `--reencode`.
+- `split` and `trim` no longer mistake embedded cover art for a video track.
+  An audio file with album art was refused with "cannot put a video track in
+  a .m4a file"; it now splits and cuts as audio, copying the artwork into each
+  part. `concat` also joins audio with cover art now, keeping one copy in a
+  compatible output container instead of failing in the muxer; re-encoded
+  joins keep it too. `probe --json` marks such streams with
+  `attached_pic: true`.
 - `concat` now refuses chapter markers and data tracks instead of mishandling
   them. Stream copy dropped all chapters and any data track, while re-encoding
   copied only the first clip's chapters with times that did not describe the

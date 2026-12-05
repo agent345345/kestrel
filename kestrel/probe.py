@@ -179,12 +179,15 @@ def _layout_entry(stream: dict) -> dict:
     kind = _text(stream.get("codec_type")) or "?"
     entry = {"type": kind, "codec": _text(stream.get("codec_name")) or "?"}
     if kind == "video":
+        disposition = stream.get("disposition")
         entry.update({
             "width": _int(stream.get("width")),
             "height": _int(stream.get("height")),
             "pix_fmt": _text(stream.get("pix_fmt")),
             "fps": _fps(stream.get("avg_frame_rate")) or _fps(stream.get("r_frame_rate")),
             "rotation": _rotation(stream),
+            "attached_pic": (bool(disposition.get("attached_pic"))
+                             if isinstance(disposition, dict) else False),
         })
     elif kind == "audio":
         entry.update({
@@ -279,6 +282,9 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
     }
     if video:
         tags = video.get("tags") or {}
+        disposition = video.get("disposition")
+        attached = (bool(disposition.get("attached_pic"))
+                    if isinstance(disposition, dict) else False)
         result["video"] = {
             "codec": _text(video.get("codec_name")) or "?",
             "codec_long": _text(video.get("codec_long_name")),
@@ -290,6 +296,7 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
             "bitrate": _int(video.get("bit_rate")),
             "frames": _int(video.get("nb_frames")),
             "duration": _float(video.get("duration")),
+            "attached_pic": attached,
             "hdr": _text(video.get("color_transfer")) in ("smpte2084", "arib-std-b67"),
             "color_transfer": _text(video.get("color_transfer")),
             "color_primaries": _text(video.get("color_primaries")),

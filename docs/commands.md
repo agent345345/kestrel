@@ -237,7 +237,9 @@ Prints container, duration, size, bitrate, video and audio stream details,
 the chapter count, and a playback-compatibility score with notes (for example "10-bit HEVC is not
 universe on the web"). `--summary` prints one line per file; `--json` returns
 the full metadata document, including a `chapter_list` with each usable
-chapter's start, end and title. Shell globs are expanded by Kestrel, so a quoted
+chapter's start, end and title. A video stream that is really embedded cover
+art is marked `attached_pic: true`; audio commands treat it as artwork rather
+than as a timed picture. Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
 or other URL is streamed by the engine instead of being treated as a local
@@ -270,9 +272,10 @@ markers and MP4's separate chapter track, because their timestamps no longer
 describe the new file; a trim with no window is only a remux and keeps its
 chapters. Other data tracks, such as timecode or telemetry, are
 refused for stream copy instead of being copied with stale timestamps; use
-`--reencode` to rebuild the output from picture and sound. Still
-images are refused because they are not timed clips; use `convert` or `thumb`
-for those. Passing
+`--reencode` to rebuild the output from picture and sound. Embedded cover art
+in an audio file is artwork, not a timed picture, so it does not stop the audio
+from being trimmed. Still images are refused because they are not timed clips;
+use `convert` or `thumb` for those. Passing
 a non-default `--preset` or `--quality` without `--reencode` is refused instead
 of being ignored. Stream copy also checks the target container and refuses
 impossible combinations (for example H.264 into WebM, or AAC into MP3) with a
@@ -309,9 +312,10 @@ keyframe at the start cannot be divided without transcoding. Parts drop
 chapter markers and MP4's chapter track, and inputs with other data tracks are
 refused rather than carrying stale timestamps. `--reencode` re-encodes each part with `--preset`
 and `--quality` for frame-accurate boundaries. A non-default preset or quality
-without `--reencode` is refused instead of ignored. The input must be a timed
-video or audio clip with a readable duration; GIFs and still images are
-refused with a pointer to `convert`, `gif` or `thumb`.
+without `--reencode` is refused instead of ignored. An audio file with embedded
+cover art is split as audio, with the artwork copied into each part. The input
+must be a timed video or audio clip with a readable duration; GIFs and still
+images are refused with a pointer to `convert`, `gif` or `thumb`.
 
 ## gif
 
@@ -410,7 +414,9 @@ normalise them. It also requires every clip to carry the same tracks in the
 same order. A second audio track or a subtitle track present in only one clip
 is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
-keep them. Passing a non-default
+keep them. An audio-only join treats embedded cover art as artwork rather than
+a track that must match; the result keeps one copy of the cover when the output
+container can hold it (MP4, M4A, MOV or MP3). Passing a non-default
 `--preset` or `--quality`
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate, channel count and

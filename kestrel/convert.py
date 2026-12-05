@@ -21,6 +21,7 @@ from .util import (
     default_output,
     ensure_even,
     expand_user,
+    has_real_video,
     human_bytes,
     is_still_image,
     parse_size,
@@ -343,7 +344,7 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions,
         ".webp": "thumbnail",
     }
     info = probe_info if probe_info is not None else summarize(engine, input_path)
-    has_video = bool(info.get("video"))
+    has_video = has_real_video(info)
     if suffix in by_suffix:
         preset = preset_mod.get(by_suffix[suffix])
         # A container can carry audio alone.  `song.wav -o song.webm` should

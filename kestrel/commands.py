@@ -44,6 +44,7 @@ from .util import (
     ensure_even,
     expand_user,
     ffconcat_quote,
+    has_real_video,
     human_bytes,
     human_duration,
     is_still_image,
@@ -53,6 +54,9 @@ from .util import (
     shell_join,
     temp_output,
 )
+
+COVER_ART_CONTAINERS = {".mp4", ".m4a", ".m4v", ".mov", ".mp3"}
+
 
 MEDIA_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts",
@@ -317,7 +321,7 @@ def _full_stream_map(engine: Engine, path: Path) -> list[str]:
 def _stream_copy_problem(info: dict, suffix: str) -> str | None:
     """Explain why a stream copy cannot target this container, before FFmpeg fails."""
     suffix = suffix.lower()
-    video = (info.get("video") or {}).get("codec")
+    video = (info.get("video") or {}).get("codec") if has_real_video(info) else None
     audio = (info.get("audio") or {}).get("codec")
     if suffix in {".gif", ".jpg", ".jpeg", ".png", ".webp"}:
         if not video:
@@ -632,7 +636,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         # Chapter tracks are dropped with the chapters; other data tracks
         # cannot be retimed per part, so refuse them before writing.
         _window_stream_map(engine, opts.input)
-        if info.get("video"):
+        if has_real_video(info):
             keyframes = engine.video_keyframes(opts.input)
             if not keyframes:
                 raise KestrelError(
@@ -1230,6 +1234,17 @@ def _layout_track_counts(layout: list[dict]) -> dict[str, int]:
     return counts
 
 
+def _cover_art_source(infos: list[dict], suffix: str) -> int | None:
+    """Pick one input whose cover art can be kept in an audio-only join."""
+    if suffix.lower() not in COVER_ART_CONTAINERS:
+        return None
+    for index, info in enumerate(infos):
+        video = info.get("video") or {}
+        if video.get("attached_pic"):
+            return index
+    return None
+
+
 @dataclass
 class ConcatOptions:
     inputs: list[Path]
@@ -1342,7 +1357,14 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             "turn stills into video first, or concatenate video/audio files")
     total_duration = sum((info.get("duration") or 0.0) for info in infos)
     total_us = int(total_duration * 1_000_000)
-    layouts = [info.get("stream_layout") or [] for info in infos]
+    # Cover art is a video stream in the container but not a track that has to
+    # match between episodes. Leave it out of layout comparisons; audio-only
+    # joins can keep one copy from the first input that has it.
+    layouts = [
+        [entry for entry in (info.get("stream_layout") or [])
+         if not entry.get("attached_pic")]
+        for info in infos
+    ]
 
     if not opts.strip_metadata:
         for path, info, layout in zip(inputs, infos, layouts):
@@ -1396,7 +1418,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     if not opts.reencode:
         first = infos[0].get("video") or {}
         first_audio = infos[0].get("audio") or {}
-        first_has_video = bool(first)
+        first_has_video = has_real_video(infos[0])
         problem = _stream_copy_problem(infos[0], output.suffix)
         if problem:
             raise KestrelError(
@@ -1405,7 +1427,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 "extension that matches the inputs")
         for info in infos[1:]:
             video = info.get("video") or {}
-            if bool(video) != first_has_video:
+            if has_real_video(info) != first_has_video:
                 raise KestrelError(
                     "some inputs have video and some do not",
                     "concat needs the same streams in every file; use --reencode "
@@ -1512,16 +1534,25 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 "check the temporary folder and free space (TMPDIR)",
             ) from None
         try:
-            if opts.strip_metadata:
-                args = ["-f", "concat", "-safe", "0", "-i", str(listfile),
-                        "-map", "0:v?", "-map", "0:a?", "-map", "0:s?",
-                        "-map_metadata", "-1", "-map_chapters", "-1",
-                        "-c", "copy", "-avoid_negative_ts", "make_zero",
-                        str(output)]
+            args = ["-f", "concat", "-safe", "0", "-i", str(listfile)]
+            if not first_has_video:
+                # The concat demuxer would expose every part's cover art as a
+                # separate video stream. Keep one copy from a real input
+                # instead, and let the joined audio carry the timing.
+                cover = _cover_art_source(infos, output.suffix)
+                if cover is not None:
+                    args += ["-i", str(inputs[cover])]
+                args += ["-map", "0:a?", "-map", "0:s?"]
+                if cover is not None:
+                    args += ["-map", "1:v?", "-disposition:v", "attached_pic"]
+            elif opts.strip_metadata:
+                args += ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
             else:
-                args = ["-f", "concat", "-safe", "0", "-i", str(listfile),
-                        "-map", "0", "-c", "copy", "-avoid_negative_ts",
-                        "make_zero", str(output)]
+                args += ["-map", "0"]
+            if opts.strip_metadata:
+                args += ["-map_metadata", "-1", "-map_chapters", "-1"]
+            args += ["-c", "copy", "-avoid_negative_ts", "make_zero",
+                     str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -1539,7 +1570,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             raise KestrelError(f"unknown quality {opts.quality!r}",
                               "choose high, balanced or small")
         suffix = output.suffix.lower()
-        if not any(info.get("video") for info in infos):
+        if not any(has_real_video(info) for info in infos):
             # Audio-only inputs join through the audio concat filter; mixed
             # sample rates and channel counts normalise to the first clip.
             if preset.kind in ("thumbnail", "gif"):
@@ -1585,8 +1616,16 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             args = []
             for path in inputs:
                 args += ["-i", str(path)]
-            args += ["-filter_complex", ";".join(chains), "-map", "[outa]",
-                     "-c:a", acodec]
+            cover = _cover_art_source(infos, suffix)
+            if cover is not None:
+                # Keep one cover image; the audio filter graph only produces
+                # the joined sound.
+                args += ["-i", str(inputs[cover])]
+            args += ["-filter_complex", ";".join(chains), "-map", "[outa]"]
+            if cover is not None:
+                args += ["-map", f"{len(inputs)}:v?",
+                         "-disposition:v", "attached_pic", "-c:v", "copy"]
+            args += ["-c:a", acodec]
             if abitrate:
                 args += ["-b:a", abitrate]
         else:
@@ -1594,7 +1633,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 raise KestrelError("--reencode needs a video preset",
                                   "try --preset web or archive")
             for path, info in zip(inputs, infos):
-                if not info.get("video"):
+                if not has_real_video(info):
                     raise KestrelError(
                         f"{path.name} has no video track",
                         "concat joins video; remove audio-only files or convert them first")

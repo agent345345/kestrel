@@ -2464,6 +2464,69 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("Traceback", refused.stderr)
         self.assertFalse(outdir.exists())
 
+    def test_cover_art_does_not_block_audio_edits(self):
+        audio = self.tmp / "cover-base.m4a"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+            "-c:a", "aac", "-b:a", "96k", str(audio),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        cover = self.tmp / "cover.jpg"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=red:s=320x320", "-frames:v", "1",
+            str(cover),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        covered = self.tmp / "covered.m4a"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(audio), "-i", str(cover), "-map", "0:a", "-map", "1:v",
+            "-c", "copy", "-disposition:v", "attached_pic", str(covered),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertTrue(self.probe(covered)["video"]["attached_pic"])
+
+        outdir = self.tmp / "cover-parts"
+        split = self.run_kestrel("split", str(covered), "-o", str(outdir),
+                                 "--parts", "2", "--quiet")
+        self.assertEqual(split.returncode, 0, split.stderr)
+        parts = sorted(outdir.glob("covered-part*.m4a"))
+        self.assertEqual(len(parts), 2)
+        for part in parts:
+            info = self.probe(part)
+            self.assertTrue(info["video"]["attached_pic"])
+            self.assertAlmostEqual(info["duration"], 1.0, delta=0.15)
+
+        cut = self.tmp / "covered-cut.m4a"
+        trimmed = self.run_kestrel("trim", str(covered), "-o", str(cut),
+                                   "--start", "0.4", "--duration", "0.8",
+                                   "--quiet")
+        self.assertEqual(trimmed.returncode, 0, trimmed.stderr)
+        info = self.probe(cut)
+        self.assertTrue(info["video"]["attached_pic"])
+        self.assertAlmostEqual(info["duration"], 0.8, delta=0.15)
+
+        # Joining an episode with cover art and one without used to fail in
+        # the muxer; the joined audio keeps one copy of the artwork.
+        joined = self.tmp / "cover-joined.m4a"
+        result = self.run_kestrel("concat", str(covered), str(audio),
+                                  "-o", str(joined), "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertTrue(info["video"]["attached_pic"])
+        self.assertAlmostEqual(info["duration"], 4.0, delta=0.2)
+
+        reencoded = self.tmp / "cover-joined-re.m4a"
+        result = self.run_kestrel("concat", str(covered), str(audio),
+                                  "-o", str(reencoded), "--reencode",
+                                  "--preset", "audio", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(reencoded)
+        self.assertTrue(info["video"]["attached_pic"])
+        self.assertAlmostEqual(info["duration"], 4.0, delta=0.2)
+
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")
         outdir = self.tmp / "sparse-parts"
