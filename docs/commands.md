@@ -329,6 +329,11 @@ the full metadata document, including a `chapter_list` with each usable
 chapter's start, end and title. A video stream that is really embedded cover
 art is marked `attached_pic: true` and labelled `cover art` in the human
 report; audio commands treat it as artwork rather than as a timed picture.
+An audio-only MPEG-TS/PS capture reports the end of its last audio packet:
+their PCR-based duration can stop before the final sound, which would
+otherwise make a late `--start` look out of range and shorten the last part
+of a split. If that tail probe cannot be read, the container's own duration
+is kept rather than guessing.
 File attachments such as subtitle fonts are counted in `attachments` and
 listed in `attachment_tracks` with their codec, filename, MIME type and size
 in bytes; the human report adds an `attachments N file(s)` line. `video_tracks` and

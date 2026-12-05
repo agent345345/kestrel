@@ -493,6 +493,52 @@ class Engine:
         except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise KestrelError("the probe returned malformed metadata", str(exc)) from exc
 
+    def last_packet_end(self, path: Path | str, start_at: float,
+                        stream: str = "a") -> float | None:
+        """Return the last packet's end timestamp in ``stream``, if readable.
+
+        MPEG-TS/PS duration metadata is anchored to PCRs and can stop before
+        the final audio PES packets, making an audio-only capture look a few
+        frames shorter than the sound it contains. Reading only the tail
+        keeps that correction cheap even for long recordings.
+        """
+        text = str(path)
+        cmd = [
+            str(self.probe_path), "-v", "error", "-select_streams", stream,
+            "-read_intervals", f"{max(0.0, start_at):.6f}",
+            "-show_entries", "packet=pts_time,duration_time",
+            "-of", "csv=p=0", text,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, timeout=120,
+                                  env=self.subprocess_env())
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode != 0:
+            return None
+        end: float | None = None
+        for line in proc.stdout.decode("utf-8", "replace").splitlines():
+            fields = line.strip().split(",")
+            if len(fields) < 2:
+                continue
+            try:
+                presented = float(fields[0])
+            except ValueError:
+                continue
+            if not math.isfinite(presented):
+                continue
+            finish = presented
+            try:
+                length = float(fields[1])
+            except ValueError:
+                pass
+            else:
+                if math.isfinite(length) and length > 0:
+                    finish += length
+            if end is None or finish > end:
+                end = finish
+        return end
+
     def timeline_start(self, path: Path | str) -> float:
         """Return a container's first presentation time in seconds.
 

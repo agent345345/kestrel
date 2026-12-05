@@ -299,6 +299,22 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
         if parsed is not None:
             duration = parsed
             break
+    if (duration is not None and local is not None and not video
+            and audio is not None
+            and str(fmt.get("format_name") or "") in ("mpegts", "mpeg")):
+        # A TS/PS duration comes from its PCRs and can end before the last
+        # audio packets. That made an audio-only capture report a shorter
+        # clip than it contains and refused a late --start. Read just the
+        # tail to find the real final packet; keep the metadata value when
+        # the tail cannot be read for any reason.
+        origin = _float(fmt.get("start_time"))
+        origin = origin if origin is not None else 0.0
+        tail_start = origin + max(0.0, duration - 1.0)
+        end = engine.last_packet_end(local, tail_start)
+        if end is not None:
+            refined = end - origin
+            if math.isfinite(refined) and refined > duration:
+                duration = refined
     size = _int(fmt.get("size"))
     if size is None and local is not None:
         try:

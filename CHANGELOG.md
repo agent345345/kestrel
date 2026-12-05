@@ -278,6 +278,14 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- An audio-only MPEG-TS/PS capture now reports its real duration. Those
+  containers derive duration from PCRs, which can stop about 0.2 s before the
+  final audio packets; `probe` showed a shorter clip than the file contained,
+  `split` dropped that tail from the last part, and `trim --start` refused a
+  start that still had sound. Kestrel reads only the final second of packets
+  to find the true end and keeps the metadata value if that read fails.
+  Regression coverage checks the reported duration, a late trim, and the
+  summed length of split parts.
 - Stream-copy `trim` and `split` now refuse a window that starts on a
   keyframe stored out of presentation order, such as an open-GOP HEVC
   keyframe whose decode timestamp precedes it. Copying from that

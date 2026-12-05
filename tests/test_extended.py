@@ -8,11 +8,13 @@ import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -1977,6 +1979,84 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIsNotNone(info["video"])
         self.assertIsNotNone(info["audio"])
         self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
+
+    def test_audio_only_mpegts_trim_and_split_keep_the_requested_tone(self):
+        # Audio-only MPEG-TS has no video keyframes to snap to, so trim and
+        # split take the plain audio path: seek after -i and copy. That path
+        # was only checked by hand; this guards the tone that lands in each
+        # window and the contiguous length of every part.
+        source = self.tmp / "tones.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=600:sample_rate=48000:duration=1",
+            "-f", "lavfi", "-i", "sine=frequency=800:sample_rate=48000:duration=1",
+            "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=1",
+            "-filter_complex", "[0:a][1:a][2:a]concat=n=3:v=0:a=1[a]",
+            "-map", "[a]", "-c:a", "aac", "-b:a", "96k",
+            "-f", "mpegts", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        source_info = self.probe(source)
+        self.assertFalse(source_info.get("video"))
+        self.assertIsNotNone(source_info.get("audio"))
+        # MPEG-TS duration metadata stops at the last PCR, about 0.2 s
+        # before the final audio packets. Probe must report the real end or
+        # split drops that tail and a late trim refuses a start that exists.
+        self.assertAlmostEqual(source_info["duration"], 3.0, delta=0.06)
+
+        def tone_at(path: Path, at: float) -> float:
+            wav = path.with_name(path.name + ".tone.wav")
+            decoded = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(path), "-vn", "-ac", "1", "-ar", "48000",
+                "-f", "wav", str(wav),
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(decoded.returncode, 0, decoded.stderr)
+            with wave.open(str(wav), "rb") as handle:
+                frames = handle.getnframes()
+                samples = struct.unpack(f"<{frames}h", handle.readframes(frames))
+            window = samples[int(at * 48000):int((at + 0.2) * 48000)]
+            crossings = sum(1 for index in range(1, len(window))
+                            if window[index - 1] < 0 <= window[index])
+            return crossings / 0.2
+
+        cut = self.tmp / "tones-cut.ts"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--start", "1.5", "--duration", "0.5",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cut_info = self.probe(cut)
+        self.assertIsNotNone(cut_info.get("audio"))
+        self.assertFalse(cut_info.get("video"))
+        self.assertAlmostEqual(tone_at(cut, 0.2), 800, delta=40)
+
+        late = self.tmp / "tones-late.ts"
+        result = self.run_kestrel("trim", str(source), "-o", str(late),
+                                  "--start", "2.9", "--duration", "0.1",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(self.probe(late)["duration"], 0.05)
+
+        outdir = self.tmp / "tone-parts"
+        result = self.run_kestrel("split", str(source), "-o", str(outdir),
+                                  "--parts", "3", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parts = sorted(outdir.glob("tones-part*.ts"))
+        self.assertEqual(len(parts), 3)
+        expected = [600, 800, 1000]
+        total = 0.0
+        for part, frequency in zip(parts, expected):
+            info = self.probe(part)
+            self.assertIsNotNone(info.get("audio"), part.name)
+            self.assertFalse(info.get("video"), part.name)
+            self.assertGreater(info["duration"], 0.7, part.name)
+            self.assertLess(info["duration"], 1.3, part.name)
+            self.assertAlmostEqual(tone_at(part, 0.2), frequency, delta=40,
+                                   msg=part.name)
+            total += info["duration"]
+        self.assertAlmostEqual(total, source_info["duration"], delta=0.15)
 
     def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
         # MPEG-PS seeks its audio and video by different amounts. A copied
