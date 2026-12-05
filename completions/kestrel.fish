@@ -76,6 +76,7 @@ complete -c kestrel -l speed
 complete -c kestrel -l start
 complete -c kestrel -l strip-metadata
 complete -c kestrel -l subtitle-file
+complete -c kestrel -l subtitle-track
 complete -c kestrel -l summary
 complete -c kestrel -l target-bitrate
 complete -c kestrel -l target-lufs

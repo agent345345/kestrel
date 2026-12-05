@@ -17,7 +17,7 @@ from .engine import Engine, KestrelError, ensure_dir
 from .presets import Preset
 from .probe import summarize
 from .progress import Reporter
-from .subtitles import subtitle_copy_args
+from .subtitles import TEXT_SUBTITLE_CODECS, subtitle_copy_args
 from .util import (
     ATTACHMENT_CONTAINERS,
     CHAPTER_CONTAINERS,
@@ -87,6 +87,7 @@ class ConvertOptions:
     loudnorm_target: float = -16.0
     burn_subtitles: bool = False
     subtitle_file: str | None = None
+    subtitle_track: int | None = None
     tonemap: bool = False
     rotate: int | None = None
     flip: str | None = None
@@ -281,7 +282,11 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
         escaped = (subtitle_source.replace("\\", "\\\\").replace("'", "\\'")
                    .replace(":", "\\:").replace(",", "\\,")
                    .replace("[", "\\[").replace("]", "\\]"))
-        selector = "" if opts.subtitle_file else ":si=0"
+        if opts.subtitle_file:
+            selector = ""
+        else:
+            # The filter's si option is zero-based among subtitle streams.
+            selector = f":si={(opts.subtitle_track or 1) - 1}"
         parts.append(f"subtitles='{escaped}{selector}'")
     if parts:
         return ",".join(parts)
@@ -574,6 +579,63 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         ("preset", f"{preset.name} — {preset.summary}"),
     ]
     warnings: list[str] = []
+    if opts.subtitle_track is not None:
+        track_number = opts.subtitle_track
+        if (isinstance(track_number, bool) or not isinstance(track_number, int)
+                or track_number < 1):
+            raise KestrelError(
+                f"subtitle track {track_number!r} is not a usable track number",
+                "subtitle tracks start at 1; use --subtitle-track 1 for the "
+                "first track")
+        if opts.subtitle_file:
+            raise KestrelError(
+                "--subtitle-track does not apply to --subtitle-file",
+                "drop --subtitle-track; an external subtitle file has only one "
+                "subtitle stream")
+        if not opts.burn_subtitles:
+            raise KestrelError(
+                "--subtitle-track only applies when burning subtitles",
+                "add --burn-subtitles, or drop --subtitle-track")
+    if (opts.burn_subtitles and preset.kind != "audio"
+            and not opts.subtitle_file):
+        tracks = [track for track in (info.get("subtitle_tracks") or [])
+                  if isinstance(track, dict)]
+        count = len(tracks) or int(info.get("subtitles") or 0)
+        chosen = opts.subtitle_track if opts.subtitle_track is not None else 1
+        if chosen > count:
+            raise KestrelError(
+                f"{input_path.name} has {count} subtitle track"
+                f"{'s' if count != 1 else ''}; there is no track {chosen}",
+                "choose --subtitle-track 1" + (f" to {count}" if count > 1 else ""))
+        codec = str((tracks[chosen - 1] if chosen <= len(tracks) else {})
+                    .get("codec") or "?")
+        if codec == "?":
+            raise KestrelError(
+                f"the codec of {input_path.name} subtitle track {chosen} "
+                "cannot be read",
+                "run `kestrel probe` on the file, or burn a text subtitle file "
+                "with --subtitle-file")
+        if codec not in TEXT_SUBTITLE_CODECS:
+            text_tracks = [
+                str(index + 1) for index, track in enumerate(tracks)
+                if str(track.get("codec") or "") in TEXT_SUBTITLE_CODECS
+            ]
+            if text_tracks:
+                hint = (f"use --subtitle-track {text_tracks[0]} to burn the "
+                        "text track, or pass a text .srt/.ass/.vtt file with "
+                        "--subtitle-file")
+            else:
+                hint = ("pass a text .srt/.ass/.vtt file with --subtitle-file; "
+                        "bitmap subtitles are pictures and need OCR to become "
+                        "text")
+            raise KestrelError(
+                f"{input_path.name} subtitle track {chosen} is {codec}, a "
+                "bitmap subtitle the burn filter cannot draw",
+                hint)
+        if opts.subtitle_track is None and count > 1:
+            warnings.append(
+                f"{input_path.name} has {count} subtitle tracks; burning track "
+                "1 (use --subtitle-track to choose another)")
 
     # ------------------------------------------------------------- audio only
     if preset.kind == "audio":

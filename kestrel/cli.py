@@ -286,6 +286,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--burn-subtitles", action="store_true", help="burn subtitles into the picture")
         p.add_argument("--subtitle-file", type=_path_value,
                        help="external subtitle file to burn")
+        p.add_argument("--subtitle-track", type=int, metavar="N",
+                       help="embedded subtitle track to burn, starting at 1")
         p.add_argument("--tonemap", action="store_true", help="convert HDR to SDR")
         p.add_argument("--rotate", type=int, choices=(90, 180, 270), help="rotate the picture")
         p.add_argument("--flip", choices=("h", "v"), help="flip horizontally or vertically")
@@ -575,6 +577,7 @@ def cmd_convert(args) -> int:
         loudnorm=args.loudnorm or args.loudnorm_target is not None,
         loudnorm_target=args.loudnorm_target if args.loudnorm_target is not None else -16.0,
         burn_subtitles=args.burn_subtitles, subtitle_file=args.subtitle_file,
+        subtitle_track=args.subtitle_track,
         tonemap=args.tonemap, rotate=args.rotate, flip=args.flip, speed=args.speed,
         metadata=args.metadata, strip_metadata=args.strip_metadata,
         faststart=args.faststart, two_pass=args.two_pass, progress=args.progress,

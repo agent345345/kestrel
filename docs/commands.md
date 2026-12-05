@@ -125,7 +125,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--two-pass` | Force two passes for a bitrate or size target |
 | `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
 | `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
-| `--burn-subtitles`, `--subtitle-file FILE` | Burn embedded or external subtitles; a file alone implies burn |
+| `--burn-subtitles`, `--subtitle-file FILE`, `--subtitle-track N` | Burn embedded or external subtitles; a file alone implies burn, and `N` picks an embedded track (1-based) |
 | `--tonemap` | Convert HDR to SDR |
 | `--rotate 90\|180\|270`, `--flip h\|v` | Geometry |
 | `--speed 0.25…4` | Retime video and audio |
@@ -185,7 +185,13 @@ Matroska, WebVTT for WebM). A windowed cross-container conversion cannot
 retime converted subtitles safely, so it drops them with a warning and points
 at the source container or `--burn-subtitles`. Bitmap subtitles such as PGS
 need OCR and are dropped with the same warning when the destination cannot
-store them. Matroska output also keeps file
+store them. `--burn-subtitles` burns the first embedded subtitle track by
+default and says so when there are several; `--subtitle-track N` picks another
+(1-based). Only text subtitles can be burned: choosing a PGS/DVD/DVB bitmap
+track is refused with a hint naming a text track or `--subtitle-file`, instead
+of passing FFmpeg's "Not yet implemented" error through. The flag requires
+`--burn-subtitles` and cannot be combined with `--subtitle-file`. Matroska
+output also keeps file
 attachments such as subtitle fonts; other containers warn before dropping
 them. A time-windowed audio-preset conversion drops chapters for the same
 reason and warns when there were any; a full-file conversion warns when the

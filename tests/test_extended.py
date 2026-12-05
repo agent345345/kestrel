@@ -964,6 +964,31 @@ class PlanTests(unittest.TestCase):
         self.assertIn("force_original_aspect_ratio=increase", vf)
         self.assertIn("crop=180:320", vf)
 
+    def test_burn_refuses_bitmap_subtitles_with_a_hint(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.probe import summarize
+        info = summarize(self.engine, self.sample)
+        info["subtitles"] = 2
+        info["subtitle_tracks"] = [{"codec": "hdmv_pgs_subtitle"},
+                                   {"codec": "subrip"}]
+        opts = ConvertOptions(inputs=[self.sample],
+                              output=self.tmp / "never-burn.mp4",
+                              preset="web", burn_subtitles=True)
+        with self.assertRaises(KestrelError) as caught:
+            build_plan(self.engine, self.sample, presets.get("web"), opts,
+                       probe_info=info)
+        self.assertIn("bitmap subtitle", caught.exception.message)
+        self.assertIn("--subtitle-track 2", caught.exception.hint)
+        self.assertNotIn("FFmpeg", caught.exception.message)
+
+        opts = ConvertOptions(inputs=[self.sample],
+                              output=self.tmp / "never-burn.mp4",
+                              preset="web", burn_subtitles=True,
+                              subtitle_track=2)
+        plan = build_plan(self.engine, self.sample, presets.get("web"), opts,
+                          probe_info=info)
+        self.assertIn(":si=1", plan.commands[0][plan.commands[0].index("-vf") + 1])
+
     def test_prores_uses_qscale(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "cinema.mov",
@@ -4884,6 +4909,91 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--subtitle-file", str(subtitles), "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("subtitles=", result.stdout)
+
+    def test_subtitle_track_selection_burns_the_chosen_stream(self):
+        first = self.tmp / "subtitle-track-one.srt"
+        second = self.tmp / "subtitle-track-two.srt"
+        first.write_text(
+            "1\n00:00:00,100 --> 00:00:00,900\nALPHA\n", encoding="utf-8")
+        second.write_text(
+            "1\n00:00:00,100 --> 00:00:00,900\nOMEGA\n", encoding="utf-8")
+        source = self.tmp / "two-subtitle-tracks.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(first), "-i", str(second),
+            "-map", "0", "-map", "1", "-map", "2", "-c", "copy", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        info = self.probe(source)
+        self.assertEqual([track["codec"] for track in info["subtitle_tracks"]],
+                         ["subrip", "subrip"])
+
+        # The first embedded track is still the default, but the plan now
+        # says so instead of silently choosing one of several tracks.
+        default_out = self.tmp / "burn-track-one.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(default_out),
+                                  "--preset", "web", "--burn-subtitles", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertTrue(any("burning track 1" in item for item in warnings),
+                        warnings)
+
+        chosen_out = self.tmp / "burn-track-two.mp4"
+        dry = self.run_kestrel("convert", str(source), "-o", str(chosen_out),
+                               "--preset", "web", "--burn-subtitles",
+                               "--subtitle-track", "2", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn(":si=1", dry.stdout)
+        result = self.run_kestrel("convert", str(source), "-o", str(chosen_out),
+                                  "--preset", "web", "--burn-subtitles",
+                                  "--subtitle-track", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("warnings", json.loads(result.stdout))
+
+        def frame_hash(path: Path, at: float) -> str:
+            frame = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-ss", f"{at:.3f}", "-i", str(path), "-map", "0:v:0",
+                "-frames:v", "1", "-f", "framemd5", "-",
+            ], capture_output=True, text=True)
+            self.assertEqual(frame.returncode, 0, frame.stderr)
+            lines = [line for line in frame.stdout.splitlines()
+                     if line and not line.startswith("#")]
+            self.assertTrue(lines, "engine produced no frame fingerprint")
+            return lines[-1].rsplit(",", 1)[-1].strip()
+
+        # Both cues cover the same instant with different words. If the si
+        # selector were ignored, the two burns would be identical.
+        self.assertNotEqual(frame_hash(default_out, 0.4),
+                            frame_hash(chosen_out, 0.4))
+
+        # A recipe carries the same choice through build_plan.
+        recipe = self.tmp / "burn-track-two.json"
+        recipe.write_text(json.dumps({
+            "input": str(source),
+            "steps": [{"op": "convert", "burn_subtitles": True,
+                       "subtitle_track": 2,
+                       "output": str(self.tmp / "burn-recipe.mp4")}],
+        }), encoding="utf-8")
+        recipe_dry = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(recipe_dry.returncode, 0, recipe_dry.stderr)
+        self.assertIn(":si=1", recipe_dry.stdout)
+
+        # Bad track numbers and contradictory burn options are clean errors,
+        # not an argparse crash or an ignored flag.
+        cases = [
+            (("--subtitle-track", "0", "--burn-subtitles"), "start at 1"),
+            (("--subtitle-track", "3", "--burn-subtitles"), "there is no track 3"),
+            (("--subtitle-track", "2"), "only applies when burning"),
+            (("--subtitle-track", "2", "--burn-subtitles",
+              "--subtitle-file", str(first)), "does not apply to --subtitle-file"),
+        ]
+        for extra, needle in cases:
+            result = self.run_kestrel("convert", str(source), "-o",
+                                      str(self.tmp / "never-burn.mp4"), *extra)
+            self.assertEqual(result.returncode, 2, (extra, result.stderr))
+            self.assertIn(needle, result.stderr, extra)
+            self.assertNotIn("Traceback", result.stderr, extra)
 
     def test_huge_time_component_is_a_clean_error(self):
         result = self.run_kestrel("trim", str(self.sample),

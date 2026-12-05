@@ -96,7 +96,8 @@ Every option from `kestrel convert` that makes sense in a pipeline is
 available: `preset`, `quality`, `codec`, `crf`, `resolution`, `fps`,
 `audio_codec`, `audio_bitrate`, `no_audio`, `start`, `end`, `duration`,
 `target_size`, `target_bitrate`, `hw`, `loudnorm`, `loudnorm_target`,
-`burn_subtitles`, `subtitle_file`, `tonemap`, `rotate`, `flip`, `speed`,
+`burn_subtitles`, `subtitle_file`, `subtitle_track`, `tonemap`, `rotate`,
+`flip`, `speed`,
 `metadata` (a list), `strip_metadata`, `faststart`, `two_pass`.
 
 ```json

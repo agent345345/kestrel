@@ -11,6 +11,12 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `convert --subtitle-track N` chooses which embedded subtitle track
+  `--burn-subtitles` draws, starting at 1. The first track remains the default,
+  but a multi-track source now says which one was burned. Only text subtitles
+  can be burned: a PGS/DVD/DVB bitmap track is refused with a hint to pick a
+  text track or pass `--subtitle-file`, instead of leaking FFmpeg's "Not yet
+  implemented" error.
 - `kestrel audio --track N` chooses which audio track to extract. Track 1 is
   still the default, but a multi-track source now says so on stderr and in
   `--json` instead of silently picking one; `--track 0` or a number beyond the
@@ -272,6 +278,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Burning a bitmap subtitle track (PGS, DVD or DVB) used to fail inside FFmpeg
+  with `Not yet implemented in FFmpeg, patches welcome`. It is now refused
+  before encoding with a clean hint naming a text track or `--subtitle-file`.
+  `--subtitle-track` also refuses zero, out-of-range and external-file uses
+  cleanly instead of ignoring the flag.
 - A time-windowed `audio` extraction or audio-preset `convert` no longer copies
   the source chapter table into the cut. The markers used to keep their old
   timestamps, and an MP4 chapter track could stretch the reported format
