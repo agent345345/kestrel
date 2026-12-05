@@ -611,9 +611,9 @@ FFmpeg 7.0.2 engine.
 - Windowed conversions now warn before dropping chapter markers. Direct
   `convert --start/--duration`, `trim --reencode` and `split --reencode` used
   to remove the chapter table silently while the batch and audio paths warned;
-  the warning is included in `--json` output. Stream-copy `split` now warns
-  once when chapters are dropped and reports it in JSON instead of relying on
-  the documentation alone.
+  the warning is included in `--json` output. Stream-copy `trim` with a window
+  and stream-copy `split` now warn when chapters are dropped and report it in
+  JSON instead of relying on the documentation alone.
 - `concat` treats track titles like language tags: a join no longer applies
   the first clip's commentary title to every segment. `--reencode` used to
   drop language, title and disposition from the result entirely; it now keeps

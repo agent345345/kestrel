@@ -1958,6 +1958,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(cut.returncode, 0, cut.stderr)
         self.assertEqual(self.probe(trimmed)["chapters"], 0)
 
+        trim_json = self.run_kestrel(
+            "trim", str(chaptered), "-o", str(self.tmp / "chapters-trim-json.mkv"),
+            "--start", "0.4", "--duration", "0.3", "--json")
+        self.assertEqual(trim_json.returncode, 0, trim_json.stderr)
+        trim_warnings = json.loads(trim_json.stdout).get("warnings", [])
+        self.assertTrue(any("chapter marker" in item
+                            for item in trim_warnings), trim_warnings)
+
         video_cut = self.run_kestrel(
             "convert", str(chaptered), "-o", str(self.tmp / "chapters-video.mkv"),
             "--start", "0.4", "--duration", "0.3", "--json")

@@ -481,6 +481,13 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
         total_us = _duration_us(info, start, duration)
 
         if opts.copy:
+            chapter_warning = None
+            if ((start or duration is not None) and info.get("chapters")):
+                count = info["chapters"]
+                chapter_warning = (
+                    f"{input_path.name} has {count} chapter marker"
+                    f"{'s' if count != 1 else ''}; a time-windowed stream copy "
+                    "drops them rather than leaving stale timestamps")
             problem = _stream_copy_problem(info, output.suffix)
             if problem:
                 raise KestrelError(problem,
@@ -559,7 +566,11 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
-                results.append({"dry_run": True, "output": str(output), "commands": [engine.build_command(args)]})
+                planned = {"dry_run": True, "output": str(output),
+                           "commands": [engine.build_command(args)]}
+                if chapter_warning:
+                    planned["warnings"] = [chapter_warning]
+                results.append(planned)
                 continue
             _atomic_run(engine, args, output, total_us, palette, opts.force,
                         "none" if opts.quiet or opts.json else opts.progress)
@@ -590,6 +601,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                   "size_human": human_bytes(size), "copy": True}
         report = _trim_copy_report(engine, output, total_us / 1_000_000,
                                    start, info)
+        if chapter_warning:
+            report["warnings"] = [chapter_warning, *report.get("warnings", ())]
         result.update(report)
         for message in report.get("warnings", ()):
             if not opts.quiet:
