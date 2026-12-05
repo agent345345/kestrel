@@ -178,7 +178,17 @@ applies the same check to an explicit `--audio-codec`: AAC in WebM is refused
 with Opus/Vorbis alternatives, and lossless overrides such as FLAC in MKV or
 ALAC in MP4 never get a bogus default bitrate. Metadata options do apply to
 audio output; a tag needs a non-empty key (`title=`) but its value may be
-empty. Converting an audio file keeps its embedded cover art when the output
+empty. Converting a video keeps its subtitle tracks instead of dropping them:
+a codec the output container stores is copied untouched, and a full-file
+conversion repackages text subtitles (`mov_text` for MP4/MOV, SubRip for
+Matroska, WebVTT for WebM). A windowed cross-container conversion cannot
+retime converted subtitles safely, so it drops them with a warning and points
+at the source container or `--burn-subtitles`. Bitmap subtitles such as PGS
+need OCR and are dropped with the same warning when the destination cannot
+store them. Matroska output also keeps file
+attachments such as subtitle fonts; other containers warn before dropping
+them. `--strip-metadata` still drops tags, chapters and attachments.
+Converting an audio file keeps its embedded cover art when the output
 container can hold it (`.mp4`, `.m4v`, `.m4a`, `.mp3` or `.flac`);
 `--strip-metadata` drops it along with the tags. GIF and still outputs refuse
 audio overrides as well as

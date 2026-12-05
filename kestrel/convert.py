@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tempfile
 import time
 import uuid
@@ -16,7 +17,9 @@ from .engine import Engine, KestrelError, ensure_dir
 from .presets import Preset
 from .probe import summarize
 from .progress import Reporter
+from .subtitles import subtitle_copy_args
 from .util import (
+    ATTACHMENT_CONTAINERS,
     COVER_ART_CONTAINERS,
     Palette,
     default_output,
@@ -44,6 +47,7 @@ class Plan:
     target_bytes: int | None = None
     cleanup: list[Path] = field(default_factory=list)
     preset_name: str = ""
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -568,6 +572,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         ("output", str(output)),
         ("preset", f"{preset.name} — {preset.summary}"),
     ]
+    warnings: list[str] = []
 
     # ------------------------------------------------------------- audio only
     if preset.kind == "audio":
@@ -836,11 +841,43 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         raise KestrelError(container_error, "use .mkv for broad codec support, or pick a compatible preset")
     details.append(("video", codec))
 
+    # Subtitles and Matroska attachments are separate streams: a transcode of
+    # the picture and sound can carry them too. Text subtitles may need a
+    # codec the destination understands; a windowed convert cannot repackage
+    # them safely, and unsupported tracks are dropped with a warning instead
+    # of disappearing without a word.
+    subtitle_args: list[str] = []
+    keep_subtitles = False
+    if info.get("subtitle_tracks") and not opts.burn_subtitles:
+        try:
+            subtitle_args = subtitle_copy_args(
+                info, suffix, windowed=bool(start or duration is not None))
+        except KestrelError as exc:
+            detail = exc.message
+            if exc.hint:
+                detail += f" ({exc.hint})"
+            warnings.append(f"subtitle tracks will be dropped: {detail}")
+        else:
+            keep_subtitles = True
+
+    attachment_count = int(info.get("attachments") or 0)
+    keep_attachments = attachment_count > 0 and not opts.strip_metadata
+    if keep_attachments and suffix not in ATTACHMENT_CONTAINERS:
+        warnings.append(
+            f"{attachment_count} attached file"
+            f"{'s' if attachment_count != 1 else ''} such as subtitle fonts "
+            f"cannot be stored in {suffix}; they will be dropped "
+            "(use a .mkv output to keep them)")
+
     args: list[str] = [*time_args, "-i", str(input_path), "-map", "0:v:0"]
     if opts.no_audio or not audio:
         args += ["-an"]
     else:
         args += ["-map", "0:a?"]
+    if keep_subtitles:
+        args += ["-map", "0:s?"]
+    if keep_attachments and suffix in ATTACHMENT_CONTAINERS:
+        args += ["-map", "0:t?", "-c:t", "copy"]
 
     cap_w, cap_h = preset.max_width, preset.max_height
     src_w, src_h = video.get("width") or 0, video.get("height") or 0
@@ -929,6 +966,19 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 args += ["-ar", "48000"]
             details.append(("audio", f"{acodec}{' @ ' + abitrate if abitrate else ''}"))
 
+    if keep_subtitles:
+        # The video and audio are re-encoded, so without an explicit subtitle
+        # codec FFmpeg would re-encode subtitles to the container's default
+        # (SubRip became ASS in Matroska). Copy them, then override only the
+        # tracks that need a codec the destination can store.
+        args += ["-c:s", "copy", *subtitle_args]
+    extra_media_args: list[str] = []
+    if keep_subtitles:
+        extra_media_args += ["-map", "0:s?", "-c:s", "copy"]
+    if keep_attachments and suffix in ATTACHMENT_CONTAINERS:
+        extra_media_args += ["-map", "0:t?", "-c:t", "copy"]
+    extra_media_args += subtitle_args
+
     if opts.strip_metadata:
         args += ["-map_metadata", "-1", "-map_chapters", "-1"]
     else:
@@ -952,7 +1002,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         headline = preset.summary
     if audio and not opts.no_audio:
         headline += " + audio"
-    plan = Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
+    plan = Plan([args], [1.0], output, duration_us, headline, details,
+                preset_name=preset.name, warnings=warnings)
 
     # ------------------------------------------------------- target bitrate / size
     target_bytes = parse_size(opts.target_size) if opts.target_size else None
@@ -1001,7 +1052,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                              f"{codec_label}")
         plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
                             duration_s, target_kbps, target_bytes, audio,
-                            bool(start or duration is not None), plan)
+                            bool(start or duration is not None), plan,
+                            extra_media_args=extra_media_args)
     return plan
 
 
@@ -1020,7 +1072,8 @@ def _check_target_codec(codec: str) -> None:
 def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
                  codec: str, vf: str | None, time_args: list[str], duration_s: float,
                  target_kbps: float, target_bytes: int | None, audio: dict | None,
-                 windowed: bool, base_plan: Plan) -> Plan:
+                 windowed: bool, base_plan: Plan,
+                 extra_media_args: list[str] | None = None) -> Plan:
     output = base_plan.output
     suffix = output.suffix.lower()
     audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
@@ -1058,6 +1111,8 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
             second += ["-af", af]
     else:
         second += ["-an"]
+    if extra_media_args:
+        second += extra_media_args
     if opts.strip_metadata:
         second += ["-map_metadata", "-1", "-map_chapters", "-1"]
     else:
@@ -1079,7 +1134,8 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
         details.append(("target", human_bytes(target_bytes)))
     return Plan(commands, weights, output, base_plan.duration_us, base_plan.headline,
                 details, target_bytes=target_bytes, cleanup=cleanup,
-                preset_name=base_plan.preset_name)
+                preset_name=base_plan.preset_name,
+                warnings=list(base_plan.warnings))
 
 
 def _validate_log_destination(path: Path | None) -> None:
@@ -1199,6 +1255,8 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         "quality": opts.quality,
         "target": plan.target_bytes,
     }
+    if plan.warnings:
+        result["warnings"] = list(plan.warnings)
     try:
         after = summarize(engine, output)
         result["duration"] = after.get("duration")
@@ -1362,6 +1420,10 @@ def run(engine: Engine, opts: ConvertOptions, palette: Palette) -> int:
             else:
                 print(f"  {palette.dim('→')} {plan.output}", flush=True)
                 print(f"  {palette.dim(plan.headline)}", flush=True)
+        if plan.warnings and not opts.quiet:
+            stream = sys.stderr if opts.json else sys.stdout
+            for message in plan.warnings:
+                print(palette.amber(f"  warning: {message}"), file=stream)
         result = _execute(engine, plan, local_opts, palette)
         results.append(result)
         if opts.json or opts.quiet or result.get("dry_run"):

@@ -37,6 +37,7 @@ from .engine import Engine, KestrelError, ensure_dir
 from .presets import Preset, get_checked, names as preset_names
 from .probe import summarize
 from .progress import Reporter, Spinner
+from .subtitles import subtitle_copy_args as _subtitle_copy_args
 from .util import (
     ATTACHMENT_CONTAINERS,
     COVER_ART_CONTAINERS,
@@ -390,108 +391,6 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
         if audio and audio not in ("opus", "vorbis"):
             return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
     return None
-
-
-_TEXT_SUBTITLE_CODECS = {
-    "subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text",
-    "microdvd", "sami", "realtext", "jacosub", "mpl2", "pjs", "stl",
-    "subviewer", "subviewer1", "vplayer",
-}
-
-# suffix -> (text codec to transcode into, codecs the container stores as-is)
-_SUBTITLE_TARGETS: dict[str, tuple[str | None, set[str]]] = {
-    ".mp4": ("mov_text", {"mov_text"}),
-    ".m4v": ("mov_text", {"mov_text"}),
-    ".mov": ("mov_text", {"mov_text"}),
-    ".3gp": ("mov_text", {"mov_text"}),
-    ".mkv": ("srt", {"subrip", "ass", "ssa", "webvtt",
-                     "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"}),
-    ".mka": ("srt", {"subrip", "ass", "ssa", "webvtt",
-                     "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"}),
-    ".webm": ("webvtt", {"webvtt"}),
-    ".ts": (None, {"dvb_subtitle", "hdmv_pgs_subtitle"}),
-    ".m2ts": (None, {"dvb_subtitle", "hdmv_pgs_subtitle"}),
-    ".mts": (None, {"dvb_subtitle", "hdmv_pgs_subtitle"}),
-    ".avi": (None, {"xsub"}),
-    ".mpg": (None, {"dvd_subtitle"}),
-    ".mpeg": (None, {"dvd_subtitle"}),
-}
-
-
-def _subtitle_hint(codec: str | None = None) -> str:
-    if codec == "xsub":
-        return ("choose an .avi output to copy XSUB subtitles, or burn them in "
-                "with `kestrel convert --burn-subtitles`")
-    return ("choose a .mkv output to copy the subtitles, or burn them in with "
-            "`kestrel convert --burn-subtitles`")
-
-
-def _subtitle_homes(codec: str) -> str:
-    """Name the output containers that store a subtitle codec without conversion."""
-    homes = [suffix for suffix, (_, native) in _SUBTITLE_TARGETS.items()
-             if codec in native]
-    if not homes:
-        return ""
-    if len(homes) == 1:
-        return homes[0]
-    return ", ".join(homes[:-1]) + " or " + homes[-1]
-
-
-def _subtitle_copy_args(info: dict, suffix: str,
-                        windowed: bool = False) -> list[str]:
-    """Plan subtitle streams for a remux into a different container.
-
-    Text subtitles are repackaged into a text codec the destination can store
-    (mov_text for MP4, SubRip for Matroska, WebVTT for WebM). Bitmap subtitles
-    cannot be converted to text without OCR, so an incompatible destination is
-    refused with a hint instead of failing inside the muxer.
-
-    A windowed stream copy cannot safely repackage subtitles: FFmpeg's subtitle
-    re-encoder reads past the requested end and emits later events, which would
-    stretch the cut.  Such a cut is refused unless the output container already
-    stores the source codec, so a full-file remux remains available for
-    conversion.
-    """
-    tracks = info.get("subtitle_tracks") or []
-    if not isinstance(tracks, list) or not tracks:
-        return []
-    suffix = suffix.lower()
-    name = str(info.get("name") or "the input")
-    config = _SUBTITLE_TARGETS.get(suffix)
-    if config is None:
-        count = len(tracks)
-        first_codec = str((tracks[0] or {}).get("codec") or "?")
-        raise KestrelError(
-            f"{name} has {count} subtitle track{'s' if count != 1 else ''}, "
-            f"which {suffix or 'the chosen output'} cannot store",
-            _subtitle_hint(first_codec))
-    target, native = config
-    args: list[str] = []
-    for index, track in enumerate(tracks):
-        codec = str((track or {}).get("codec") or "?")
-        if codec in native:
-            continue
-        if target and codec in _TEXT_SUBTITLE_CODECS:
-            if windowed:
-                homes = _subtitle_homes(codec)
-                raise KestrelError(
-                    f"{name} has {codec} subtitles, and a windowed stream "
-                    f"copy cannot retime them for {suffix}",
-                    f"choose an output that stores {codec} ({homes}), or "
-                    "burn the subtitles in with `kestrel convert "
-                    "--burn-subtitles`")
-            args += [f"-c:s:{index}", target]
-            continue
-        if codec == "?":
-            raise KestrelError(
-                f"{name} has a subtitle track whose codec cannot be read",
-                "run `kestrel probe` on the file, or choose a .mkv output")
-        kind = "text" if codec in _TEXT_SUBTITLE_CODECS else "bitmap"
-        raise KestrelError(
-            f"{name} has {kind} subtitles ({codec}), which {suffix} cannot "
-            "store" + ("" if target else " or convert to text"),
-            _subtitle_hint(codec))
-    return args
 
 
 def _plain_audio(info: dict) -> bool:
@@ -2393,15 +2292,18 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             result = {"input": str(input_path), "output": str(output), "status": "error",
                       "error": exc.message, "hint": exc.hint}
             status, error = "error", exc.message
+        entry = {"input": str(input_path), "output": str(output),
+                 "status": status, "error": error,
+                 "hint": result.get("hint"),
+                 "settings": settings,
+                 "input_mtime_ns": input_stat.st_mtime_ns,
+                 "input_size": input_stat.st_size,
+                 "updated": time.time(),
+                 "size": result.get("size")}
+        if result.get("warnings"):
+            entry["warnings"] = result["warnings"]
         with lock:
-            manifest["jobs"][key] = {"input": str(input_path), "output": str(output),
-                                     "status": status, "error": error,
-                                     "hint": result.get("hint"),
-                                     "settings": settings,
-                                     "input_mtime_ns": input_stat.st_mtime_ns,
-                                     "input_size": input_stat.st_size,
-                                     "updated": time.time(),
-                                     "size": result.get("size")}
+            manifest["jobs"][key] = entry
             atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
         result["status"] = status
         return result

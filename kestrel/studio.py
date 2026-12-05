@@ -274,6 +274,7 @@ class Job:
     size: int | None = None
     duration: float | None = None
     seconds: float | None = None
+    warnings: list[str] = field(default_factory=list)
 
     def public(self) -> dict:
         data = asdict(self)
@@ -376,6 +377,7 @@ class Studio:
             job.size = result.get("size")
             job.duration = result.get("duration") or job.duration
             job.seconds = result.get("seconds")
+            job.warnings = list(result.get("warnings") or [])
             job.stage = "complete"
         except KestrelError as exc:
             job.status = "error"

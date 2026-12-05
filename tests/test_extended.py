@@ -2992,6 +2992,121 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(full_dry.returncode, 0, full_dry.stderr)
         self.assertIn("-c:s:0 mov_text", full_dry.stdout)
 
+    def test_convert_keeps_subtitles_and_names_dropped_tracks(self):
+        captions = self.tmp / "convert-subs.srt"
+        captions.write_text(
+            "1\n00:00:00,500 --> 00:00:00,900\nBefore window\n\n"
+            "2\n00:00:01,200 --> 00:00:01,800\nInside window\n\n"
+            "3\n00:00:02,200 --> 00:00:02,700\nAfter window\n",
+            encoding="utf-8")
+        font = self.tmp / "convert-font.ttf"
+        font.write_bytes(b"FONT-SENTINEL\n")
+        source = self.tmp / "convert-source.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=3",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+            "-i", str(captions), "-map", "0:v", "-map", "1:a", "-map", "2:s",
+            "-c:v", "libx264", "-preset", "ultrafast", "-g", "2",
+            "-keyint_min", "2", "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", "96k", "-c:s", "srt", "-shortest",
+            "-attach", str(font),
+            "-metadata:s:t:0", "mimetype=application/x-truetype-font",
+            "-metadata:s:t:0", "filename=font.ttf", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(self.probe(source)["attachments"], 1)
+
+        def subtitle_text(path: Path) -> str:
+            out = self.tmp / f"convert-text-{path.stem}.srt"
+            result = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(path), "-map", "0:s:0", str(out),
+            ], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return out.read_text(encoding="utf-8")
+
+        # A full-file conversion keeps text subtitles and reports the
+        # attachment that MP4 cannot store instead of losing it silently.
+        full_mp4 = self.tmp / "convert-full.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(full_mp4),
+                                  "--preset", "web", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(any("attached file" in item
+                            for item in payload.get("warnings", [])))
+        self.assertIn("attached file", result.stderr)
+        info = self.probe(full_mp4)
+        self.assertEqual(info["subtitle_tracks"][0]["codec"], "mov_text")
+        self.assertEqual(info["attachments"], 0)
+        text = subtitle_text(full_mp4)
+        self.assertEqual(text.count("-->"), 3)
+
+        # Matroska output keeps both the SubRip track untouched and the
+        # attachment payload byte for byte.
+        full_mkv = self.tmp / "convert-full.mkv"
+        result = self.run_kestrel("convert", str(source), "-o", str(full_mkv),
+                                  "--preset", "web", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertNotIn("warnings", payload)
+        info = self.probe(full_mkv)
+        self.assertEqual(info["subtitle_tracks"][0]["codec"], "subrip")
+        self.assertEqual(info["attachments"], 1)
+        self.assertEqual(subtitle_text(full_mkv).count("-->"), 3)
+        dumped = self.tmp / "convert-dumped.ttf"
+        dump = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "quiet", "-y",
+            "-dump_attachment:t:0", str(dumped), "-i", str(full_mkv),
+            "-f", "null", "-",
+        ], capture_output=True, text=True)
+        self.assertEqual(dump.returncode, 0, dump.stderr)
+        self.assertEqual(dumped.read_bytes(), font.read_bytes())
+
+        # A windowed cross-container conversion cannot retime subtitles, so
+        # it drops them with a warning that names the safer options.
+        cut = self.tmp / "convert-cut.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(cut),
+                                  "--preset", "web", "--start", "1",
+                                  "--duration", "1", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        warnings = payload.get("warnings", [])
+        self.assertTrue(any("subtitle tracks will be dropped" in item
+                            for item in warnings), warnings)
+        self.assertTrue(any("--burn-subtitles" in item for item in warnings),
+                        warnings)
+        self.assertIn("subtitle tracks will be dropped", result.stderr)
+        info = self.probe(cut)
+        self.assertEqual(info["subtitle_tracks"], [])
+        self.assertEqual(info["attachments"], 0)
+        self.assertAlmostEqual(info["duration"], 1.0, delta=0.15)
+
+        # The same window into Matroska stores both codecs natively, so the
+        # tracks are copied and no warning is needed.
+        cut_mkv = self.tmp / "convert-cut.mkv"
+        result = self.run_kestrel("convert", str(source), "-o", str(cut_mkv),
+                                  "--preset", "web", "--start", "1",
+                                  "--duration", "1", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertNotIn("warnings", payload)
+        info = self.probe(cut_mkv)
+        self.assertEqual(info["subtitle_tracks"][0]["codec"], "subrip")
+        self.assertEqual(info["attachments"], 1)
+
+        # Target sizing rebuilds the second pass; the stream maps and copy
+        # codec must survive that rebuild.
+        dry = self.run_kestrel("convert", str(source), "-o",
+                               str(self.tmp / "convert-target.mkv"),
+                               "--preset", "web", "--target-size", "1M",
+                               "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("-map '0:s?'", dry.stdout)
+        self.assertIn("-c:s copy", dry.stdout)
+        self.assertIn("-map '0:t?'", dry.stdout)
+        self.assertIn("-c:t copy", dry.stdout)
+
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")
         outdir = self.tmp / "sparse-parts"

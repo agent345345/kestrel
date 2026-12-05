@@ -311,6 +311,15 @@ FFmpeg 7.0.2 engine.
   a subtitle track several seconds longer than the picture. The cut now stops
   with a hint to keep a container that stores the source codec or burn the
   subtitles in; a full-file remux still converts normally.
+- `convert` no longer drops subtitle tracks without a word. A full-file
+  conversion keeps them: codecs the output stores are copied untouched, and
+  text subtitles are repackaged (`mov_text`, SubRip or WebVTT). Matroska
+  output also keeps file attachments such as subtitle fonts. A windowed
+  cross-container conversion cannot retime converted subtitles safely, so it
+  drops them with a warning naming the source container and
+  `--burn-subtitles`; attachments that the destination cannot store get the
+  same warning instead of vanishing silently. Target-size two-pass runs keep
+  the subtitle and attachment maps in the second pass.
 - Audio-only stream-copy cuts now seek after the input. An Ogg or Opus trim
   could start at a coarse page boundary and add up to half a second of extra
   sound, so a requested 1s cut decoded as 1.5s. The requested window is now
