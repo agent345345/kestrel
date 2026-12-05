@@ -178,6 +178,13 @@ def _layout_entry(stream: dict) -> dict:
     """Describe one stream precisely enough to compare two files' tracks."""
     kind = _text(stream.get("codec_type")) or "?"
     entry = {"type": kind, "codec": _text(stream.get("codec_name")) or "?"}
+    tags = stream.get("tags")
+    tags = tags if isinstance(tags, dict) else {}
+    language = _text(tags.get("language"))
+    # Stream tags are not merged by concat: the first clip's label would be
+    # applied to every segment. Normalise the tag so the layout comparison can
+    # refuse two differently labelled tracks unless metadata is stripped.
+    entry["language"] = language.strip().lower() or None if language else None
     if kind == "video":
         disposition = stream.get("disposition")
         entry.update({

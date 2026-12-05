@@ -4351,6 +4351,50 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(self.probe(joined)["subtitles"], 1)
         self.assertEqual(self.probe(joined)["streams"], 3)
 
+    def test_concat_refuses_mismatched_track_languages(self):
+        captions = self.tmp / "language.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:00,800\nHello\n",
+                            encoding="utf-8")
+        tagged = {}
+        for name, language in (("english", "eng"), ("spanish", "spa")):
+            path = self.tmp / f"language-{name}.mkv"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(self.sample), "-i", str(captions), "-map",
+                "0", "-map", "1:0", "-c", "copy",
+                "-metadata:s:a:0", f"language={language}",
+                "-metadata:s:s:0", f"language={language}", str(path),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            info = self.probe(path)
+            self.assertEqual(info["audio_tracks"][0]["language"], language)
+            self.assertEqual(info["subtitle_tracks"][0]["language"], language)
+            tagged[name] = path
+
+        refused = self.run_kestrel(
+            "concat", str(tagged["english"]), str(tagged["spanish"]),
+            "-o", str(self.tmp / "language-joined.mkv"), "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("language 'spa' vs 'eng'", refused.stderr)
+        self.assertIn("--strip-metadata", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
+        # A same-language join is still safe, and an explicit metadata strip
+        # is the escape hatch when the labels themselves are unwanted.
+        same = self.run_kestrel(
+            "concat", str(tagged["english"]), str(tagged["english"]),
+            "-o", str(self.tmp / "language-same.mkv"), "--dry-run")
+        self.assertEqual(same.returncode, 0, same.stderr)
+
+        stripped = self.tmp / "language-stripped.mkv"
+        result = self.run_kestrel(
+            "concat", str(tagged["english"]), str(tagged["spanish"]),
+            "-o", str(stripped), "--strip-metadata")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(stripped)
+        self.assertIsNone(info["audio_tracks"][0]["language"])
+        self.assertIsNone(info["subtitle_tracks"][0]["language"])
+
     def test_concat_stream_copy_checks_channel_layout(self):
         first = self.tmp / "layout-51.wav"
         second = self.tmp / "layout-51-side.wav"

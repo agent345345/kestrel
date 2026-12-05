@@ -591,6 +591,11 @@ FFmpeg 7.0.2 engine.
   the second half played with the wrong colours or brightness. `probe --json`
   now also reports `color_range` so the mismatch is visible. Tone-map an HDR
   clip with `kestrel convert --tonemap` before joining it to SDR material.
+- `concat` stream copy now refuses inputs whose matching tracks carry
+  different language tags. The concat demuxer applies the first clip's stream
+  labels to every segment, so joining an English-tagged episode with a Spanish
+  one used to produce a file whose second half was silently mislabelled. Pass
+  `--strip-metadata` when dropping the labels is intentional.
 - `concat` stream copy now refuses inputs whose audio channel layouts differ.
   Joining a 5.1 clip with a 5.1(side) clip used to succeed and label the second
   half with the first clip's layout, so those channels played through the wrong

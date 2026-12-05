@@ -1478,21 +1478,40 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
 # --------------------------------------------------------------------------
 # concat
 # --------------------------------------------------------------------------
-def _layout_difference(expected: list[dict], actual: list[dict]) -> str | None:
+@dataclass
+class _LayoutMismatch:
+    detail: str
+    keys: set[str]
+
+
+def _layout_difference(expected: list[dict], actual: list[dict],
+                       ignore: set[str] | None = None) -> _LayoutMismatch | None:
     """Describe how one input's full track layout differs from the first."""
+    ignored = ignore or set()
     if len(expected) != len(actual):
-        return (f"{len(actual)} track{'s' if len(actual) != 1 else ''} "
-                f"instead of {len(expected)}")
+        return _LayoutMismatch(
+            f"{len(actual)} track{'s' if len(actual) != 1 else ''} "
+            f"instead of {len(expected)}", {"tracks"})
     for index, (first, other) in enumerate(zip(expected, actual), 1):
-        if first == other:
+        first_cmp = {key: value for key, value in first.items()
+                     if key not in ignored}
+        other_cmp = {key: value for key, value in other.items()
+                     if key not in ignored}
+        if first_cmp == other_cmp:
             continue
         details = []
+        keys: set[str] = set()
         for key in ("type", "codec", "width", "height", "pix_fmt", "fps",
-                    "rotation", "sample_rate", "channels", "layout"):
+                    "rotation", "sample_rate", "channels", "layout",
+                    "language"):
+            if key in ignored:
+                continue
             if key in first or key in other:
                 if first.get(key) != other.get(key):
                     details.append(f"{key} {other.get(key)!r} vs {first.get(key)!r}")
-        return f"track {index} differs ({', '.join(details)})"
+                    keys.add(key)
+        return _LayoutMismatch(f"track {index} differs ({', '.join(details)})",
+                               keys)
     return None
 
 
@@ -1779,13 +1798,22 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         # subtitle track in only one clip was previously dropped without a
         # word. Require the whole layout to match instead.
         for path, layout in zip(inputs[1:], layouts[1:]):
-            difference = _layout_difference(layouts[0], layout)
+            difference = _layout_difference(
+                layouts[0], layout,
+                ignore={"language"} if opts.strip_metadata else None)
             if difference:
+                if difference.keys <= {"language"}:
+                    hint = ("stream copy keeps the first clip's language tags "
+                            "for every segment; align the tags, or pass "
+                            "--strip-metadata to drop track labels")
+                else:
+                    hint = ("stream copy preserves tracks by position and "
+                            "cannot drop or reorder them; remove the extra "
+                            "track first, or stream-copy clips that share the "
+                            "same full layout")
                 raise KestrelError(
-                    f"{path.name} has a different track layout: {difference}",
-                    "stream copy preserves tracks by position and cannot drop "
-                    "or reorder them; remove the extra track first, or "
-                    "stream-copy clips that share the same full layout")
+                    f"{path.name} has a different track layout: "
+                    f"{difference.detail}", hint)
         subtitle_args = _subtitle_copy_args(infos[0], output.suffix)
         # Keep the concat list in the system temp folder.  The entries are
         # absolute paths, and this keeps --dry-run free to run before the

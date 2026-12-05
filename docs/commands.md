@@ -525,7 +525,11 @@ normalise them. It also requires every clip to carry the same tracks in the
 same order. A second audio track or a subtitle track present in only one clip
 is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
-keep them. Matching text subtitle tracks are repackaged for the output
+keep them. Track language tags are part of that layout too: the concat demuxer
+labels every segment with the first clip's tags, so joining an English-tagged
+track with a Spanish-tagged one is refused instead of mislabelling half the
+join. Pass `--strip-metadata` when dropping the labels is intentional.
+Matching text subtitle tracks are repackaged for the output
 container when their codec does not fit, as a whole-file `trim` does; a join
 has no window to retime, so this stays safe. An incompatible
 bitmap subtitle is refused with a `.mkv`/burn hint instead of a muxer error.
