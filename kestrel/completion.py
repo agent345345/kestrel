@@ -26,7 +26,8 @@ OPTIONS = [
     "--rotate", "--sample-rate", "--seconds", "--settle", "--smart", "--speed",
     "--start", "--strip-metadata", "--subtitle-file", "--summary",
     "--target-bitrate", "--target-lufs", "--target-size", "--tonemap",
-    "--two-pass", "--var", "--verbose", "--version", "--width", "--workers",
+    "--track", "--two-pass", "--var", "--verbose", "--version", "--width",
+    "--workers",
 ]
 PRESETS = preset_mod.names()
 QUALITIES = list(preset_mod.QUALITY_CHOICES)

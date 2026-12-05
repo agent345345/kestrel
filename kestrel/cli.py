@@ -399,6 +399,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="target loudness (default -16; implies --normalize)")
     p.add_argument("--channels", type=int, help="output channel count")
     p.add_argument("--sample-rate", type=int, help="output sample rate")
+    p.add_argument("--track", type=int,
+                   help="audio track to extract, starting at 1 (default 1)")
     p.add_argument("--start", type=_time_value)
     p.add_argument("--end", type=_time_value)
     p.add_argument("--duration", type=_time_value)
@@ -639,7 +641,7 @@ def cmd_audio(args) -> int:
         target_size=args.target_size, target_bitrate=args.target_bitrate,
         normalize=args.normalize or args.target_lufs is not None,
         target_lufs=args.target_lufs if args.target_lufs is not None else -16.0,
-        channels=args.channels, sample_rate=args.sample_rate,
+        channels=args.channels, sample_rate=args.sample_rate, track=args.track,
         start=args.start, end=args.end, duration=args.duration, force=args.force,
         dry_run=args.dry_run, json=args.json, quiet=args.quiet, progress=args.progress,
     ), _palette(args))

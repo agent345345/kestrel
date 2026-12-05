@@ -418,6 +418,11 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 else:
                     result = _execute(engine, plan, opts, palette, silent=True)
                     result.update({"step": index, "op": op})
+                if plan.warnings:
+                    result["warnings"] = list(plan.warnings)
+                    if not quiet and not as_json:
+                        for message in plan.warnings:
+                            print(f"  {palette.amber('warning:')} {message}")
                 previous = plan.output
             elif op == "thumb":
                 if not output:

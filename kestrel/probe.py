@@ -241,6 +241,9 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
         raise _malformed("`chapters` is not a list of JSON objects")
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    videos = [s for s in streams if s.get("codec_type") == "video"]
+    audios = [s for s in streams if s.get("codec_type") == "audio"]
+    data_streams = [s for s in streams if s.get("codec_type") == "data"]
     subtitles = [s for s in streams if s.get("codec_type") == "subtitle"]
     attachments = [s for s in streams if s.get("codec_type") == "attachment"]
     duration = None
@@ -269,6 +272,43 @@ def summarize(engine: Engine, path: Path | str, detail: bool = False) -> dict:
         "streams": len(streams),
         "video": None,
         "audio": None,
+        "video_tracks": [
+            {
+                "index": _int(item.get("index")),
+                "codec": _text(item.get("codec_name")) or "?",
+                "width": _int(item.get("width")),
+                "height": _int(item.get("height")),
+                "fps": _fps(item.get("avg_frame_rate")) or _fps(item.get("r_frame_rate")),
+                "attached_pic": (bool((item.get("disposition") or {}).get("attached_pic"))
+                                 if isinstance(item.get("disposition"), dict) else False),
+                "language": _text((item.get("tags") or {}).get("language")),
+                "title": _text((item.get("tags") or {}).get("title")),
+            }
+            for item in videos
+        ],
+        "audio_tracks": [
+            {
+                "index": _int(item.get("index")),
+                "codec": _text(item.get("codec_name")) or "?",
+                "sample_rate": _sample_rate(item.get("sample_rate")),
+                "channels": _channels(item.get("channels")),
+                "layout": _text(item.get("channel_layout")),
+                "language": _text((item.get("tags") or {}).get("language")),
+                "title": _text((item.get("tags") or {}).get("title")),
+            }
+            for item in audios
+        ],
+        "data_tracks": [
+            {
+                "index": _int(item.get("index")),
+                "codec": _text(item.get("codec_name")) or "?",
+                "tag": _text(item.get("codec_tag_string")),
+                "chapter": bool(chapters
+                                and _text(item.get("codec_name")) == "bin_data"
+                                and _text(item.get("codec_tag_string")) == "text"),
+            }
+            for item in data_streams
+        ],
         "subtitles": len(subtitles),
         "subtitle_tracks": [
             {

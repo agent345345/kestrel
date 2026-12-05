@@ -11,6 +11,21 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `kestrel audio --track N` chooses which audio track to extract. Track 1 is
+  still the default, but a multi-track source now says so on stderr and in
+  `--json` instead of silently picking one; `--track 0` or a number beyond the
+  available tracks is refused before any output is written.
+- `probe --json` now lists `video_tracks`, `audio_tracks` and `data_tracks`
+  alongside the existing subtitle and attachment lists. A data track is
+  marked `chapter: true` when it is MP4's redundant chapter track rather than
+  a timecode or telemetry stream.
+- `convert` names extra video tracks and timed data tracks that cannot follow
+  the transcode, instead of dropping them silently. The first picture track is
+  converted; timecode and telemetry tracks are dropped with a warning because
+  re-encoding invalidates their timestamps, while chapters are still copied.
+  Audio-preset conversion warns when it uses the first of several audio tracks.
+- Recipe `convert` steps print and expose the same subtitle, attachment,
+  video-track and data-track warnings in human and JSON output.
 - `kestrel audio` accepts `--target-size` and `--target-bitrate`, budgeting
   over the audio actually encoded and refusing conflicts with `--bitrate`,
   lossless output and sizes no codec can reach. Audio recipe steps accept the

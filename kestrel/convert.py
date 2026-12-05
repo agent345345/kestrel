@@ -606,6 +606,12 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                               "choose a video preset")
         if not audio:
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
+        audio_tracks = info.get("audio_tracks")
+        if isinstance(audio_tracks, list) and len(audio_tracks) > 1:
+            warnings.append(
+                f"{input_path.name} has {len(audio_tracks)} audio tracks; "
+                "the audio output uses the first one (use `kestrel audio "
+                "--track` to extract another)")
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)
         if opts.audio_codec:
             codec = opts.audio_codec
@@ -708,7 +714,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             headline = f"Hit {human_bytes(target_bytes)} with {str(codec).replace('lib', '')} audio"
         else:
             headline = f"Extract {str(codec).replace('lib', '')} audio at {opts.audio_bitrate or bitrate or 'source quality'}"
-        return Plan([args], [1.0], output, duration_us, headline, details, preset_name=preset.name)
+        return Plan([args], [1.0], output, duration_us, headline, details,
+                    preset_name=preset.name, warnings=warnings)
 
     # -------------------------------------------------------------- thumbnail
     if opts.target_size and preset.kind in ("gif", "thumbnail"):
@@ -828,6 +835,25 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if not video:
         raise KestrelError(f"{input_path.name} has no video track",
                           "for audio files use `--preset audio`")
+    # A transcode maps the first video stream. Extra camera angles or
+    # picture-in-picture tracks cannot be re-encoded into the same output
+    # without inventing a layout, so name them instead of dropping them
+    # silently. Data tracks (timecode, telemetry) describe the old frames and
+    # would be stale after re-encoding; chapters are preserved separately.
+    video_tracks = [track for track in (info.get("video_tracks") or [])
+                    if isinstance(track, dict) and not track.get("attached_pic")]
+    if len(video_tracks) > 1:
+        warnings.append(
+            f"{input_path.name} has {len(video_tracks)} video tracks; only the "
+            f"first is converted and {len(video_tracks) - 1} will be dropped")
+    if not opts.strip_metadata:
+        data_tracks = [track for track in (info.get("data_tracks") or [])
+                       if isinstance(track, dict) and not track.get("chapter")]
+        if data_tracks:
+            warnings.append(
+                f"{input_path.name} has {len(data_tracks)} data track"
+                f"{'s' if len(data_tracks) != 1 else ''} such as timecode or "
+                "telemetry; they describe the old frames and will be dropped")
     if suffix not in preset_mod.CONTAINER_CODECS:
         raise KestrelError(f"cannot write {suffix} files",
                           "choose .mp4, .mkv, .webm, .mov, .gif, .jpg or an audio extension")

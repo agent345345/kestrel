@@ -81,6 +81,7 @@ complete -c kestrel -l target-bitrate
 complete -c kestrel -l target-lufs
 complete -c kestrel -l target-size
 complete -c kestrel -l tonemap
+complete -c kestrel -l track
 complete -c kestrel -l two-pass
 complete -c kestrel -l var
 complete -c kestrel -l verbose

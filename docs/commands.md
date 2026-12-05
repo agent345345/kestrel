@@ -187,7 +187,12 @@ at the source container or `--burn-subtitles`. Bitmap subtitles such as PGS
 need OCR and are dropped with the same warning when the destination cannot
 store them. Matroska output also keeps file
 attachments such as subtitle fonts; other containers warn before dropping
-them. `--strip-metadata` still drops tags, chapters and attachments.
+them. Extra video tracks (camera angles, picture-in-picture) are not dropped
+silently either: the first is transcoded and the rest are named in a
+warning. Timed data tracks such as timecode or telemetry are dropped with a
+warning after re-encoding, because their timestamps describe the old frames;
+MP4's chapter track is not counted because chapters are copied separately.
+`--strip-metadata` still drops tags, chapters and attachments.
 Converting an audio file keeps its embedded cover art when the output
 container can hold it (`.mp4`, `.m4v`, `.m4a`, `.mp3` or `.flac`);
 `--strip-metadata` drops it along with the tags. GIF and still outputs refuse
@@ -261,7 +266,11 @@ art is marked `attached_pic: true` and labelled `cover art` in the human
 report; audio commands treat it as artwork rather than as a timed picture.
 File attachments such as subtitle fonts are counted in `attachments` and
 listed in `attachment_tracks` with their codec, filename and MIME type; the
-human report adds an `attachments N file(s)` line.
+human report adds an `attachments N file(s)` line. `video_tracks` and
+`audio_tracks` list every picture and sound stream, including a
+`video_tracks[].attached_pic` flag for cover art. `data_tracks` lists timecode,
+telemetry and similar streams; its `chapter` flag marks MP4's redundant
+chapter track, which the chapter list already represents.
 Shell globs are expanded by Kestrel, so a quoted
 pattern such as `'clips/*.mp4'` works too. A folder is refused with a hint to
 pass files instead of probing the directory itself. An `http://`, `https://`
@@ -425,7 +434,8 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 kestrel audio INPUT... [-o OUTPUT] [--codec aac|libmp3lame|libopus|flac|pcm_s16le]
                         [--bitrate 192k | --target-bitrate 128k | --target-size 25M]
                         [--normalize] [--target-lufs -16]
-                        [--channels N] [--sample-rate N] [--start/--end/--duration]
+                        [--track N] [--channels N] [--sample-rate N]
+                        [--start/--end/--duration]
 ```
 
 The output extension picks a sensible codec; overrides are explicit. An
@@ -448,8 +458,11 @@ lossless output, sizes too small or too large for the clip, and cannot be
 combined with `--bitrate` or `--target-bitrate` because all three set the same
 rate. `.m4a` accepts AAC or ALAC. Audio-only inputs seek after the container
 read, so an Ogg or Opus `--start` lands inside the requested window instead
-of at a coarse page boundary. `audio` extracts the sound only; use `convert`
-when embedded cover art should follow the audio into the new file.
+of at a coarse page boundary. A source with several audio tracks extracts
+track 1 by default and says so; `--track N` picks another, and a number
+outside the available range is refused before any output is written. `audio`
+extracts the sound only; use `convert` when embedded cover art should follow
+the audio into the new file.
 Several inputs need an existing output folder
 with `-o`; outputs that would share a name are disambiguated with the source
 extension.

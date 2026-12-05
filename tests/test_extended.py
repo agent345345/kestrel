@@ -1780,6 +1780,10 @@ class ExtendedEndToEndTests(unittest.TestCase):
             [(chapter["start"], chapter["title"])
              for chapter in payload["chapter_list"]],
             [(0.0, "Intro"), (1.0, "Main")])
+        self.assertEqual(len(payload["video_tracks"]), 1)
+        self.assertEqual(payload["video_tracks"][0]["codec"], "h264")
+        self.assertEqual(len(payload["audio_tracks"]), 1)
+        self.assertTrue(any(track["chapter"] for track in payload["data_tracks"]))
         human = self.run_kestrel("probe", str(chaptered))
         self.assertEqual(human.returncode, 0, human.stderr)
         self.assertIn("chapters", human.stdout)
@@ -3107,6 +3111,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("-map '0:t?'", dry.stdout)
         self.assertIn("-c:t copy", dry.stdout)
 
+        # A recipe convert step goes through build_plan directly, so it must
+        # print and expose the same warnings as a plain convert run.
+        recipe_path = self.tmp / "convert-warning-recipe.json"
+        recipe_out = self.tmp / "convert-warning-recipe.mp4"
+        recipe_path.write_text(json.dumps({
+            "name": "warn",
+            "steps": [{"op": "convert", "input": str(source),
+                       "output": str(recipe_out), "preset": "web"}],
+        }), encoding="utf-8")
+        recipe = self.run_kestrel("recipe", str(recipe_path))
+        self.assertEqual(recipe.returncode, 0, recipe.stderr)
+        self.assertIn("attached file", recipe.stdout)
+        recipe = self.run_kestrel("recipe", str(recipe_path), "--json")
+        self.assertEqual(recipe.returncode, 0, recipe.stderr)
+        steps = json.loads(recipe.stdout)["steps"]
+        self.assertTrue(any("attached file" in item
+                            for item in steps[0].get("warnings", [])), steps)
+
         # trim --reencode goes through the same planner, so its JSON result
         # names the same dropped tracks instead of losing them silently.
         reencoded = self.tmp / "convert-trim.mp4"
@@ -3121,6 +3143,68 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(any("attached file" in item for item in warnings),
                         warnings)
         self.assertEqual(self.probe(reencoded)["subtitle_tracks"], [])
+
+    def test_convert_names_extra_video_and_stale_data_tracks(self):
+        two_video = self.tmp / "convert-two-video.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=1",
+            "-f", "lavfi", "-i", "testsrc=size=160x120:rate=24:duration=1",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-map", "0:v", "-map", "1:v", "-map", "2:a",
+            "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
+            "-b:a", "96k", "-shortest", str(two_video),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        source = self.probe(two_video)
+        self.assertEqual(len(source["video_tracks"]), 2)
+
+        converted = self.tmp / "convert-two-video.mp4"
+        result = self.run_kestrel("convert", str(two_video), "-o",
+                                  str(converted), "--preset", "web", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertTrue(any("2 video tracks" in item for item in warnings),
+                        warnings)
+        self.assertTrue(any("1 will be dropped" in item for item in warnings),
+                        warnings)
+        self.assertEqual(len(self.probe(converted)["video_tracks"]), 1)
+
+        # A chapter track is metadata, not a timed data track: converting a
+        # chaptered, timecoded MP4 keeps the chapters but names the single
+        # stale timecode track it cannot carry.
+        metadata = self.tmp / "convert-data-chapters.txt"
+        metadata.write_text(
+            ";FFMETADATA1\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Intro\n"
+            "[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Main\n",
+            encoding="utf-8")
+        timecoded = self.tmp / "convert-timecode.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-f", "ffmetadata", "-i", str(metadata),
+            "-map", "0", "-map_metadata", "1", "-map_chapters", "1",
+            "-c", "copy", "-timecode", "01:00:00:00", str(timecoded),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        source = self.probe(timecoded)
+        self.assertEqual(source["chapters"], 2)
+        self.assertEqual(sum(1 for track in source["data_tracks"]
+                             if track["chapter"]), 1)
+        self.assertEqual(sum(1 for track in source["data_tracks"]
+                             if not track["chapter"]), 1)
+
+        remuxed = self.tmp / "convert-timecode.mkv"
+        result = self.run_kestrel("convert", str(timecoded), "-o", str(remuxed),
+                                  "--preset", "web", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        data_warnings = [item for item in warnings if "data track" in item]
+        self.assertEqual(len(data_warnings), 1, warnings)
+        self.assertIn("1 data track", data_warnings[0])
+        info = self.probe(remuxed)
+        self.assertEqual(info["chapters"], 2)
+        self.assertEqual(info["data_tracks"], [])
 
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")
@@ -4797,6 +4881,87 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--target-lufs", "-14", "--duration", "0.3")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(implied.exists())
+
+    def test_audio_track_selection_is_explicit(self):
+        multi = self.tmp / "audio-tracks.mka"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=1",
+            "-map", "0:a", "-map", "1:a", "-c:a", "aac", "-b:a", "96k",
+            str(multi),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        tracks = self.probe(multi)["audio_tracks"]
+        self.assertEqual(len(tracks), 2)
+
+        # The first track stays the default, but a multi-track source says so
+        # in its JSON result and on stderr instead of silently choosing one.
+        default = self.tmp / "audio-track-default.m4a"
+        result = self.run_kestrel("audio", str(multi), "-o", str(default),
+                                  "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        warnings = payload.get("warnings", [])
+        self.assertTrue(any("2 audio tracks" in item for item in warnings),
+                        warnings)
+        self.assertIn("2 audio tracks", result.stderr)
+
+        dry = self.run_kestrel("audio", str(multi), "-o",
+                               str(self.tmp / "audio-track-dry.m4a"),
+                               "--track", "2", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("-map 0:a:1", dry.stdout)
+
+        # The audio preset of `convert` has the same limit and says so; the
+        # dedicated `audio --track` path is the way to pick the other track.
+        converted = self.tmp / "audio-track-convert.m4a"
+        result = self.run_kestrel("convert", str(multi), "-o", str(converted),
+                                  "--preset", "audio", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertTrue(any("audio --track" in item for item in warnings),
+                        warnings)
+
+        def pcm_md5(path: Path, track: int = 0) -> str:
+            decoded = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-i", str(path), "-map", f"0:a:{track}", "-c:a", "pcm_s16le",
+                "-f", "md5", "-",
+            ], capture_output=True, text=True)
+            self.assertEqual(decoded.returncode, 0, decoded.stderr)
+            return decoded.stdout.strip()
+
+        # A lossless extraction of track 2 must decode to exactly the same
+        # samples as asking the engine for stream 1 directly.
+        second = self.tmp / "audio-track-second.flac"
+        result = self.run_kestrel("audio", str(multi), "-o", str(second),
+                                  "--codec", "flac", "--track", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("warnings", json.loads(result.stdout))
+        first = self.tmp / "audio-track-first.flac"
+        result = self.run_kestrel("audio", str(multi), "-o", str(first),
+                                  "--codec", "flac", "--track", "1", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        direct = self.tmp / "audio-track-direct.flac"
+        extracted = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(multi), "-map", "0:a:1", "-c:a", "flac", str(direct),
+        ], capture_output=True, text=True)
+        self.assertEqual(extracted.returncode, 0, extracted.stderr)
+        self.assertEqual(pcm_md5(second), pcm_md5(direct))
+        self.assertNotEqual(pcm_md5(first), pcm_md5(second))
+
+        # Out-of-range and zero track numbers are clean refusals, not an
+        # engine failure after the output path was created.
+        for value, needle in (("3", "there is no track 3"), ("0", "starting at 1")):
+            missing = self.tmp / f"audio-track-{value}.m4a"
+            result = self.run_kestrel("audio", str(multi), "-o", str(missing),
+                                      "--track", value)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(needle, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(missing.exists())
 
     def test_audio_rejects_impossible_options(self):
         base = self.tmp / "audio-invalid"

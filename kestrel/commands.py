@@ -1181,6 +1181,7 @@ class AudioOptions:
     target_lufs: float = -16.0
     channels: int | None = None
     sample_rate: int | None = None
+    track: int | None = None
     start: str | None = None
     end: str | None = None
     duration: str | None = None
@@ -1305,6 +1306,10 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
 def audio(engine: Engine, opts: AudioOptions, palette: Palette,
           probe_info: dict | None = None) -> int:
     _validate_multi_output(opts.inputs, opts.output, opts.output_is_dir)
+    if opts.track is not None:
+        if isinstance(opts.track, bool) or not isinstance(opts.track, int) or opts.track < 1:
+            raise KestrelError("--track needs a track number starting at 1",
+                              "use --track 1 for the first audio track")
     suffix, codec, bitrate = _audio_settings(opts)
     if not engine.has_encoder(codec):
         raise KestrelError(f"this engine has no {codec} audio encoder",
@@ -1316,6 +1321,19 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
         info = _input_info(engine, input_path, probe_info if single else None)
         if not info.get("audio"):
             raise KestrelError(f"{input_path.name} has no audio track", "try a different input file")
+        tracks = info.get("audio_tracks")
+        count = len(tracks) if isinstance(tracks, list) and tracks else 1
+        track = opts.track if opts.track is not None else 1
+        if track > count:
+            raise KestrelError(
+                f"{input_path.name} has {count} audio track{'s' if count != 1 else ''}; "
+                f"there is no track {track}",
+                f"choose --track 1" + (f" to {count}" if count > 1 else ""))
+        warnings: list[str] = []
+        if count > 1 and opts.track is None:
+            warnings.append(
+                f"{input_path.name} has {count} audio tracks; extracting track 1 "
+                "(use --track to choose another)")
         output = _available_output(
             _output_path(input_path, opts.output, suffix, "", opts.output_is_dir),
             input_path, used_outputs)
@@ -1353,7 +1371,7 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
                 args += ["-ss", f"{start:.6f}"]
             if duration is not None:
                 args += ["-t", f"{duration:.6f}"]
-        args += ["-vn", "-map", "0:a:0", "-c:a", codec]
+        args += ["-vn", "-map", f"0:a:{track - 1}", "-c:a", codec]
         if file_bitrate:
             args += ["-b:a", file_bitrate]
         af: list[str] = []
@@ -1368,16 +1386,26 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
             args += ["-ac", str(opts.channels)]
         args += ["-map_metadata", "0", str(output)]
         total_us = _duration_us(info, start, duration)
+        if warnings and not opts.quiet:
+            stream = sys.stderr if opts.json else sys.stdout
+            for message in warnings:
+                print(palette.amber(f"  warning: {message}"), file=stream)
         if opts.dry_run:
             if not opts.json and not opts.quiet:
                 print(shell_join(engine.build_command(args)))
-            results.append({"dry_run": True, "output": str(output), "command": engine.build_command(args)})
+            planned = {"dry_run": True, "output": str(output),
+                       "command": engine.build_command(args)}
+            if warnings:
+                planned["warnings"] = warnings
+            results.append(planned)
             continue
         _atomic_run(engine, args, output, total_us, palette, opts.force,
                     "none" if opts.quiet or opts.json else opts.progress)
         result = {"input": str(input_path), "output": str(output),
                   "size": output.stat().st_size, "size_human": human_bytes(output.stat().st_size),
                   "codec": codec, "normalized": opts.normalize}
+        if warnings:
+            result["warnings"] = warnings
         results.append(result)
         if not opts.json and not opts.quiet:
             note = " · loudness-normalised" if opts.normalize else ""
