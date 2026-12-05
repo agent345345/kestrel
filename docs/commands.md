@@ -324,7 +324,11 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 Stream copy by default: fast and lossless, but a cut can only begin at a
 keyframe. The output starts at the keyframe at or before `--start`, so it may
 include up to one keyframe interval of extra material before the requested
-point; `--end` and `--duration` still stop at the requested end. Audio-only
+point; `--end` and `--duration` still stop at the requested end. When that
+pre-roll makes the cut longer than requested, Kestrel says so, naming the
+requested and actual lengths; `--json` adds `duration`,
+`requested_duration`, `preroll` and `warnings`. Use `--reencode` when the cut
+must start exactly at `--start`. Audio-only
 files seek after the input instead, so Ogg and Opus cuts land inside the
 requested window instead of at a coarse page boundary; audio cuts are still
 packet-aligned, so their length can differ by one or two frames. FLAC

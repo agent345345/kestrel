@@ -2599,6 +2599,39 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertGreater(duration, 0.2)
         self.assertLess(duration, 0.5)
 
+    def test_trim_copy_reports_keyframe_preroll_and_reencode_is_exact(self):
+        sparse = self.sparse_clip("preroll-trim.mp4")
+        out = self.tmp / "preroll-cut.mp4"
+        result = self.run_kestrel("trim", str(sparse), "-o", str(out),
+                                  "--start", "1", "--duration", "0.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        combined = result.stdout + result.stderr
+        self.assertIn("earlier keyframe", combined)
+        self.assertIn("--reencode", combined)
+        self.assertGreater(self.probe(out)["duration"], 1.4)
+
+        # JSON callers get the same warning, plus the actual and requested
+        # lengths, instead of having to diff the file themselves.
+        json_out = self.tmp / "preroll-cut-json.mp4"
+        result = self.run_kestrel("trim", str(sparse), "-o", str(json_out),
+                                  "--start", "1", "--duration", "0.5", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertAlmostEqual(payload["requested_duration"], 0.5, delta=0.01)
+        self.assertGreater(payload["duration"], 1.4)
+        self.assertGreater(payload["preroll"], 0.9)
+        self.assertTrue(payload["warnings"], payload)
+        self.assertIn("keyframe", payload["warnings"][0])
+
+        # --reencode is the exact path, so it must not carry the warning.
+        exact = self.tmp / "preroll-exact.mp4"
+        result = self.run_kestrel("trim", str(sparse), "-o", str(exact),
+                                  "--start", "1", "--duration", "0.5",
+                                  "--reencode", "--preset", "web")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("earlier keyframe", result.stdout + result.stderr)
+        self.assertAlmostEqual(self.probe(exact)["duration"], 0.5, delta=0.1)
+
     def test_trim_copy_without_start_keeps_the_first_frame(self):
         out = self.tmp / "cut-duration.mp4"
         result = self.run_kestrel("trim", str(self.sample), "-o", str(out),

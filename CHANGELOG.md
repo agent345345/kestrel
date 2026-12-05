@@ -607,12 +607,14 @@ FFmpeg 7.0.2 engine.
   instead of logging a server error. Recipe JSON with such an integer is
   refused with a clear "number that is too large" message, and probe metadata
   with one is reported as malformed instead of escaping as a raw parser error.
-- `trim` stream copy no longer forces `-avoid_negative_ts make_zero`. With a
-  nonzero `--start` that setting exposed the decoder's keyframe pre-roll and
-  could stretch a requested `--duration` into the rest of the clip; with
-  `-t` before the input it could drop the first frame and pad the cut. The
-  muxer keeps its default edit list, so cuts start at the requested frame and
-  respect `--duration`.
+- `trim` stream copy uses `-to` for the end, so a cut stops at the requested
+  end even when the seek lands on an earlier keyframe. The pre-roll is kept
+  with normalised timestamps rather than leaving MP4 with hidden negative
+  packets or Matroska with a stretched file. When that extra material makes
+  the cut longer than requested, Kestrel now warns with the requested and
+  actual lengths and suggests `--reencode`; `--json` reports `duration`,
+  `requested_duration`, `preroll` and `warnings`. `--reencode` starts exactly
+  at `--start`.
 - `--speed` now adjusts size and bitrate targets to the shortened output, and
   a `--duration` longer than the source no longer inflates the budget window.
   An audio target that would need more than 1536 kbit/s is refused. Progress

@@ -276,6 +276,39 @@ def _is_attached_pic(stream: dict) -> bool:
             if isinstance(disposition, dict) else False)
 
 
+def _trim_copy_report(engine: Engine, output: Path, requested: float,
+                      start: float, info: dict) -> dict:
+    """Describe how a keyframe-aligned cut compared with the request.
+
+    A stream-copy seek can only begin at a keyframe, so a cut may include
+    picture from before --start. This used to be visible only in the output
+    duration. Report it explicitly, and keep the JSON result machine-readable.
+    """
+    if not start or requested <= 0 or not has_real_video(info):
+        return {}
+    try:
+        made = summarize(engine, output)
+    except KestrelError:
+        # The copy itself succeeded. A failed follow-up probe should not turn
+        # that success into an error; it only means the comparison is unknown.
+        return {}
+    actual = made.get("duration")
+    if (not isinstance(actual, (int, float)) or isinstance(actual, bool)
+            or not math.isfinite(actual)):
+        return {}
+    actual = float(actual)
+    result: dict = {"duration": round(actual, 6),
+                    "requested_duration": round(requested, 6)}
+    preroll = actual - requested
+    if preroll > 0.15:
+        result["preroll"] = round(preroll, 6)
+        result["warnings"] = [
+            f"stream copy starts at an earlier keyframe, so this cut runs "
+            f"{actual:.2f}s instead of {requested:.2f}s; pass --reencode "
+            "for an exact cut"]
+    return result
+
+
 def _window_stream_map(engine: Engine, path: Path,
                        keep_cover: bool = True,
                        keep_attachments: bool = False) -> list[str]:
@@ -555,6 +588,13 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
         size = output.stat().st_size if output.exists() else 0
         result = {"input": str(input_path), "output": str(output), "size": size,
                   "size_human": human_bytes(size), "copy": True}
+        report = _trim_copy_report(engine, output, total_us / 1_000_000,
+                                   start, info)
+        result.update(report)
+        for message in report.get("warnings", ()):
+            if not opts.quiet:
+                stream = sys.stderr if opts.json else sys.stdout
+                print(f"  {palette.amber('warning:')} {message}", file=stream)
         results.append(result)
         if not opts.json and not opts.quiet:
             print(f"  {palette.green('✓')} {output.name}  {human_bytes(size)}  {palette.dim('stream copy')}")
