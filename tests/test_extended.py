@@ -5087,6 +5087,46 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertGreater(self.bright_pixel_count(burned, 0.35), 20)
         self.assertLess(self.bright_pixel_count(burned, 0.5), 20)
 
+    def test_speed_preserves_every_frame_and_target_sizing_agrees(self):
+        source_frames = self.probe(self.sample)["video"]["frames"]
+        self.assertTrue(source_frames)
+
+        preserved = self.tmp / "speed-preserved.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(preserved), "--preset", "web",
+                                  "--speed", "2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        kept = self.probe(preserved)
+        # A 2x clip must keep all its frames with new timestamps. The default
+        # FFmpeg vsync guessed 25 fps and threw every other frame away.
+        self.assertEqual(kept["video"]["frames"], source_frames)
+        self.assertGreater(kept["video"]["fps"], 40)
+        self.assertAlmostEqual(kept["duration"], 0.5, delta=0.1)
+
+        # --fps is the final rate, so it belongs after the speed transform:
+        # 24 source fps at 2x is 48, but --fps 12 asks for a 12 fps result.
+        explicit = self.tmp / "speed-explicit-fps.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(explicit), "--preset", "web",
+                                  "--speed", "2", "--fps", "12")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(explicit)["video"]["fps"], 12.0)
+
+        # Two-pass target sizing built its commands separately and used to
+        # fail with "Nothing was written" because pass 1 and pass 2 guessed
+        # different time bases. Both passes now share the VFR policy.
+        sized = self.tmp / "speed-sized.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(sized),
+                                  "--preset", "web", "--start", "0.2",
+                                  "--duration", "0.6", "--speed", "2",
+                                  "--target-size", "30K")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Nothing was written", result.stderr)
+        self.assertTrue(sized.is_file())
+        sized_info = self.probe(sized)
+        self.assertGreaterEqual(sized_info["video"]["frames"], 12)
+        self.assertAlmostEqual(sized_info["duration"], 0.3, delta=0.1)
+
     def test_burn_aligns_subtitles_with_a_trimmed_window(self):
         subtitles = self.tmp / "window.srt"
         subtitles.write_text(

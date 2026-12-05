@@ -262,8 +262,6 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
                 parts.append(f"crop={w}:{h}")
         else:
             parts.append(f"scale={w}:{h}:flags=lanczos")
-    if fps:
-        parts.append(f"fps={fps:g}")
     if opts.rotate:
         if opts.rotate == 90:
             parts.append("transpose=1")
@@ -305,6 +303,11 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
         # timeline, so a cue at 0.6 s must be drawn before setpts turns it
         # into 0.3 s. Reversing the order leaves cues at their old times.
         parts.append(f"setpts=PTS/{opts.speed:g}")
+    if fps:
+        # --fps names the final output rate, which is independent of how
+        # much --speed retimed the source. Keeping this after setpts means
+        # --fps 24 --speed 2 delivers 24 fps rather than 48.
+        parts.append(f"fps={fps:g}")
     if parts:
         return ",".join(parts)
     return None
@@ -1172,6 +1175,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     "timeline, so they will be dropped")
         else:
             args += ["-map_chapters", "-1" if start or duration is not None else "0"]
+    if speed_changed:
+        args += ["-fps_mode", "vfr"]
     for item in (opts.metadata or []):
         args += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
@@ -1275,6 +1280,8 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
         common += ["-preset", preset.encoder_preset]
     if preset.pix_fmt:
         common += ["-pix_fmt", preset.pix_fmt]
+    if opts.speed and opts.speed != 1.0:
+        common += ["-fps_mode", "vfr"]
     if opts.two_pass or target_bytes is not None:
         first = [*common, "-pass", "1", "-an", "-f", "null", os.devnull]
         second = [*common, "-pass", "2"]

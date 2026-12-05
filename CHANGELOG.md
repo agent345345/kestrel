@@ -617,8 +617,14 @@ FFmpeg 7.0.2 engine.
   a `--duration` longer than the source no longer inflates the budget window.
   An audio target that would need more than 1536 kbit/s is refused. Progress
   now tracks the shortened output instead of stopping at 1/speed of the bar.
-  Burned subtitles are now drawn before `setpts`, so cues move with the retimed
-  picture instead of staying at their source times. Copied subtitle tracks are
+  `--speed` also keeps every source frame now: FFmpeg's default frame-rate
+  guess had been discarding half the frames of a 2x clip (and duplicating
+  frames for slow motion). `--fps` is applied after the retime as the final
+  output rate, and two-pass size targets share the same variable-timestamp
+  policy instead of failing with "Nothing was written" when combined with
+  `--speed`. Burned subtitles are now drawn before `setpts`, so cues move with
+  the retimed picture instead of staying at their source times. Copied
+  subtitle tracks are
   dropped with a warning because they cannot be retimed and used to stretch the
   output; `--burn-subtitles` keeps them. Chapter markers are dropped with a
   warning in video and audio conversions instead of being copied stale.
