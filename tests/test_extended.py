@@ -4443,6 +4443,56 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(info["audio_tracks"][0]["disposition"], "default")
         self.assertEqual(info["subtitle_tracks"][0]["disposition"], "forced")
 
+    def test_concat_refuses_mismatched_track_titles(self):
+        tagged = {}
+        for name, title in (("english", "English commentary"),
+                            ("spanish", "Spanish commentary")):
+            path = self.tmp / f"title-{name}.mkv"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(self.sample), "-map", "0", "-c", "copy",
+                "-metadata:s:a:0", "language=eng",
+                "-metadata:s:a:0", f"title={title}",
+                "-disposition:a:0", "default", str(path),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            info = self.probe(path)
+            self.assertEqual(info["audio_tracks"][0]["title"], title)
+            self.assertEqual(info["audio_tracks"][0]["disposition"], "default")
+            tagged[name] = path
+
+        # The demuxer path labels every segment with the first clip's title.
+        refused = self.run_kestrel(
+            "concat", str(tagged["english"]), str(tagged["spanish"]),
+            "-o", str(self.tmp / "title-joined.mkv"), "--dry-run")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("title 'Spanish commentary' vs 'English commentary'",
+                      refused.stderr)
+        self.assertIn("--strip-metadata", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+
+        # The filter path creates one fresh track, so it must not apply one
+        # clip's title to the whole join either.
+        reencode = self.run_kestrel(
+            "concat", str(tagged["english"]), str(tagged["spanish"]),
+            "-o", str(self.tmp / "title-reencoded.mkv"), "--reencode",
+            "--dry-run")
+        self.assertEqual(reencode.returncode, 2, reencode.stderr)
+        self.assertIn("different audio track label", reencode.stderr)
+        self.assertIn("--strip-metadata", reencode.stderr)
+
+        # Matching labels survive a re-encode instead of being dropped.
+        joined = self.tmp / "title-matching.mkv"
+        result = self.run_kestrel(
+            "concat", str(tagged["english"]), str(tagged["english"]),
+            "-o", str(joined), "--reencode")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(joined)
+        self.assertEqual(info["audio_tracks"][0]["language"], "eng")
+        self.assertEqual(info["audio_tracks"][0]["title"],
+                         "English commentary")
+        self.assertEqual(info["audio_tracks"][0]["disposition"], "default")
+
     def test_concat_stream_copy_checks_channel_layout(self):
         first = self.tmp / "layout-51.wav"
         second = self.tmp / "layout-51-side.wav"

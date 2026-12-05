@@ -196,10 +196,15 @@ def _layout_entry(stream: dict) -> dict:
     tags = stream.get("tags")
     tags = tags if isinstance(tags, dict) else {}
     language = _text(tags.get("language"))
+    title = _text(tags.get("title"))
     # Stream tags are not merged by concat: the first clip's label would be
-    # applied to every segment. Normalise the tag so the layout comparison can
+    # applied to every segment. Normalise the tags so the layout comparison can
     # refuse two differently labelled tracks unless metadata is stripped.
-    entry["language"] = language.strip().lower() or None if language else None
+    language = language.strip().lower() if language else ""
+    # "und" is FFmpeg's explicit way of saying the language is unknown, so it
+    # is equivalent to an absent tag when two tracks are compared.
+    entry["language"] = None if language in ("", "und", "unknown") else language
+    entry["title"] = title.strip() or None if title else None
     entry["disposition"] = _disposition(stream)
     if kind == "video":
         disposition = stream.get("disposition")

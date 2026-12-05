@@ -1503,7 +1503,7 @@ def _layout_difference(expected: list[dict], actual: list[dict],
         keys: set[str] = set()
         for key in ("type", "codec", "width", "height", "pix_fmt", "fps",
                     "rotation", "sample_rate", "channels", "layout",
-                    "language", "disposition"):
+                    "language", "title", "disposition"):
             if key in ignored:
                 continue
             if key in first or key in other:
@@ -1521,6 +1521,44 @@ def _layout_track_counts(layout: list[dict]) -> dict[str, int]:
         kind = str(entry.get("type") or "?")
         counts[kind] = counts.get(kind, 0) + 1
     return counts
+
+
+def _label_mismatch(first: dict, other: dict,
+                    ignore: set[str] | None = None) -> _LayoutMismatch | None:
+    """Compare only the tags and flags that concat cannot merge."""
+    ignored = ignore or set()
+    details = []
+    keys: set[str] = set()
+    for key in ("language", "title", "disposition"):
+        if key in ignored:
+            continue
+        if first.get(key) != other.get(key):
+            details.append(f"{key} {other.get(key)!r} vs {first.get(key)!r}")
+            keys.add(key)
+    return _LayoutMismatch(f"track differs ({', '.join(details)})", keys) if details else None
+
+
+def _layout_metadata_args(layout: list[dict]) -> list[str]:
+    """Carry the reference clip's track labels and flags into a re-encode.
+
+    The concat filter creates fresh streams, so unlike the demuxer path it
+    inherits neither tags nor dispositions. Set them on the mapped outputs.
+    """
+    args: list[str] = []
+    for kind, spec in (("video", "v"), ("audio", "a")):
+        entry = next((item for item in layout
+                      if item.get("type") == kind
+                      and not item.get("attached_pic")), None)
+        if entry is None:
+            continue
+        for key in ("language", "title"):
+            value = entry.get(key)
+            if value:
+                args += [f"-metadata:s:{spec}:0", f"{key}={value}"]
+        flags = entry.get("disposition")
+        if flags:
+            args += [f"-disposition:{spec}:0", str(flags)]
+    return args
 
 
 def _layout_disposition_args(layout: list[dict]) -> list[str]:
@@ -1707,6 +1745,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     "pass --strip-metadata to drop chapters, tags, attachments "
                     "and data tracks before joining")
 
+    reencode_tag_args: list[str] = []
     if opts.reencode:
         # The filter graph carries one video and one audio track. Copying
         # extra tracks is not possible there, so refuse instead of silently
@@ -1732,6 +1771,38 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                     "--reencode keeps one",
                     "remove the extra video tracks first, or stream-copy clips "
                     "that share the same full track layout")
+        # Re-encoding creates one fresh track per kind. Like the stream-copy
+        # path it can only carry one set of labels and flags, so a mismatched
+        # join would mislabel the whole output. Refuse unless the labels are
+        # explicitly stripped, and carry the labels when every clip agrees.
+        if not opts.strip_metadata:
+            reference: list[dict] = []
+            for kind, label in (("video", "video"), ("audio", "audio")):
+                candidates = []
+                for path, layout in zip(inputs, layouts):
+                    entry = next((item for item in layout
+                                  if item.get("type") == kind
+                                  and not item.get("attached_pic")), None)
+                    if entry is not None:
+                        candidates.append((path, entry))
+                if len(candidates) < 2:
+                    if candidates:
+                        reference.append(candidates[0][1])
+                    continue
+                reference.append(candidates[0][1])
+                for path, entry in candidates[1:]:
+                    # A single output track makes default/forced flags
+                    # meaningless; only labels can be misapplied.
+                    difference = _label_mismatch(candidates[0][1], entry,
+                                                 ignore={"disposition"})
+                    if difference:
+                        raise KestrelError(
+                            f"{path.name} has a different {label} track label: "
+                            f"{difference.detail}",
+                            "--reencode creates one fresh track and cannot "
+                            "merge labels or flags; align them, or pass "
+                            "--strip-metadata to drop them")
+            reencode_tag_args = _layout_metadata_args(reference)
 
     if not opts.reencode:
         first = infos[0].get("video") or {}
@@ -1823,11 +1894,12 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         # concat demuxer maps streams by position, so a second audio or
         # subtitle track in only one clip was previously dropped without a
         # word. Require the whole layout to match instead.
-        ignored = {"language", "disposition"} if opts.strip_metadata else None
+        ignored = ({"language", "title", "disposition"}
+                   if opts.strip_metadata else None)
         for path, layout in zip(inputs[1:], layouts[1:]):
             difference = _layout_difference(layouts[0], layout, ignore=ignored)
             if difference:
-                if difference.keys <= {"language", "disposition"}:
+                if difference.keys <= {"language", "title", "disposition"}:
                     hint = ("stream copy keeps the first clip's track labels "
                             "and flags for every segment; align them, or pass "
                             "--strip-metadata to drop them")
@@ -2060,6 +2132,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 args += ["-c:a", acodec]
                 if abitrate:
                     args += ["-b:a", abitrate]
+        args += reencode_tag_args
         if opts.strip_metadata:
             args += ["-map_metadata", "-1", "-map_chapters", "-1"]
         if suffix in (".mp4", ".m4v", ".mov"):

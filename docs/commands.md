@@ -528,14 +528,18 @@ normalise them. It also requires every clip to carry the same tracks in the
 same order. A second audio track or a subtitle track present in only one clip
 is refused, because the concat demuxer maps streams by position and used to
 drop the extra track without a word; clips that share the same extra tracks
-keep them. Track language tags are part of that layout too: the concat demuxer
-labels every segment with the first clip's tags, so joining an English-tagged
-track with a Spanish-tagged one is refused instead of mislabelling half the
-join. Disposition flags such as `default` and `forced` are checked the same
-way. When every input agrees, the join keeps them, so a forced subtitle track
-does not arrive unflagged; when they differ, the join is refused rather than
-applying the first clip's flags to every segment. Pass `--strip-metadata` when
-dropping labels and flags is intentional.
+keep them. Track language tags and titles are part of that layout too: the
+concat demuxer labels every segment with the first clip's tags, so joining an
+English-tagged track with a Spanish-tagged one is refused instead of
+mislabelling half the join. Disposition flags such as `default` and `forced`
+are checked the same way. When every input agrees, the join keeps them, so a
+forced subtitle track does not arrive unflagged and a commentary title is not
+lost; when they differ, the join is refused rather than applying the first
+clip's labels or flags to every segment. `--reencode` follows the same rule
+even though it creates a fresh video and audio track: matching labels and flags
+are carried onto the result, and mismatched ones are refused instead of being
+silently dropped. Pass `--strip-metadata` when dropping labels and flags is
+intentional.
 Matching text subtitle tracks are repackaged for the output
 container when their codec does not fit, as a whole-file `trim` does; a join
 has no window to retime, so this stays safe. An incompatible

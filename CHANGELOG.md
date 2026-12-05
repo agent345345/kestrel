@@ -603,6 +603,11 @@ FFmpeg 7.0.2 engine.
   disagree are refused instead of applying the first clip's flags to every
   segment. `probe --json` now exposes each track's `disposition` string, and
   `--strip-metadata` drops the flags deliberately.
+- `concat` treats track titles like language tags: a join no longer applies
+  the first clip's commentary title to every segment. `--reencode` used to
+  drop language, title and disposition from the result entirely; it now keeps
+  them when the inputs agree and refuses disagreements unless
+  `--strip-metadata` is passed.
 - `concat` stream copy now refuses inputs whose audio channel layouts differ.
   Joining a 5.1 clip with a 5.1(side) clip used to succeed and label the second
   half with the first clip's layout, so those channels played through the wrong
