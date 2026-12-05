@@ -1338,6 +1338,12 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     "add --audio-codec aac (or opus) so the audio size is known, "
                     "pass --no-audio, or use --target-bitrate for the video rate")
             audio_kbps = _parse_bitrate(opts.audio_bitrate or budget_rate, 128.0)
+            # Video conversion keeps every audio track, so the size budget
+            # must reserve every track at that bitrate. Reserving one let a
+            # multi-language source push the file over its cap.
+            audio_tracks = info.get("audio_tracks")
+            if isinstance(audio_tracks, list) and audio_tracks:
+                audio_kbps *= len(audio_tracks)
         else:
             audio_kbps = 0.0
         total_kbps = (target_bytes * 8 / 1000.0) / kept * 0.985
@@ -1416,7 +1422,15 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
         common += ["-pix_fmt", preset.pix_fmt]
     if opts.speed and opts.speed != 1.0:
         common += ["-fps_mode", "vfr"]
-    if opts.two_pass or target_bytes is not None:
+    two_pass = bool(opts.two_pass or target_bytes is not None)
+    if two_pass and not (opts.speed and opts.speed != 1.0):
+        # Frame-sync "auto" can drop or duplicate different frames in the
+        # null first pass and the real muxer. x264 then reads the stats file
+        # out of step and fails near the end with an incomplete MB-tree.
+        # Pass the same timestamps to both passes: AAC priming (and other
+        # negative start times) made ordinary MKVs fail this way.
+        common += ["-fps_mode", "passthrough"]
+    if two_pass:
         first = [*common, "-pass", "1", "-an", "-f", "null", os.devnull]
         second = [*common, "-pass", "2"]
     else:

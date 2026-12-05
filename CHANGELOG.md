@@ -278,6 +278,15 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Two-pass size and bitrate targets could fail near the end with the raw
+  FFmpeg error "Incomplete MB-tree stats file" on ordinary Matroska sources.
+  AAC priming gives such files a slightly negative start, and the null first
+  pass and the real muxer dropped or duplicated different frames, shifting
+  every later statistics entry. Both passes now pass source timestamps
+  through unchanged.
+- A `--target-size` budget reserved the bitrate of one audio track while
+  video conversion kept every track, so a multi-language source could exceed
+  the requested cap. All retained tracks are now budgeted.
 - `compare` now refuses clips with different display rotation before running
   the engine. FFmpeg auto-rotated one input, swapped the dimensions inside the
   filter graph and surfaced a generic "Conversion failed!" hint instead of a

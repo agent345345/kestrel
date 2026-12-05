@@ -180,7 +180,10 @@ Targets need an H.264, HEVC or VP9 preset; AV1, ProRes and hardware encoders
 are refused instead of being quietly replaced with H.264. With `--speed`,
 size and rate targets are computed over the shortened output, so a 2× clip
 needs twice the bitrate for the same file size; an audio budget that would
-need more than 1536 kbit/s is refused.
+need more than 1536 kbit/s is refused. A size target budgets every audio
+track that is kept, not only the first, and both two-pass runs pass source
+timestamps through unchanged so a clip that starts slightly before zero
+(AAC priming in Matroska, for example) keeps its statistics in step.
 `--start` beyond the clip's duration is refused
 instead of producing an empty or full-length file. On audio-only input,
 `--start` is applied after the container read, so Ogg and Opus conversions

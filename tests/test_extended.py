@@ -7014,6 +7014,60 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNone(json.loads(result.stdout).get("audio"))
 
+    def _make_negative_start_target_source(self, tracks: int) -> Path:
+        """A Matroska clip whose AAC priming puts the timeline below zero."""
+        source = self.tmp / f"target-negative-start-{tracks}.mkv"
+        command = [str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                   "-y", "-f", "lavfi",
+                   "-i", "testsrc2=size=320x180:rate=24:duration=5"]
+        for index in range(tracks):
+            command += ["-f", "lavfi",
+                        f"-i", f"sine=frequency={440 + index * 220}:duration=5"]
+        command += ["-map", "0:v"]
+        for index in range(tracks):
+            command += ["-map", f"{index + 1}:a"]
+        command += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+                    "-c:a", "aac", "-b:a", "64k", str(source)]
+        made = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        return source
+
+    def test_target_size_handles_a_negative_start_timeline(self):
+        source = self._make_negative_start_target_source(1)
+        origin = subprocess.run([
+            str(self.engine.probe_path), "-v", "error",
+            "-show_entries", "format=start_time",
+            "-of", "default=nw=1:nk=1", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(origin.returncode, 0, origin.stderr)
+        self.assertLess(float(origin.stdout.strip()), 0,
+                        "fixture no longer starts before zero")
+        out = self.tmp / "target-negative-start.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(out),
+                                  "-p", "web", "--target-size", "400K",
+                                  "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(out.is_file())
+        self.assertNotIn("Incomplete MB-tree", result.stderr)
+        self.assertNotIn("Conversion failed", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_target_size_budgets_every_retained_audio_track(self):
+        source = self._make_negative_start_target_source(2)
+        out = self.tmp / "target-two-audio-tracks.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(out),
+                                  "-p", "web", "--target-size", "500K",
+                                  "--force", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertTrue(payload["target_hit"], payload)
+        # The budget is a total-file cap: one audio track's bitrate for every
+        # track that is kept, not just the first one.
+        self.assertLessEqual(payload["size"], 500 * 1024)
+        info = self.probe(out)
+        self.assertEqual(len(info["audio_tracks"]), 2)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_batch_target_size(self):
         outdir = self.tmp / "batch-sized"
         result = self.run_kestrel("batch", str(self.sample), "-o", str(outdir),
