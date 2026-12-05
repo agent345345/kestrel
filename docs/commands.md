@@ -676,7 +676,10 @@ rebuilt with a warning instead of stopping the watch. A recorded output is only 
 when it resolves inside this output folder and is not one of the watched
 inputs; a stale or edited path is discarded and a safe planned name is chosen.
 Edited sources are re-encoded even
-though an output already exists, as are outputs deleted on disk. An output
+though an output already exists, as are outputs deleted on disk. Change
+detection compares the source's nanosecond modification time and size, not a
+rounded timestamp, so a sync tool that preserves mtimes cannot hide a replaced
+file's new content. An output
 replaced by a folder, pipe or device is reported as an error instead of being
 accepted as a finished encode. Changing the
 preset, quality or size/bitrate target re-encodes files this watch produced; `--force`

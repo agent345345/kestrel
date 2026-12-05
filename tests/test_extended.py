@@ -6975,6 +6975,48 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(seventh.returncode, 0, seventh.stderr)
             self.assertTrue(output.is_file())
 
+    def test_watch_detects_a_replaced_source_with_a_preserved_mtime(self):
+        inbox = self.tmp / "watch-preserved-mtime"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "watch-preserved-mtime-out"
+        output = outdir / "clip.mp4"
+        first = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "--quiet")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue(output.exists())
+        original = clip.stat()
+        entry = json.loads((outdir / ".kestrel-watch.json").read_text())[
+            "processed"][str(clip.resolve())]
+        self.assertEqual(entry["mtime_ns"], original.st_mtime_ns)
+        self.assertEqual(entry["source_size"], original.st_size)
+
+        # Replace the media with a different valid clip but put the old
+        # timestamp back, as a sync tool that preserves mtimes would. The
+        # float mtime alone cannot see this; the recorded size can.
+        replacement = self.tmp / "watch-replacement.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=0.6",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            str(replacement),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        shutil.copyfile(replacement, clip)
+        os.utime(clip, ns=(original.st_atime_ns, original.st_mtime_ns))
+        self.assertEqual(clip.stat().st_mtime_ns, original.st_mtime_ns)
+        self.assertNotEqual(clip.stat().st_size, original.st_size)
+        os.utime(output, ns=(1_000_000_000, 1_000_000_000))
+
+        second = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "--quiet")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertGreater(output.stat().st_mtime_ns, 1_000_000_000)
+        refreshed = json.loads((outdir / ".kestrel-watch.json").read_text())[
+            "processed"][str(clip.resolve())]
+        self.assertEqual(refreshed["source_size"], clip.stat().st_size)
+
     def test_watch_disambiguates_same_stem_inputs(self):
         inbox = self.tmp / "watch-same-stem"
         inbox.mkdir()

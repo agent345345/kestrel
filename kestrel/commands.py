@@ -3020,10 +3020,13 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
             for path in found:
                 key = str(safe_resolve(path))
                 try:
-                    stamp = path.stat().st_mtime
+                    file_stat = path.stat()
                 except OSError:
                     skipped += 1
                     continue
+                stamp = file_stat.st_mtime
+                stamp_ns = file_stat.st_mtime_ns
+                file_size = file_stat.st_size
                 # A continuous watch waits for copies to settle; a one-shot
                 # scan (cron, tests, CI) processes what is already there.
                 if not opts.once and opts.settle > 0 and time.time() - stamp < opts.settle:
@@ -3062,6 +3065,15 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         entry = {}
                         processed.pop(key, None)
                 changed = entry.get("mtime") != stamp
+                if not changed and entry.get("mtime_ns") is not None:
+                    # Batch has always compared nanosecond mtimes and sizes;
+                    # a watch entry used to store only the float mtime, which
+                    # can collide for two writes in the same moment. Older
+                    # entries keep working because the extra fields are
+                    # compared only when present.
+                    changed = entry.get("mtime_ns") != stamp_ns
+                if not changed and entry.get("source_size") is not None:
+                    changed = entry.get("source_size") != file_size
                 owns_output = (bool(output) and entry.get("status") in ("done", "error"))
                 recorded_settings = entry.get("settings")
                 stale = (owns_output and isinstance(recorded_settings, dict)
@@ -3091,7 +3103,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 if (output.exists() and not output.is_dir()
                         and not (opts.force or missing
                                  or (owns_output and (changed or stale)))):
-                    processed[key] = {"mtime": stamp, "status": "exists",
+                    processed[key] = {"mtime": stamp, "mtime_ns": stamp_ns,
+                                      "source_size": file_size, "status": "exists",
                                       "output": str(safe_resolve(output)),
                                       "settings": settings, "generation": generation}
                     skipped += 1
@@ -3129,7 +3142,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                            target_bitrate=None)
                     plan = build_plan(engine, path, chosen, run_opts)
                     result = _execute(engine, plan, run_opts, palette, silent=True)
-                    entry = {"mtime": stamp, "status": "done",
+                    entry = {"mtime": stamp, "mtime_ns": stamp_ns,
+                             "source_size": file_size, "status": "done",
                              "output": str(safe_resolve(output)),
                              "settings": settings, "generation": generation,
                              "size": result.get("size")}
@@ -3159,7 +3173,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         for message in result.get("warnings", []):
                             print(f"  {palette.amber('warning:')} {message}")
                 except KestrelError as exc:
-                    processed[key] = {"mtime": stamp, "status": "error",
+                    processed[key] = {"mtime": stamp, "mtime_ns": stamp_ns,
+                                      "source_size": file_size, "status": "error",
                                       "output": str(safe_resolve(output)),
                                       "settings": settings, "generation": generation,
                                       "error": exc.message, "hint": exc.hint}

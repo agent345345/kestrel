@@ -642,6 +642,10 @@ FFmpeg 7.0.2 engine.
   to bypass the input/output and source protection checks that every typed op
   gets. A deliverable that disappears before the step summary also no longer
   raises a raw `OSError`.
+- `watch` now records the source's nanosecond modification time and size, so
+  a replaced file whose old mtime was preserved by a sync tool is re-encoded.
+  Older watch state without the new fields keeps its previous float-mtime
+  behaviour and is upgraded on the next successful conversion.
 - `convert --burn-subtitles --subtitle-file FILE -o FILE --force` used to
   overwrite the external subtitle input. The output guard now treats the
   subtitle file as a source, and also checks every media input rather than
