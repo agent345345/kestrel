@@ -283,6 +283,11 @@ FFmpeg 7.0.2 engine.
   before encoding with a clean hint naming a text track or `--subtitle-file`.
   `--subtitle-track` also refuses zero, out-of-range and external-file uses
   cleanly instead of ignoring the flag.
+- An external `--subtitle-file` is probed before encoding instead of being fed
+  blindly to the burn filter. PGS/DVD/DVB pictures and text formats libass
+  cannot draw (SAMI) now produce a clean `.srt/.ass/.vtt` hint; previously they
+  failed with `Not yet implemented` or `Error initializing filters`. A corrupt
+  subtitle file gets a burn-specific error rather than an opaque probe message.
 - A time-windowed `audio` extraction or audio-preset `convert` no longer copies
   the source chapter table into the cut. The markers used to keep their old
   timestamps, and an MP4 chapter track could stretch the reported format

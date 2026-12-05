@@ -989,6 +989,26 @@ class PlanTests(unittest.TestCase):
                           probe_info=info)
         self.assertIn(":si=1", plan.commands[0][plan.commands[0].index("-vf") + 1])
 
+    def test_external_burn_refuses_bitmap_codecs(self):
+        from kestrel.convert import ConvertOptions, build_plan
+        from kestrel.probe import summarize
+        fake = self.tmp / "picture.sup"
+        fake.write_bytes(b"PG")
+        info = summarize(self.engine, self.sample)
+        for codec, needle in (("hdmv_pgs_subtitle", "bitmap subtitles"),
+                              ("sami", "libass cannot draw")):
+            opts = ConvertOptions(inputs=[self.sample],
+                                  output=self.tmp / "never-burn.mp4",
+                                  preset="web", burn_subtitles=True,
+                                  subtitle_file=str(fake))
+            with mock.patch("kestrel.convert.summarize",
+                            return_value={"subtitle_tracks": [{"codec": codec}]}):
+                with self.assertRaises(KestrelError) as caught:
+                    build_plan(self.engine, self.sample, presets.get("web"),
+                               opts, probe_info=info)
+            self.assertIn(needle, caught.exception.message)
+            self.assertIn(".srt", caught.exception.hint)
+
     def test_prores_uses_qscale(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "cinema.mov",
@@ -4994,6 +5014,34 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, (extra, result.stderr))
             self.assertIn(needle, result.stderr, extra)
             self.assertNotIn("Traceback", result.stderr, extra)
+
+    def test_external_bitmap_or_unrenderable_subtitles_are_refused(self):
+        sami = self.tmp / "captions.smi"
+        sami.write_text(
+            "<SAMI>\n<BODY>\n<SYNC Start=100><P>Hello</P></SYNC>\n"
+            "<SYNC Start=900><P>&nbsp;</P></SYNC>\n</BODY>\n</SAMI>\n",
+            encoding="utf-8")
+        target = self.tmp / "never-sami.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(target),
+                                  "--preset", "web", "--subtitle-file",
+                                  str(sami), "--json")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("sami subtitles", result.stderr)
+        self.assertIn("libass cannot draw", result.stderr)
+        self.assertIn(".srt", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("Error initializing filters", result.stderr)
+        self.assertFalse(target.exists())
+
+        broken = self.tmp / "broken.sub"
+        broken.write_bytes(b"\x00\x00\x01\xba not really subtitles")
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(target),
+                                  "--preset", "web", "--subtitle-file",
+                                  str(broken))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot burn broken.sub", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(target.exists())
 
     def test_huge_time_component_is_a_clean_error(self):
         result = self.run_kestrel("trim", str(self.sample),

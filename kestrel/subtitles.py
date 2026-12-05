@@ -17,6 +17,17 @@ TEXT_SUBTITLE_CODECS = {
     "subviewer", "subviewer1", "vplayer",
 }
 
+# The `subtitles` filter renders through libass, which accepts the ASS/SSA,
+# SubRip, WebVTT and MP4 timed-text forms but not every text codec FFmpeg can
+# decode. Burning one it cannot open fails with "Error initializing filters";
+# callers refuse those codecs before encoding instead.
+BURNABLE_SUBTITLE_CODECS = {"subrip", "ass", "ssa", "webvtt", "mov_text"}
+
+# Picture subtitles need OCR before a text renderer can draw them.
+BITMAP_SUBTITLE_CODECS = {
+    "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub",
+}
+
 # suffix -> (text codec to transcode into, codecs the container stores as-is)
 SUBTITLE_TARGETS: dict[str, tuple[str | None, set[str]]] = {
     ".mp4": ("mov_text", {"mov_text"}),

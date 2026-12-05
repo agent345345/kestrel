@@ -17,7 +17,12 @@ from .engine import Engine, KestrelError, ensure_dir
 from .presets import Preset
 from .probe import summarize
 from .progress import Reporter
-from .subtitles import TEXT_SUBTITLE_CODECS, subtitle_copy_args
+from .subtitles import (
+    BITMAP_SUBTITLE_CODECS,
+    BURNABLE_SUBTITLE_CODECS,
+    TEXT_SUBTITLE_CODECS,
+    subtitle_copy_args,
+)
 from .util import (
     ATTACHMENT_CONTAINERS,
     CHAPTER_CONTAINERS,
@@ -397,6 +402,33 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if not subtitle_path.is_file():
             raise KestrelError(f"not a subtitle file: {subtitle_path}",
                               "pass an .srt, .ass or .vtt file")
+        try:
+            subtitle_info = summarize(engine, subtitle_path)
+        except KestrelError as exc:
+            raise KestrelError(
+                f"cannot burn {subtitle_path.name}: {exc.message}",
+                "pass a text .srt, .ass/.ssa or .vtt file") from None
+        subtitle_tracks = [
+            track for track in (subtitle_info.get("subtitle_tracks") or [])
+            if isinstance(track, dict)
+        ]
+        if not subtitle_tracks:
+            raise KestrelError(
+                f"{subtitle_path.name} has no subtitle stream to burn",
+                "pass a text .srt, .ass/.ssa or .vtt file")
+        subtitle_codec = str(subtitle_tracks[0].get("codec") or "?")
+        if subtitle_codec not in BURNABLE_SUBTITLE_CODECS:
+            if subtitle_codec in BITMAP_SUBTITLE_CODECS:
+                description = (f"bitmap subtitles ({subtitle_codec})")
+            elif subtitle_codec == "?":
+                description = "subtitles whose codec cannot be read"
+            else:
+                description = (f"{subtitle_codec} subtitles, a text format "
+                               "libass cannot draw")
+            raise KestrelError(
+                f"{subtitle_path.name} has {description}, which the burn "
+                "filter cannot use",
+                "pass a text .srt, .ass/.ssa or .vtt file")
         opts = replace(opts, burn_subtitles=True, subtitle_file=str(subtitle_path))
     if opts.quality not in preset_mod.QUALITY_CHOICES:
         raise KestrelError(f"unknown quality {opts.quality!r}",
@@ -615,22 +647,30 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 "cannot be read",
                 "run `kestrel probe` on the file, or burn a text subtitle file "
                 "with --subtitle-file")
-        if codec not in TEXT_SUBTITLE_CODECS:
+        if codec not in BURNABLE_SUBTITLE_CODECS:
             text_tracks = [
                 str(index + 1) for index, track in enumerate(tracks)
-                if str(track.get("codec") or "") in TEXT_SUBTITLE_CODECS
+                if str(track.get("codec") or "") in BURNABLE_SUBTITLE_CODECS
             ]
             if text_tracks:
                 hint = (f"use --subtitle-track {text_tracks[0]} to burn the "
                         "text track, or pass a text .srt/.ass/.vtt file with "
                         "--subtitle-file")
-            else:
+            elif codec in BITMAP_SUBTITLE_CODECS:
                 hint = ("pass a text .srt/.ass/.vtt file with --subtitle-file; "
                         "bitmap subtitles are pictures and need OCR to become "
                         "text")
+            else:
+                hint = ("pass a text .srt/.ass/.vtt file with --subtitle-file; "
+                        "this subtitle codec cannot be drawn by the burn "
+                        "filter")
+            if codec in BITMAP_SUBTITLE_CODECS:
+                description = f"{codec}, a bitmap subtitle"
+            else:
+                description = f"{codec}, a text format libass cannot draw"
             raise KestrelError(
-                f"{input_path.name} subtitle track {chosen} is {codec}, a "
-                "bitmap subtitle the burn filter cannot draw",
+                f"{input_path.name} subtitle track {chosen} is {description}, "
+                "which the burn filter cannot use",
                 hint)
         if opts.subtitle_track is None and count > 1:
             warnings.append(

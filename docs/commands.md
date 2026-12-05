@@ -189,8 +189,11 @@ store them. `--burn-subtitles` burns the first embedded subtitle track by
 default and says so when there are several; `--subtitle-track N` picks another
 (1-based). Only text subtitles can be burned: choosing a PGS/DVD/DVB bitmap
 track is refused with a hint naming a text track or `--subtitle-file`, instead
-of passing FFmpeg's "Not yet implemented" error through. The flag requires
-`--burn-subtitles` and cannot be combined with `--subtitle-file`. Matroska
+of passing FFmpeg's "Not yet implemented" error through. An external
+`--subtitle-file` is probed the same way: PGS/DVD/DVB pictures, and text
+formats libass cannot draw such as SAMI, are refused before encoding with a
+`.srt/.ass/.vtt` hint. The flag requires `--burn-subtitles` and cannot be
+combined with `--subtitle-file`. Matroska
 output also keeps file
 attachments such as subtitle fonts; other containers warn before dropping
 them. A time-windowed audio-preset conversion drops chapters for the same
