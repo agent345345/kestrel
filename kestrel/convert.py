@@ -239,7 +239,8 @@ def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
 
 
 def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Preset,
-                  opts: ConvertOptions, video: dict) -> str | None:
+                  opts: ConvertOptions, video: dict,
+                  start: float = 0.0) -> str | None:
     parts: list[str] = []
     if opts.tonemap:
         parts.append("zscale=t=linear:npl=100")
@@ -280,8 +281,6 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
     elif opts.flip:
         raise KestrelError("--flip must be h or v",
                           "use h to mirror horizontally or v to flip vertically")
-    if opts.speed and opts.speed != 1.0:
-        parts.append(f"setpts=PTS/{opts.speed:g}")
     if opts.burn_subtitles:
         subtitle_source = opts.subtitle_file or str(opts.inputs[0])
         escaped = (subtitle_source.replace("\\", "\\\\").replace("'", "\\'")
@@ -292,7 +291,20 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
         else:
             # The filter's si option is zero-based among subtitle streams.
             selector = f":si={(opts.subtitle_track or 1) - 1}"
+        if start:
+            # Input seeking rebases the picture to zero but the subtitles
+            # filter still reads cue times from the source timeline, so a
+            # cue at 5.6 s would never meet a two-second window starting at
+            # 5 s. Move the picture forward for the filter, then back.
+            parts.append(f"setpts=PTS+{start:g}/TB")
         parts.append(f"subtitles='{escaped}{selector}'")
+        if start:
+            parts.append(f"setpts=PTS-{start:g}/TB")
+    if opts.speed and opts.speed != 1.0:
+        # Burn first, then retime: the subtitles filter reads the source
+        # timeline, so a cue at 0.6 s must be drawn before setpts turns it
+        # into 0.3 s. Reversing the order leaves cues at their old times.
+        parts.append(f"setpts=PTS/{opts.speed:g}")
     if parts:
         return ",".join(parts)
     return None
@@ -808,16 +820,23 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         else:
             args += ["-map_metadata", "0"]
             windowed = bool(start) or duration is not None
-            if windowed:
+            speed_changed = bool(opts.speed and opts.speed != 1.0)
+            if windowed or speed_changed:
                 # The sound is rebased but the chapter table is not; dropping
                 # it avoids stale markers and a stretched reported duration.
                 args += ["-map_chapters", "-1"]
                 if info.get("chapters"):
                     count = info["chapters"]
-                    warnings.append(
-                        f"{input_path.name} has {count} chapter marker"
-                        f"{'s' if count != 1 else ''}; a time-windowed audio "
-                        "conversion drops them rather than leaving stale timestamps")
+                    if speed_changed:
+                        warnings.append(
+                            f"{input_path.name} has {count} chapter marker"
+                            f"{'s' if count != 1 else ''}; --speed changes "
+                            "their timeline, so they will be dropped")
+                    else:
+                        warnings.append(
+                            f"{input_path.name} has {count} chapter marker"
+                            f"{'s' if count != 1 else ''}; a time-windowed audio "
+                            "conversion drops them rather than leaving stale timestamps")
             elif info.get("chapters") and suffix not in CHAPTER_CONTAINERS:
                 count = info["chapters"]
                 warnings.append(
@@ -920,7 +939,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         width = 720
         if opts.resolution:
             width = _resolution_override(opts.resolution)[0]
-        visual = _video_filter(None, None, preset, opts, video)
+        visual = _video_filter(None, None, preset, opts, video, start=start)
         prefix = f"{visual}," if visual else ""
         if opts.speed and opts.speed != 1.0:
             details.append(("speed", f"{opts.speed:g}×"))
@@ -994,17 +1013,28 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     # of disappearing without a word.
     subtitle_args: list[str] = []
     keep_subtitles = False
+    speed_changed = bool(opts.speed and opts.speed != 1.0)
     if info.get("subtitle_tracks") and not opts.burn_subtitles:
-        try:
-            subtitle_args = subtitle_copy_args(
-                info, suffix, windowed=bool(start or duration is not None))
-        except KestrelError as exc:
-            detail = exc.message
-            if exc.hint:
-                detail += f" ({exc.hint})"
-            warnings.append(f"subtitle tracks will be dropped: {detail}")
+        if speed_changed:
+            count = len(info.get("subtitle_tracks") or []) or int(
+                info.get("subtitles") or 0)
+            warnings.append(
+                f"{input_path.name} has {count} subtitle track"
+                f"{'s' if count != 1 else ''}; --speed changes the timeline "
+                "and copied subtitles would be out of sync, so they will be "
+                "dropped (use --burn-subtitles to draw them into the retimed "
+                "picture)")
         else:
-            keep_subtitles = True
+            try:
+                subtitle_args = subtitle_copy_args(
+                    info, suffix, windowed=bool(start or duration is not None))
+            except KestrelError as exc:
+                detail = exc.message
+                if exc.hint:
+                    detail += f" ({exc.hint})"
+                warnings.append(f"subtitle tracks will be dropped: {detail}")
+            else:
+                keep_subtitles = True
 
     attachment_count = int(info.get("attachments") or 0)
     keep_attachments = attachment_count > 0 and not opts.strip_metadata
@@ -1056,7 +1086,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 dims = None
         elif requested:
             dims = requested
-    vf = _video_filter(dims, opts.fps, preset, opts, video)
+    vf = _video_filter(dims, opts.fps, preset, opts, video, start=start)
     if vf:
         args += ["-vf", vf]
         details.append(("filter", vf))
@@ -1129,10 +1159,19 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         args += ["-map_metadata", "-1", "-map_chapters", "-1"]
     else:
         args += ["-map_metadata", "0"]
-        # A cut changes what every chapter timestamp means. FFmpeg shifts
-        # them but keeps entries that now fall outside the clip, producing
-        # zero-length or out-of-range markers. Drop them instead.
-        args += ["-map_chapters", "-1" if start or duration is not None else "0"]
+        # A cut or speed change alters what every chapter timestamp means.
+        # FFmpeg shifts entries but keeps ones that now fall outside the
+        # clip, producing zero-length or out-of-range markers. Drop them.
+        if speed_changed:
+            args += ["-map_chapters", "-1"]
+            if info.get("chapters"):
+                count = info["chapters"]
+                warnings.append(
+                    f"{input_path.name} has {count} chapter marker"
+                    f"{'s' if count != 1 else ''}; --speed changes their "
+                    "timeline, so they will be dropped")
+        else:
+            args += ["-map_chapters", "-1" if start or duration is not None else "0"]
     for item in (opts.metadata or []):
         args += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
@@ -1198,7 +1237,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                              f"{codec_label}")
         plan = _target_plan(engine, input_path, preset, opts, codec, vf, time_args,
                             duration_s, target_kbps, target_bytes, audio,
-                            bool(start or duration is not None), plan,
+                            bool(start or duration is not None
+                                 or (opts.speed and opts.speed != 1.0)), plan,
                             extra_media_args=extra_media_args)
     return plan
 
@@ -1218,7 +1258,7 @@ def _check_target_codec(codec: str) -> None:
 def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOptions,
                  codec: str, vf: str | None, time_args: list[str], duration_s: float,
                  target_kbps: float, target_bytes: int | None, audio: dict | None,
-                 windowed: bool, base_plan: Plan,
+                 drop_chapters: bool, base_plan: Plan,
                  extra_media_args: list[str] | None = None) -> Plan:
     output = base_plan.output
     suffix = output.suffix.lower()
@@ -1263,7 +1303,7 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
         second += ["-map_metadata", "-1", "-map_chapters", "-1"]
     else:
         second += ["-map_metadata", "0"]
-        second += ["-map_chapters", "-1" if windowed else "0"]
+        second += ["-map_chapters", "-1" if drop_chapters else "0"]
     for item in (opts.metadata or []):
         second += ["-metadata", _metadata_tag(item)]
     faststart = opts.faststart if opts.faststart is not None else preset.faststart

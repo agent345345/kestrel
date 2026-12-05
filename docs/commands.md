@@ -136,6 +136,17 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `-f, --force` | Replace an existing output |
 | `--dry-run`, `--explain`, `--json`, `--quiet`, `--log FILE` | Inspection and output |
 
+`--speed` changes what every timestamp means. Burned subtitles are drawn
+before the picture is retimed, so a cue keeps its place relative to the action.
+Burned subtitles also follow `--start`: input seeking rebases the picture to
+zero while cue times stay on the source timeline, so Kestrel shifts the picture
+forward for the burn filter and back afterwards.
+Copied subtitle tracks cannot be retimed by `setpts`; they would play at their
+old times and can make the output longer than its picture, so they are dropped
+with a warning that points at `--burn-subtitles`. Chapter markers are dropped
+with a warning too, in both video and audio conversions, rather than leaving
+markers that point past the end of the shortened file.
+
 Unknown presets or qualities, CRF values outside the encoder's range,
 malformed bitrates, resolutions outside 16–16384 px and unavailable audio
 encoders are rejected before the engine runs, with a hint rather than an

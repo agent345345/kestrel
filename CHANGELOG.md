@@ -617,6 +617,16 @@ FFmpeg 7.0.2 engine.
   a `--duration` longer than the source no longer inflates the budget window.
   An audio target that would need more than 1536 kbit/s is refused. Progress
   now tracks the shortened output instead of stopping at 1/speed of the bar.
+  Burned subtitles are now drawn before `setpts`, so cues move with the retimed
+  picture instead of staying at their source times. Copied subtitle tracks are
+  dropped with a warning because they cannot be retimed and used to stretch the
+  output; `--burn-subtitles` keeps them. Chapter markers are dropped with a
+  warning in video and audio conversions instead of being copied stale.
+- Burning subtitles with `--start` now lines the cues up with the trimmed
+  window. Input seeking rebased the picture to zero while the burn filter read
+  cue times from the source timeline, so every cue in a trimmed clip was
+  silently missing. External and embedded tracks work, including with
+  `--speed`.
 - Studio now resolves the `auto` preset for each uploaded file instead of
   applying the generic H.264 recipe to everything, so audio uploads stay
   audio and photos stay photos.

@@ -1498,6 +1498,29 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def bright_pixel_count(self, path: Path, at: float) -> int:
+        """Count near-white, low-chroma pixels in one decoded frame.
+
+        Burned subtitle glyphs are neutral white or grey; testsrc2's colour
+        bars are saturated, and heavy compression at 320x180 dims the glyph
+        edges well below 240, so a flat high threshold would see nothing.
+        """
+        frame = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error",
+            "-ss", f"{at:.3f}", "-i", str(path), "-frames:v", "1",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ], capture_output=True)
+        self.assertEqual(frame.returncode, 0, frame.stderr)
+        pixels = frame.stdout
+        count = 0
+        for index in range(0, len(pixels), 3):
+            red, green, blue = (pixels[index], pixels[index + 1],
+                                pixels[index + 2])
+            if (min(red, green, blue) >= 140
+                    and max(red, green, blue) - min(red, green, blue) <= 30):
+                count += 1
+        return count
+
     def first_video_fingerprint(self, path: Path) -> str:
         """Decoded pixels of the first video frame, independent of container."""
         result = subprocess.run([
@@ -1840,6 +1863,19 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                 "--preset", "web", "--quiet")
         self.assertEqual(kept.returncode, 0, kept.stderr)
         self.assertEqual(self.probe(full)["chapters"], 2)
+
+        # --speed changes every chapter timestamp. Copying the table used to
+        # leave markers pointing past the end of the shortened file.
+        for preset, suffix in (("web", ".mkv"), ("audio", ".m4a")):
+            sped = self.tmp / f"chapters-speed-{preset}{suffix}"
+            result = self.run_kestrel("convert", str(chaptered), "-o",
+                                      str(sped), "--preset", preset,
+                                      "--speed", "2", "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            warnings = json.loads(result.stdout).get("warnings", [])
+            self.assertTrue(any("--speed changes their timeline" in item
+                                for item in warnings), warnings)
+            self.assertEqual(self.probe(sped)["chapters"], 0, preset)
 
         stripped = self.tmp / "chapters-stripped.mkv"
         removed = self.run_kestrel("convert", str(chaptered), "-o", str(stripped),
@@ -5014,6 +5050,83 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, (extra, result.stderr))
             self.assertIn(needle, result.stderr, extra)
             self.assertNotIn("Traceback", result.stderr, extra)
+
+    def test_speed_retimes_burned_subtitles_and_drops_copied_ones(self):
+        subtitles = self.tmp / "speed.srt"
+        subtitles.write_text(
+            "1\n00:00:00,600 --> 00:00:00,900\nSPEED\n", encoding="utf-8")
+        source = self.tmp / "speed-subtitles.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(subtitles),
+            "-map", "0", "-map", "1", "-c", "copy", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(len(self.probe(source)["subtitle_tracks"]), 1)
+
+        # Copied subtitles are not retimed by setpts; leaving them would make
+        # the output longer than its picture. Drop them and point at burning.
+        dropped = self.tmp / "speed-dropped.mkv"
+        result = self.run_kestrel("convert", str(source), "-o", str(dropped),
+                                  "--preset", "web", "--speed", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warnings = json.loads(result.stdout).get("warnings", [])
+        self.assertTrue(any("--speed changes the timeline" in item
+                            and "out of sync" in item for item in warnings),
+                        warnings)
+        self.assertEqual(self.probe(dropped)["subtitle_tracks"], [])
+
+        # Burning happens before setpts: the 0.6-0.9 s cue must appear at
+        # 0.3-0.45 s in the sped output, not back at 0.6 s.
+        burned = self.tmp / "speed-burned.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(burned),
+                                  "--preset", "web", "--speed", "2",
+                                  "--burn-subtitles", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(self.bright_pixel_count(burned, 0.1), 20)
+        self.assertGreater(self.bright_pixel_count(burned, 0.35), 20)
+        self.assertLess(self.bright_pixel_count(burned, 0.5), 20)
+
+    def test_burn_aligns_subtitles_with_a_trimmed_window(self):
+        subtitles = self.tmp / "window.srt"
+        subtitles.write_text(
+            "1\n00:00:00,600 --> 00:00:00,900\nWINDOW\n", encoding="utf-8")
+        source = self.tmp / "window-subtitles.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(subtitles),
+            "-map", "0", "-map", "1", "-c", "copy", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        # Input seeking rebases the picture to zero, but the subtitles filter
+        # reads cue times from the source timeline. The 0.6-0.9 s cue must
+        # appear at 0.2-0.5 s in a window starting at 0.4 s, not disappear.
+        for label, extra in (("external", ["--subtitle-file", str(subtitles)]),
+                             ("embedded", [])):
+            trimmed = self.tmp / f"window-burned-{label}.mp4"
+            input_path = self.sample if label == "external" else source
+            result = self.run_kestrel("convert", str(input_path), "-o",
+                                      str(trimmed), "--preset", "web",
+                                      "--start", "0.4", "--duration", "0.5",
+                                      "--burn-subtitles", *extra)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertLess(self.bright_pixel_count(trimmed, 0.1), 20, label)
+            self.assertGreater(self.bright_pixel_count(trimmed, 0.3), 20, label)
+            self.assertLess(self.bright_pixel_count(trimmed, 0.55), 20, label)
+
+        # The same cue plus --speed 2 must land at 0.1-0.25 s: the window
+        # shift happens around the burn, and setpts runs last.
+        sped = self.tmp / "window-burned-speed.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(sped),
+                                  "--preset", "web", "--start", "0.4",
+                                  "--duration", "0.5", "--speed", "2",
+                                  "--burn-subtitles", "--subtitle-file",
+                                  str(subtitles))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(self.bright_pixel_count(sped, 0.05), 20)
+        self.assertGreater(self.bright_pixel_count(sped, 0.15), 20)
+        self.assertLess(self.bright_pixel_count(sped, 0.3), 20)
 
     def test_external_bitmap_or_unrenderable_subtitles_are_refused(self):
         sami = self.tmp / "captions.smi"
