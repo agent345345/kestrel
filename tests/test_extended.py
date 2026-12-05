@@ -1748,6 +1748,22 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(kept.returncode, 0, kept.stderr)
         self.assertEqual(self.probe(full)["chapters"], 2)
 
+        stripped = self.tmp / "chapters-stripped.mkv"
+        removed = self.run_kestrel("convert", str(chaptered), "-o", str(stripped),
+                                   "--preset", "web", "--strip-metadata",
+                                   "--quiet")
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertEqual(self.probe(stripped)["chapters"], 0)
+
+        # A full-file stream copy is a remux, not a cut: it keeps chapters
+        # while dropping the redundant MP4 chapter track that Matroska cannot
+        # hold as a data stream.
+        full_trim = self.tmp / "chapters-trim-full.mkv"
+        kept = self.run_kestrel("trim", str(chaptered), "-o", str(full_trim),
+                                "--quiet")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertEqual(self.probe(full_trim)["chapters"], 2)
+
         windowed = self.tmp / "chapters-window.mkv"
         cut = self.run_kestrel("convert", str(chaptered), "-o", str(windowed),
                                "--start", "0.4", "--duration", "0.3",
@@ -2435,6 +2451,18 @@ class ExtendedEndToEndTests(unittest.TestCase):
         ], capture_output=True, text=True)
         self.assertEqual(packets.returncode, 0, packets.stderr)
         self.assertGreaterEqual(float(packets.stdout.splitlines()[0]), 0.0)
+
+    def test_split_copy_refuses_more_parts_than_keyframes(self):
+        outdir = self.tmp / "too-many-parts"
+        refused = self.run_kestrel("split", str(self.sample), "-o", str(outdir),
+                                   "--every", "0.05", "--quiet")
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("20 parts", refused.stderr)
+        self.assertIn("keyframe", refused.stderr)
+        self.assertIn("enough for at most", refused.stderr)
+        self.assertIn("--reencode", refused.stderr)
+        self.assertNotIn("Traceback", refused.stderr)
+        self.assertFalse(outdir.exists())
 
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")

@@ -662,7 +662,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             args += ["-af", af]
             details.append(("audio filter", af))
         if opts.strip_metadata:
-            args += ["-map_metadata", "-1"]
+            args += ["-map_metadata", "-1", "-map_chapters", "-1"]
         else:
             args += ["-map_metadata", "0"]
         for item in (opts.metadata or []):
@@ -884,7 +884,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             details.append(("audio", f"{acodec}{' @ ' + abitrate if abitrate else ''}"))
 
     if opts.strip_metadata:
-        args += ["-map_metadata", "-1"]
+        args += ["-map_metadata", "-1", "-map_chapters", "-1"]
     else:
         args += ["-map_metadata", "0"]
         # A cut changes what every chapter timestamp means. FFmpeg shifts
@@ -1013,7 +1013,7 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
     else:
         second += ["-an"]
     if opts.strip_metadata:
-        second += ["-map_metadata", "-1"]
+        second += ["-map_metadata", "-1", "-map_chapters", "-1"]
     else:
         second += ["-map_metadata", "0"]
         second += ["-map_chapters", "-1" if windowed else "0"]

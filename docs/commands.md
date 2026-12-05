@@ -267,7 +267,8 @@ include up to one keyframe interval of extra material before the requested
 point; `--end` and `--duration` still stop at the requested end. `--reencode`
 gives frame-accurate boundaries and applies a preset. A cut drops chapter
 markers and MP4's separate chapter track, because their timestamps no longer
-describe the new file. Other data tracks, such as timecode or telemetry, are
+describe the new file; a trim with no window is only a remux and keeps its
+chapters. Other data tracks, such as timecode or telemetry, are
 refused for stream copy instead of being copied with stale timestamps; use
 `--reencode` to rebuild the output from picture and sound. Still
 images are refused because they are not timed clips; use `convert` or `thumb`
@@ -297,14 +298,16 @@ is not created for a request that is already invalid. The final part always
 has a useful length: a tiny trailing remainder is refused with a hint.
 
 Stream copy is the default: fast and lossless, but parts can only begin at
-keyframes. Kestrel snaps each requested boundary to the nearest usable video
-keyframe, so parts stay contiguous — no frame is duplicated or lost — and
-their lengths can differ from the request. If the video does not contain
-enough keyframes to make the requested parts, `split` refuses before writing
-anything and suggests `--reencode`; a clip with a single keyframe at the start
-cannot be divided without transcoding. Parts drop chapter markers and MP4's
-chapter track, and inputs with other data tracks are refused rather than
-carrying stale timestamps. `--reencode` re-encodes each part with `--preset`
+keyframes. Kestrel snaps each requested boundary to the latest usable video
+keyframe at or before it, moving forward to the next keyframe only when the
+clip begins just after zero. Parts stay contiguous — no frame is duplicated
+or lost — so their lengths can differ from the request. If there are more
+requested boundaries than usable keyframes, `split` refuses before writing
+anything and reports how many parts the keyframes can support, suggesting a
+longer `--every`, fewer `--parts` or `--reencode`; a clip with a single
+keyframe at the start cannot be divided without transcoding. Parts drop
+chapter markers and MP4's chapter track, and inputs with other data tracks are
+refused rather than carrying stale timestamps. `--reencode` re-encodes each part with `--preset`
 and `--quality` for frame-accurate boundaries. A non-default preset or quality
 without `--reencode` is refused instead of ignored. The input must be a timed
 video or audio clip with a readable duration; GIFs and still images are

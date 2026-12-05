@@ -239,12 +239,36 @@ class TrimOptions:
     progress: str = "auto"
 
 
+def _chapter_track_indices(streams: list) -> set[int]:
+    """Return stream indices used only to store chapter markers.
+
+    MP4 keeps chapters in an extra ``bin_data`` track whose handler is
+    ``SubtitleHandler``. That track is redundant with FFmpeg's chapter list
+    and cannot be copied into Matroska; dropping it while keeping
+    ``-map_chapters 0`` preserves the chapters themselves.
+    """
+    found: set[int] = set()
+    for stream in streams:
+        if not isinstance(stream, dict) or stream.get("codec_type") != "data":
+            continue
+        tags = stream.get("tags")
+        handler = tags.get("handler_name") if isinstance(tags, dict) else None
+        label = str(handler or "").lower()
+        index = stream.get("index")
+        # QuickTime stores chapters in a 'text' sample-entry data track;
+        # FFmpeg also labels the handler "SubtitleHandler". Accept either so
+        # a file remuxed through another tool is still recognised.
+        chapter_like = (stream.get("codec_tag_string") == "text"
+                        or "subtitle" in label or "chapter" in label)
+        if chapter_like and isinstance(index, int):
+            found.add(index)
+    return found
+
+
 def _window_stream_map(engine: Engine, path: Path) -> list[str]:
     """Map picture, sound and subtitles for a time-window cut.
 
-    MP4 stores chapters as an extra ``bin_data`` track whose handler is
-    ``SubtitleHandler``. Chapters are dropped from a cut, so that track must
-    go too; mapping only A/V/S removes it without a Matroska header failure.
+    The separate MP4 chapter track is removed by selecting stream types.
     Other data tracks carry real information (timecode, telemetry) that a cut
     cannot retime reliably, so refuse them instead of losing them silently.
     """
@@ -252,13 +276,11 @@ def _window_stream_map(engine: Engine, path: Path) -> list[str]:
     streams = doc.get("streams")
     if not isinstance(streams, list):
         streams = []
+    chapters = _chapter_track_indices(streams)
     for stream in streams:
         if not isinstance(stream, dict) or stream.get("codec_type") != "data":
             continue
-        tags = stream.get("tags")
-        handler = tags.get("handler_name") if isinstance(tags, dict) else None
-        label = str(handler or "").lower()
-        if "subtitle" in label or "chapter" in label:
+        if stream.get("index") in chapters:
             continue
         codec = stream.get("codec_name") or "data"
         raise KestrelError(
@@ -266,6 +288,30 @@ def _window_stream_map(engine: Engine, path: Path) -> list[str]:
             "cannot carry",
             "use --reencode to rebuild the output from picture and sound")
     return ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
+
+
+def _full_stream_map(engine: Engine, path: Path) -> list[str]:
+    """Map a whole-file remux, dropping only the redundant chapter track.
+
+    Mapping ``0`` copies the MP4 chapter track as a data stream, which makes
+    Matroska muxing fail even though the chapters themselves could be written
+    as metadata. Select every real stream by index instead.
+    """
+    doc = engine.probe_json(path)
+    streams = doc.get("streams")
+    if not isinstance(streams, list):
+        return ["-map", "0"]
+    chapters = _chapter_track_indices(streams)
+    if not chapters:
+        return ["-map", "0"]
+    args: list[str] = []
+    for stream in streams:
+        if not isinstance(stream, dict):
+            continue
+        index = stream.get("index")
+        if isinstance(index, int) and index not in chapters:
+            args += ["-map", f"0:{index}"]
+    return args or ["-map", "0"]
 
 
 def _stream_copy_problem(info: dict, suffix: str) -> str | None:
@@ -356,7 +402,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 args += _window_stream_map(engine, input_path)
                 args += ["-map_chapters", "-1"]
             else:
-                args += ["-map", "0"]
+                args += _full_stream_map(engine, input_path)
             if start:
                 # A seek starts before --start at the previous keyframe, so
                 # normalise its negative timestamps for every container.
@@ -483,42 +529,57 @@ def _snap_split_windows(windows: list[tuple[float, float]],
                         keyframes: list[float], name: str) -> list[tuple[float, float]]:
     """Turn requested split points into contiguous keyframe-aligned windows.
 
-    A stream copy can only start at a keyframe. Snapping every boundary to the
-    nearest usable keyframe keeps parts joined at an exact frame, with no
-    duplicated pre-roll and no gap. Requested lengths may therefore change.
+    A stream copy can only start at a keyframe. Each requested boundary snaps
+    to the latest usable keyframe at or before it; when the clip starts just
+    after zero, moving forward to the next keyframe is better than slicing off
+    a few milliseconds. Parts remain strictly increasing and contiguous, so
+    together they hold every source frame exactly once.
     """
     total = windows[-1][0] + windows[-1][1]
+    requests = [start for start, _length in windows[1:]]
+    # The opening part already starts at the first keyframe, and a keyframe
+    # too close to either end cannot bound a useful part. Leave those out.
+    base = min(keyframes)
+    inside = sorted({
+        round(value, 6) for value in keyframes
+        if value >= base + 0.04 and value < total - 0.04
+    })
+    if len(inside) < len(requests):
+        if inside:
+            detail = (f"its video has only {len(inside)} keyframe(s) inside "
+                      f"the clip, enough for at most {len(inside) + 1} parts")
+        else:
+            detail = "its video has no keyframes inside the clip"
+        raise KestrelError(
+            f"stream copy cannot split {name} into {len(windows)} parts: {detail}",
+            "use a longer --every or fewer --parts, or add --reencode for "
+            "frame-accurate parts")
     starts = [0.0]
-    for start, _length in windows[1:]:
-        viable = [
-            value for value in keyframes
-            if value > starts[-1] + 1e-6 and value < total - 1e-6
+    previous = -1
+    for position, request in enumerate(requests):
+        remaining = len(requests) - position - 1
+        last = len(inside) - remaining - 1
+        candidates = [
+            (index, value) for index, value in enumerate(inside)
+            if index > previous
+            and index <= last
+            and value >= starts[-1] + 0.04
+            and value <= total - (remaining + 1) * 0.04 + 1e-6
         ]
-        if not viable:
+        if not candidates:
             raise KestrelError(
-                f"stream copy cannot split {name} at {start:g}s: the video "
-                f"has no usable keyframe after {starts[-1]:g}s",
-                "use --reencode for frame-accurate parts, or choose a longer interval")
-        # Pick the keyframe nearest each requested split point. The old
-        # "last keyframe before" rule turned a 6s recording with a 21ms video
-        # start offset into a useless 21ms first part.
-        chosen = min(viable, key=lambda value: (abs(value - start), value))
-        if chosen <= starts[-1] + 1e-6:
-            raise KestrelError(
-                f"stream copy cannot split {name} at {start:g}s: the video "
-                f"has no keyframe between {starts[-1]:g}s and {start:g}s",
-                "use --reencode for frame-accurate parts, or choose a longer interval")
+                f"stream copy cannot split {name}: its keyframes are too "
+                f"close together near {request:g}s to make every requested part",
+                "use fewer --parts, a longer --every, or add --reencode for "
+                "frame-accurate parts")
+        before = [item for item in candidates if item[1] <= request + 1e-6]
+        index, chosen = before[-1] if before else candidates[0]
         starts.append(chosen)
+        previous = index
     snapped: list[tuple[float, float]] = []
     for index, start in enumerate(starts):
         stop = starts[index + 1] if index + 1 < len(starts) else total
-        length = stop - start
-        if length < 0.04:
-            raise KestrelError(
-                f"stream copy cannot split {name}: keyframe spacing leaves "
-                f"only {length:.3f}s for part {index + 1}",
-                "use --reencode for frame-accurate parts, or choose a longer interval")
-        snapped.append((start, length))
+        snapped.append((start, stop - start))
     return snapped
 
 
