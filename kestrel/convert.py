@@ -238,30 +238,40 @@ def _output_for(input_path: Path, preset: Preset, opts: ConvertOptions) -> Path:
     return default_output(input_path, suffix)
 
 
+def _tonemap_filter(video: dict) -> str:
+    """HDR-to-SDR filter chain with explicit input colour metadata.
+
+    zscale needs to know how to read the HDR transfer.  Files often carry the
+    transfer but omit primaries or the matrix; spell out the HDR defaults so
+    the chain works instead of failing with a raw "no path between
+    colorspaces" error.
+    """
+    names = re.compile(r"[a-zA-Z0-9-]+")
+
+    def colour(key: str, fallback: str) -> str:
+        value = str(video.get(key) or "")
+        return value if names.fullmatch(value) else fallback
+
+    return (
+        "zscale="
+        f"tin={colour('color_transfer', 'smpte2084')}:"
+        f"min={colour('color_space', 'bt2020nc')}:"
+        f"pin={colour('color_primaries', 'bt2020')}:"
+        "t=linear:npl=100,"
+        "format=gbrpf32le,"
+        "zscale=p=bt709,"
+        "tonemap=tonemap=hable:desat=0,"
+        "zscale=t=bt709:m=bt709:r=tv,"
+        "format=yuv420p"
+    )
+
+
 def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Preset,
                   opts: ConvertOptions, video: dict,
                   start: float = 0.0) -> str | None:
     parts: list[str] = []
     if opts.tonemap and video.get("hdr") and not video.get("attached_pic"):
-        # zscale needs to know how to read the HDR transfer.  Files often
-        # carry the transfer but omit primaries or the matrix; spell out the
-        # HDR defaults so the chain works instead of failing with a raw
-        # "no path between colorspaces" error.
-        names = re.compile(r"[a-zA-Z0-9-]+")
-        def colour(key: str, fallback: str) -> str:
-            value = str(video.get(key) or "")
-            return value if names.fullmatch(value) else fallback
-        parts.append(
-            "zscale="
-            f"tin={colour('color_transfer', 'smpte2084')}:"
-            f"min={colour('color_space', 'bt2020nc')}:"
-            f"pin={colour('color_primaries', 'bt2020')}:"
-            "t=linear:npl=100")
-        parts.append("format=gbrpf32le")
-        parts.append("zscale=p=bt709")
-        parts.append("tonemap=tonemap=hable:desat=0")
-        parts.append("zscale=t=bt709:m=bt709:r=tv")
-        parts.append("format=yuv420p")
+        parts.append(_tonemap_filter(video))
     if dims:
         w, h = dims
         if preset.aspect and w > 0 and h > 0:

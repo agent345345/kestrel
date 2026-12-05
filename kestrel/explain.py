@@ -91,9 +91,28 @@ VALUE_FLAGS = {
     "-maxrate", "-minrate", "-bufsize", "-gop_size", "-color_primaries",
     "-color_trc", "-colorspace", "-color_range", "-channel_layout", "-sample_fmt",
     "-start_number", "-pattern_type", "-gifflags", "-lavfi", "-filter_script",
-    "-attach", "-disposition", "-bsf", "-bsf:v", "-bsf:a", "-tag:v", "-tag:a",
+    "-filter_complex_script", "-attach", "-disposition", "-bsf", "-bsf:v",
+    "-bsf:a", "-tag", "-tag:v", "-tag:a",
     "-spatial_codecs", "-tile_columns", "-tile_rows", "-pred", "-temporal_unit",
+    # Common options that used to be mistaken for output file names.
+    "-sseof", "-force_key_frames", "-fpsmax", "-enc_time_base", "-map_chapters",
+    "-segment_time", "-segment_format", "-segment_list", "-segment_list_type",
+    "-segment_time_delta", "-segment_times", "-segment_frames",
+    "-reset_timestamps", "-x264opts", "-master_pl_name", "-var_stream_map",
+    "-hls_flags", "-hls_segment_type", "-hls_base_url", "-hls_key_info_file",
+    "-dash_segment_type",
 }
+
+# Stream-qualified spellings such as `-c:v:0`, `-filter:a:1` or
+# `-metadata:s:v` take a value just like their unqualified form.
+STREAM_QUALIFIED_VALUE = re.compile(
+    r"^-(?:c|codec|filter|b|ab|ar|ac|map|metadata|disposition|bsf|tag|frames)"
+    r"(?::[A-Za-z0-9_]+)*$")
+
+
+def _takes_value(flag: str) -> bool:
+    return flag in VALUE_FLAGS or bool(STREAM_QUALIFIED_VALUE.match(flag))
+
 
 BOOLEAN_FLAGS = {
     "-y", "-n", "-hide_banner", "-nostdin", "-nostats", "-stats", "-shortest",
@@ -209,7 +228,7 @@ def parse_argv(argv: list[str]) -> ParsedCommand:
         if token.startswith("-") and token != "-":
             flag = token
             value: str | None = None
-            if flag in VALUE_FLAGS and index + 1 < len(tokens):
+            if _takes_value(flag) and index + 1 < len(tokens):
                 value = tokens[index + 1]
                 index += 2
             else:
@@ -317,7 +336,6 @@ def analyse(argv: list[str]) -> dict:
     summary = ", ".join(parts) + "."
 
     warnings: list[dict[str, str]] = []
-    joined = " ".join(parsed.raw)
 
     filters = bool(last("-filter_complex"))
     video_copy = video_codec == "copy"
@@ -366,10 +384,16 @@ def analyse(argv: list[str]) -> dict:
     if last("-to") and last("-t"):
         warnings.append({"level": "warning", "message": "Both -to and -t were given; the shorter one wins in confusing ways.",
                          "hint": "Use just one of them."})
-    if "loop 1" in joined or (last("-loop") == "1"):
-        if not has("-shortest") and not last("-t"):
-            warnings.append({"level": "danger", "message": "A looped image without -shortest or -t can encode forever.",
-                             "hint": "Add `-shortest` (or a duration) to stop when the audio ends."})
+    # `-loop 1` before an input loops an image; after the last input it is
+    # the GIF muxer's play count and cannot make the encode run forever.
+    last_input = max(parsed.input_positions) if parsed.input_positions else -1
+    looping_image = any(
+        value == "1" and position < last_input
+        for position, (flag, value) in enumerate(parsed.options)
+        if flag == "-loop")
+    if looping_image and not has("-shortest") and not last("-t"):
+        warnings.append({"level": "danger", "message": "A looped image without -shortest or -t can encode forever.",
+                         "hint": "Add `-shortest` (or a duration) to stop when the audio ends."})
     if last("-f") == "rawvideo" and outputs and outputs[-1] in ("-", "/dev/stdout"):
         warnings.append({"level": "tip", "message": "Raw video to stdout is enormous and needs the exact width/height/pix_fmt on the reading side.",
                          "hint": "Consider a compressed codec or a pipe-friendly format like nut/mpegts."})

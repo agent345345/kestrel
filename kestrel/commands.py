@@ -29,6 +29,7 @@ from .convert import (
     _parse_bitrate,
     _resolution_override,
     _time_arg,
+    _tonemap_filter,
     _valid_bitrate,
     _valid_lufs,
     build_plan,
@@ -1126,6 +1127,7 @@ class GifOptions:
     width: int = 720
     colors: int = 256
     loop: int = 0
+    tonemap: bool = False
     force: bool = False
     dry_run: bool = False
     json: bool = False
@@ -1157,6 +1159,18 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
             "use `kestrel thumb` to extract the artwork, or `kestrel audio` "
             "for the sound")
     still = is_still_image(info)
+    video = info.get("video") or {}
+    hdr = bool(video.get("hdr")) and not video.get("attached_pic")
+    if hdr and not opts.tonemap:
+        raise KestrelError(
+            f"{opts.input.name} is HDR; a GIF is an SDR format",
+            "add --tonemap to convert the picture to SDR before making the GIF")
+    warnings: list[str] = []
+    if opts.tonemap and not hdr:
+        warnings.append(
+            f"{opts.input.name} is already SDR; --tonemap has nothing to "
+            "tone-map and is skipped")
+    prefix = f"{_tonemap_filter(video)}," if hdr and opts.tonemap else ""
     if not still and not info.get("duration"):
         raise KestrelError(f"{opts.input.name} has no duration",
                           "GIFs need a video clip; use `kestrel convert` for still images")
@@ -1176,34 +1190,52 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
     if still:
         hold = duration if duration is not None else 1.0
         frames = max(1, int(round(hold * opts.fps)))
+        palettegen = f"palettegen=max_colors={opts.colors}:stats_mode=diff"
+        if opts.colors == 2:
+            # palettegen reserves one slot for transparency by default, and
+            # refuses a two-colour palette when only one slot is left.
+            palettegen += ":reserve_transparent=0"
         vf = (
-            f"tpad=stop_mode=clone:stop_duration={hold:g},fps={opts.fps:g},"
+            f"{prefix}tpad=stop_mode=clone:stop_duration={hold:g},fps={opts.fps:g},"
             f"scale={opts.width}:-1:flags=lanczos,"
-            f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
+            f"split[s0][s1];[s0]{palettegen}[p];"
             "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
         )
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-frames:v", str(frames), "-loop", str(opts.loop), str(output)]
         total_us = int(hold * 1_000_000)
     else:
+        palettegen = f"palettegen=max_colors={opts.colors}:stats_mode=diff"
+        if opts.colors == 2:
+            palettegen += ":reserve_transparent=0"
         vf = (
-            f"fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
-            f"split[s0][s1];[s0]palettegen=max_colors={opts.colors}:stats_mode=diff[p];"
+            f"{prefix}fps={opts.fps:g},scale={opts.width}:-1:flags=lanczos,"
+            f"split[s0][s1];[s0]{palettegen}[p];"
             "[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle"
         )
         args = [*time_args, "-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-loop", str(opts.loop), str(output)]
         total_us = _duration_us(info, start, duration)
+    if warnings and not opts.quiet:
+        stream = sys.stderr if opts.json else sys.stdout
+        for message in warnings:
+            print(palette.amber(f"  warning: {message}"), file=stream)
     if opts.dry_run:
         if not opts.json and not opts.quiet:
             print(shell_join(engine.build_command(args)))
         if opts.json:
-            print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
+            preview = {"dry_run": True, "output": str(output),
+                       "command": engine.build_command(args)}
+            if warnings:
+                preview["warnings"] = list(warnings)
+            print(json.dumps(preview, indent=2))
         return 0
     _atomic_run(engine, args, output, total_us, palette, opts.force,
                 "none" if opts.quiet or opts.json else opts.progress)
     result = {"input": str(opts.input), "output": str(output), "size": output.stat().st_size,
               "size_human": human_bytes(output.stat().st_size), "fps": opts.fps, "width": opts.width}
+    if warnings:
+        result["warnings"] = list(warnings)
     if opts.json:
         print(json.dumps(result, indent=2))
     elif not opts.quiet:
@@ -1224,6 +1256,7 @@ class ThumbOptions:
     every: str | None = None
     width: int = 480
     smart: bool = False
+    tonemap: bool = False
     force: bool = False
     dry_run: bool = False
     json: bool = False
@@ -1286,8 +1319,20 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
     if not info.get("video"):
         raise KestrelError(f"{opts.input.name} has no video track",
                           "thumbnails need a video stream; try `kestrel audio` for sound")
-    artwork = bool((info.get("video") or {}).get("attached_pic"))
+    video = info.get("video") or {}
+    artwork = bool(video.get("attached_pic"))
     still = is_still_image(info) or artwork
+    hdr = bool(video.get("hdr")) and not artwork
+    if hdr and not opts.tonemap:
+        raise KestrelError(
+            f"{opts.input.name} is HDR; a still or contact sheet is SDR",
+            "add --tonemap to convert the picture to SDR first")
+    warnings: list[str] = []
+    if opts.tonemap and not hdr:
+        warnings.append(
+            f"{opts.input.name} is already SDR; --tonemap has nothing to "
+            "tone-map and is skipped")
+    prefix = f"{_tonemap_filter(video)}," if hdr and opts.tonemap else ""
     if still and (opts.grid is not None or opts.every is not None or opts.smart):
         raise KestrelError(
             "contact sheets need a timed clip",
@@ -1367,7 +1412,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         tiled = f"tile={cols}x{rows}"
         if cells < capacity:
             tiled += f":nb_frames={cells}"
-        vf = (f"fps=1/{interval:.6f},scale={opts.width}:-2:flags=lanczos,"
+        vf = (f"{prefix}fps=1/{interval:.6f},scale={opts.width}:-2:flags=lanczos,"
               f"{tiled}:padding=4:margin=4:color=white")
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-frames:v", "1", "-q:v", "3", str(output)]
@@ -1375,7 +1420,7 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
                  else f"{cells}-frame {cols}×{rows} contact sheet")
         total_us = int(duration * 1_000_000) if duration else 0
     elif opts.smart:
-        vf = (f"select='gt(scene,0.30)',scale={opts.width}:-2:flags=lanczos,"
+        vf = (f"{prefix}select='gt(scene,0.30)',scale={opts.width}:-2:flags=lanczos,"
               "tile=3x2:padding=4:margin=4:color=white")
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-frames:v", "1", "-q:v", "3", str(output)]
@@ -1383,7 +1428,8 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         total_us = int(duration * 1_000_000) if duration else 0
     elif still:
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an",
-                "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",
+                "-frames:v", "1",
+                "-vf", f"{prefix}scale={opts.width}:-2:flags=lanczos",
                 "-q:v", "2", str(output)]
         label = "embedded cover art" if artwork else "resized still image"
     else:
@@ -1395,14 +1441,23 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
                 "choose a time inside the clip, or omit --at to use 10% of the duration")
         at = min(at, max(0.0, duration - 0.05)) if duration else at
         args = ["-ss", f"{at:.3f}", "-i", str(opts.input), "-map", "0:v:0", "-an",
-                "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",
+                "-frames:v", "1",
+                "-vf", f"{prefix}scale={opts.width}:-2:flags=lanczos",
                 "-q:v", "2", str(output)]
         label = f"frame at {at:.2f}s"
+    if warnings and not opts.quiet:
+        stream = sys.stderr if opts.json else sys.stdout
+        for message in warnings:
+            print(palette.amber(f"  warning: {message}"), file=stream)
     if opts.dry_run:
         if not opts.json and not opts.quiet:
             print(shell_join(engine.build_command(args)))
         if opts.json:
-            print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
+            preview = {"dry_run": True, "output": str(output),
+                       "command": engine.build_command(args)}
+            if warnings:
+                preview["warnings"] = list(warnings)
+            print(json.dumps(preview, indent=2))
         return 0
     progress = "none" if opts.quiet or opts.json else opts.progress
     if progress == "auto" and not (contact_sheet or opts.smart):
@@ -1423,6 +1478,8 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         _atomic_run(engine, args, output, total_us, palette, opts.force, progress)
     result = {"input": str(opts.input), "output": str(output), "size": output.stat().st_size,
               "size_human": human_bytes(output.stat().st_size), "description": label}
+    if warnings:
+        result["warnings"] = list(warnings)
     if opts.json:
         print(json.dumps(result, indent=2))
     elif not opts.quiet:

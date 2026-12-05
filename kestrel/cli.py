@@ -364,6 +364,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--width", type=int, default=720)
     p.add_argument("--colors", type=int, default=256)
     p.add_argument("--loop", type=int, default=0, help="0 = loop forever")
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert an HDR source to SDR (required for HDR)")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")
@@ -381,6 +383,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--every", type=_time_value, help="seconds between contact-sheet frames (implies --grid)")
     p.add_argument("--width", type=int, default=480, help="tile/frame width")
     p.add_argument("--smart", action="store_true", help="pick scene changes for the contact sheet")
+    p.add_argument("--tonemap", action="store_true",
+                   help="convert an HDR source to SDR (required for HDR)")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")
@@ -619,7 +623,8 @@ def cmd_gif(args) -> int:
         output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         start=args.start, end=args.end, duration=args.duration, fps=args.fps,
-        width=args.width, colors=args.colors, loop=args.loop, force=args.force,
+        width=args.width, colors=args.colors, loop=args.loop,
+        tonemap=args.tonemap, force=args.force,
         dry_run=args.dry_run, json=args.json, quiet=args.quiet, progress=args.progress,
     ), _palette(args))
 
@@ -630,8 +635,9 @@ def cmd_thumb(args) -> int:
         output=expand_user(args.output) if args.output else None,
         output_is_dir=_is_output_dir(args.output),
         at=args.at, grid=args.grid, every=args.every, width=args.width,
-        smart=args.smart, force=args.force, dry_run=args.dry_run,
-        json=args.json, quiet=args.quiet, progress=args.progress,
+        smart=args.smart, tonemap=args.tonemap, force=args.force,
+        dry_run=args.dry_run, json=args.json, quiet=args.quiet,
+        progress=args.progress,
     ), _palette(args))
 
 

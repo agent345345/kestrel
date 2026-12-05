@@ -449,7 +449,9 @@ forever; `--loop 3` plays four times (`-1`…`65535`). Lower `--colors` for
 smaller files. The output must be a `.gif`, and the input must have a video
 track (use `audio` for sound-only files). A start past the end is refused.
 Without `-o`, an existing `.gif` input produces `name-kestrel.gif` rather than
-replacing the source.
+replacing the source. An HDR source is refused because GIF is an SDR format;
+pass `--tonemap` to convert the picture before palette generation. On an
+already-SDR source `--tonemap` warns and is skipped.
 A still image becomes a static GIF held for `--duration` seconds (default 1);
 `--start` and `--end` do not apply to stills. An audio file whose only video
 stream is embedded cover art is refused, pointing at `thumb` to extract the
@@ -482,6 +484,9 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
 - `--smart`: picks scene changes (up to six frames). Cannot be combined with
   `--grid` or `--every`, which choose frames on a fixed schedule. A clip with
   no scene changes reports that clearly and suggests `--grid` or `--at`.
+- An HDR source is refused because stills and contact sheets are SDR; pass
+  `--tonemap` to convert the frames before scaling and tiling. On an
+  already-SDR source `--tonemap` warns and is skipped.
 - `--width` must be between 16 and 3840 pixels. An explicit `-o` needs an
   image extension such as `.jpg`, `.png` or `.webp`. The input must have a
   video track; sound-only files belong to `audio`. A still-image input is
@@ -940,7 +945,11 @@ own `--no-color` and `--verbose` flags are also recognised on either side of
 the command instead of being shown as engine options. A command supplied as
 one quoted string is split with shell-like quoting; an unclosed quote or a
 trailing backslash is refused with a hint to fix the quoting or pass each
-argument separately.
+argument separately. Option values are kept out of the output list, including
+stream-qualified spellings such as `-filter:v:0` and expressions such as
+`-force_key_frames expr:...`. `-loop 1` before an input is reported as a
+looping image warning, while `-loop 1` after the input is understood as the
+GIF play count.
 
 ## engine
 

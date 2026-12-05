@@ -2553,6 +2553,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         stopped = "-loop", "1", "-i", "cover.png", "-shortest", "-i", "song.mp3", "out.mp4"
         self.assertFalse(any("encode forever" in message
                              for message in warnings(*stopped)))
+        gif_loop = warnings("-i", "in.mp4", "-loop", "1", "out.gif")
+        self.assertFalse(any("encode forever" in message
+                             for message in gif_loop), gif_loop)
+
+    def test_explain_keeps_option_values_out_of_the_outputs(self):
+        command = ("-sseof", "-3", "-i", "in.mp4",
+                   "-filter:v:0", "scale=1280:-2",
+                   "-force_key_frames", "expr:gte(t,n_forced*2)",
+                   "-c:v:0", "libx264", "out.mp4")
+        result = self.run_kestrel("explain", "--json", "--", *command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["outputs"], ["out.mp4"])
+        flags = [row["flag"] for row in data["options"]]
+        self.assertIn("-sseof", flags)
+        self.assertIn("-force_key_frames", flags)
+        self.assertIn("-filter:v:0", flags)
+        self.assertNotIn("expr:gte(t,n_forced*2)", data["outputs"])
 
     def test_presets_and_completion(self):
         catalogue = self.run_kestrel("presets", "--json")
@@ -4218,6 +4236,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(sheet.stat().st_size, 500)
 
+    def test_two_colour_gif_works_for_clips_and_stills(self):
+        clip_gif = self.tmp / "two-colour.gif"
+        result = self.run_kestrel("gif", str(self.sample), "-o", str(clip_gif),
+                                  "--duration", "0.3", "--colors", "2",
+                                  "--width", "80", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(clip_gif.stat().st_size, 100)
+        still = self.tmp / "two-colour.png"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(still),
+                                  "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        still_gif = self.tmp / "two-colour-still.gif"
+        result = self.run_kestrel("gif", str(still), "-o", str(still_gif),
+                                  "--duration", "0.2", "--colors", "2",
+                                  "--width", "80", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(still_gif.stat().st_size, 100)
+
     def test_gif_and_thumb_bounds_explain_their_ranges(self):
         cases = (
             (("gif", str(self.sample), "-o", str(self.tmp / "bad.gif"),
@@ -4411,6 +4447,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertTrue(thumb.is_file())
             self.assertGreater(thumb.stat().st_size, 0)
             self.assertEqual(studio.thumbnail(job), thumb)
+        finally:
+            studio.pool.shutdown()
+
+    def test_studio_thumbnail_tonemaps_hdr_sources(self):
+        from kestrel.studio import Job, Studio
+        studio = Studio(self.engine, self.tmp / "studio-hdr")
+        try:
+            hdr = studio.inbox / "hdr.mp4"
+            shutil.copyfile(self.hdr_sample, hdr)
+            job = Job(id="hdr", input=str(hdr), name=hdr.name,
+                      output=str(studio.directory / "hdr-out.mp4"),
+                      preset="web", quality="balanced")
+            with mock.patch.object(self.engine, "run",
+                                   wraps=self.engine.run) as run:
+                thumb = studio.thumbnail(job)
+            self.assertIsNotNone(thumb)
+            self.assertTrue(thumb.is_file())
+            commands = [" ".join(call.args[0]) for call in run.call_args_list]
+            self.assertTrue(commands)
+            self.assertTrue(any("zscale=tin=smpte2084" in command
+                                for command in commands), commands)
         finally:
             studio.pool.shutdown()
 
@@ -5104,6 +5161,45 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertTrue(any("already SDR" in warning
                             for warning in data["warnings"]), data["warnings"])
         self.assertFalse(data["video"]["hdr"])
+
+    def test_gif_and_thumb_require_tonemap_for_hdr(self):
+        hdr = self.hdr_sample
+        self.assertTrue(self.probe(hdr)["video"]["hdr"])
+
+        for command, suffix in (("gif", ".gif"), ("thumb", ".jpg")):
+            refused = self.run_kestrel(
+                command, str(hdr), "-o",
+                str(self.tmp / f"hdr-refused{suffix}"), "--dry-run")
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn("is HDR", refused.stderr)
+            self.assertIn("--tonemap", refused.stderr)
+            self.assertNotIn("Traceback", refused.stderr)
+
+        gif = self.tmp / "hdr-toned.gif"
+        dry = self.run_kestrel("gif", str(hdr), "-o", str(gif),
+                               "--tonemap", "--duration", "0.3", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("zscale=tin=smpte2084", dry.stdout)
+        result = self.run_kestrel("gif", str(hdr), "-o", str(gif),
+                                  "--tonemap", "--duration", "0.3",
+                                  "--width", "80", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreater(gif.stat().st_size, 100)
+
+        sheet = self.tmp / "hdr-sheet.jpg"
+        result = self.run_kestrel("thumb", str(hdr), "-o", str(sheet),
+                                  "--tonemap", "--grid", "2x2",
+                                  "--width", "80", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.probe(sheet).get("video") or {}).get("hdr"))
+
+        warned = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "sdr-toned.jpg"),
+                                  "--tonemap", "--json")
+        self.assertEqual(warned.returncode, 0, warned.stderr)
+        data = json.loads(warned.stdout)
+        self.assertTrue(any("already SDR" in warning
+                            for warning in data["warnings"]), data["warnings"])
 
     def test_hdr_sources_need_tonemap_or_the_hdr_preset(self):
         hdr = self.hdr_sample

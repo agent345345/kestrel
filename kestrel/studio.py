@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import BRAND, __version__
 from .commands import output_suffix
-from .convert import ConvertOptions, _execute, build_plan, resolve_auto
+from .convert import ConvertOptions, _execute, _tonemap_filter, build_plan, resolve_auto
 from .engine import Engine, KestrelError, ensure_dir
 from .presets import PRESETS
 from .probe import summarize
@@ -428,6 +428,18 @@ class Studio:
             return None
         target = cache_dir / f"{uuid.uuid4().hex[:12]}.jpg"
 
+        # An HDR preview must be tone-mapped, or the Studio tile shows washed
+        # out colour that does not represent the source. Probe failures leave
+        # the filter off; the engine call below then reports a normal error.
+        prefix = ""
+        try:
+            info = summarize(self.engine, source)
+        except KestrelError:
+            info = {}
+        video = info.get("video") or {}
+        if video.get("hdr") and not video.get("attached_pic"):
+            prefix = f"{_tonemap_filter(video)},"
+
         def usable() -> bool:
             try:
                 return target.is_file() and target.stat().st_size > 0
@@ -450,8 +462,8 @@ class Studio:
         for index, source_args in enumerate(attempts):
             try:
                 args = [*source_args, "-frames:v", "1",
-                        "-vf", "scale=480:-2:flags=lanczos", "-q:v", "4",
-                        "-y", str(target)]
+                        "-vf", f"{prefix}scale=480:-2:flags=lanczos",
+                        "-q:v", "4", "-y", str(target)]
                 self.engine.run(args, progress=False)
             except KestrelError:
                 if index + 1 == len(attempts):

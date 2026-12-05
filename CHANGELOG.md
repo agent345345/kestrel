@@ -278,6 +278,25 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `explain` used to mistake the value of options such as `-force_key_frames`,
+  `-sseof`, stream-qualified `-filter:v:0` and common HLS/segment settings
+  for an output file name. Those values are now parsed as option values, so
+  the output list and safety checks describe what the command really does.
+  It also no longer warns that `-loop 1` can encode forever when that flag is
+  the GIF muxer's play count rather than an input image loop.
+- `gif --colors 2` used to fail with a raw "Error opening output files:
+  Invalid argument". The palette generator reserves one slot for transparency
+  by default, leaving too few colours; a two-colour GIF now turns that
+  reservation off and writes a real two-colour animation, for clips and still
+  images alike.
+- `gif` and `thumb` used to flatten an HDR source into SDR output without a
+  word, unlike `convert`. They now refuse HDR input with a hint to pass
+  `--tonemap`; that chain runs before palette generation or contact-sheet
+  tiling. `--tonemap` on an SDR source warns and is skipped in normal output,
+  dry-run previews and JSON.
+- Studio thumbnails now tone-map HDR sources before writing the preview tile.
+  Before, the browser showed a washed-out SDR frame even though the job
+  itself kept HDR, so the preview did not represent the file.
 - `--tonemap` on an SDR source used to die inside zscale with a raw
   "no path between colorspaces" error and no output. It now warns that the
   source is already SDR, skips the filter chain and encodes normally. HDR
