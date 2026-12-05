@@ -690,7 +690,8 @@ source keeps the link's own name; if its target sits outside the input tree,
 the output stays beside its siblings instead of reproducing the absolute
 target path. Output
 subdirectories are created automatically. The output folder must differ from
-the folder holding the sources, so a batch can never overwrite its inputs.
+the folder holding the sources, and every planned output is checked against
+every input, so a batch can never overwrite its inputs, even with `--force`.
 With the default `auto` preset, audio-only sources keep an audio name such as
 `song.ogg` instead of being written to a `.mp4` file, and still images keep a
 still-image name such as `photo.jpg` instead of becoming one-frame videos. A

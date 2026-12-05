@@ -2773,11 +2773,20 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     else:
         suffixes = preset.container
     jobs: list[tuple[Path, Path]] = []
+    input_paths = {safe_resolve(path) for path in opts.inputs}
     for input_path, output in zip(opts.inputs,
                                   batch_output_paths(opts.inputs, opts.outdir, suffixes)):
-        if safe_resolve(input_path) == safe_resolve(output):
-            raise KestrelError("output folder would overwrite the source files",
-                              "choose a different -o folder such as ./converted")
+        resolved_output = safe_resolve(output)
+        # An output may only be compared with its own source by accident: one
+        # input can already live inside the output folder, so another input's
+        # planned output can land on it. Check every output against every
+        # source before anything is encoded; --force must never overwrite a
+        # source either.
+        if resolved_output in input_paths:
+            raise KestrelError(
+                f"batch output would overwrite an input file: {output}",
+                "choose an output folder outside the source tree, or rename "
+                "one of the inputs")
         jobs.append((input_path, output))
 
     # A dry run validates the destination but must not create it.

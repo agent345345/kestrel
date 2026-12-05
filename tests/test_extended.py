@@ -5754,6 +5754,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("do not apply to a still image", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_batch_refuses_an_output_that_matches_another_input(self):
+        outdir = self.tmp / "batch-collide-out"
+        (outdir / "a").mkdir(parents=True)
+        (self.tmp / "a").mkdir()
+        first = outdir / "a" / "clip.mp4"
+        second = self.tmp / "a" / "clip.mp4"
+        shutil.copy2(self.sample, first)
+        shutil.copy2(self.sample, second)
+        first_before = first.read_bytes()
+        second_before = second.read_bytes()
+        result = self.run_kestrel(
+            "batch", str(first), str(second), "-o", str(outdir),
+            "--preset", "web", "--force", "-j", "1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("would overwrite an input file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(first.read_bytes(), first_before)
+        self.assertEqual(second.read_bytes(), second_before)
+        self.assertFalse((outdir / "kestrel-batch.json").exists())
+
     def test_batch_refuses_to_overwrite_sources(self):
         folder = self.tmp / "batch-in"
         folder.mkdir()

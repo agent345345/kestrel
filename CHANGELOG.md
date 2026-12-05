@@ -278,6 +278,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch` could overwrite one of its own inputs with another input's output
+  when the first input already lived inside the output folder. Every planned
+  output is now checked against every input, and `--force` cannot bypass that
+  guard.
 - `concat --reencode` silently flattened HDR clips through the default SDR
   preset, unlike `convert`. It now requires `--preset hdr` for HDR input,
   refuses to mix HDR and SDR clips, and refuses the `hdr` preset for all-SDR
