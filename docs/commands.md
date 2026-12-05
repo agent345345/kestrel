@@ -206,8 +206,9 @@ track is refused with a hint naming a text track or `--subtitle-file`, instead
 of passing FFmpeg's "Not yet implemented" error through. An external
 `--subtitle-file` is probed the same way: PGS/DVD/DVB pictures, and text
 formats libass cannot draw such as SAMI, are refused before encoding with a
-`.srt/.ass/.vtt` hint. The flag requires `--burn-subtitles` and cannot be
-combined with `--subtitle-file`. Matroska
+`.srt/.ass/.vtt` hint. An external subtitle file is an input, so the output
+can never name the same path, even with `--force`. The flag requires
+`--burn-subtitles` and cannot be combined with `--subtitle-file`. Matroska
 output also keeps file
 attachments such as subtitle fonts; other containers warn before dropping
 them. A time-windowed audio-preset conversion drops chapters for the same

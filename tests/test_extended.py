@@ -5207,6 +5207,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("input and output are the same file", result.stderr)
 
+    def test_convert_never_overwrites_an_external_subtitle_file(self):
+        captions = self.tmp / "burn-source.mkv"
+        srt = self.tmp / "burn-source.srt"
+        srt.write_text("1\n00:00:00,200 --> 00:00:01,200\nHello\n",
+                       encoding="utf-8")
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(srt), "-c:s", "srt", str(captions),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        before = captions.read_bytes()
+        result = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(captions),
+            "--preset", "web", "--burn-subtitles",
+            "--subtitle-file", str(captions), "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("input and output are the same file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(captions.read_bytes(), before)
+        self.assertEqual(self.probe(captions).get("subtitles"), 1)
+
     def test_default_audio_and_gif_outputs_do_not_replace_inputs(self):
         folder = self.tmp / "default-names"
         folder.mkdir()

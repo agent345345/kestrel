@@ -642,6 +642,11 @@ FFmpeg 7.0.2 engine.
   to bypass the input/output and source protection checks that every typed op
   gets. A deliverable that disappears before the step summary also no longer
   raises a raw `OSError`.
+- `convert --burn-subtitles --subtitle-file FILE -o FILE --force` used to
+  overwrite the external subtitle input. The output guard now treats the
+  subtitle file as a source, and also checks every media input rather than
+  only the first. A finished output that is moved or removed before it can be
+  measured is reported cleanly instead of raising a raw `OSError`.
 - Stream-copy `split` no longer duplicates frames when a source's timeline
   starts before zero. Matroska commonly begins audio 21 ms early for AAC
   priming; keyframe times were absolute while `-ss` is relative to that

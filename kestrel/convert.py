@@ -1372,8 +1372,17 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists",
                           "choose another name with -o, or pass --force to replace it")
-    if safe_resolve(output) == safe_resolve(Path(opts.inputs[0])):
-        raise KestrelError("input and output are the same file", "pick another output name")
+    resolved_output = safe_resolve(output)
+    for source in opts.inputs:
+        if resolved_output == safe_resolve(Path(source)):
+            raise KestrelError("input and output are the same file",
+                              "pick another output name")
+    if opts.subtitle_file:
+        # An external subtitle file is an input too: burning it into the
+        # output must not consume the only copy, even with --force.
+        if resolved_output == safe_resolve(expand_user(opts.subtitle_file)):
+            raise KestrelError("input and output are the same file",
+                              "pick another output name so the subtitle file is kept")
     # A dry run validates the destination but does not create it: previewing
     # must leave the filesystem unchanged.
     ensure_dir(output.parent, create=not opts.dry_run)
@@ -1444,11 +1453,21 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
             except OSError:
                 pass
 
+    try:
+        written = output.stat().st_size
+    except OSError as exc:
+        # The replace succeeded, but another process may have moved or
+        # removed the finished file before it could be measured. Report that
+        # instead of leaking a bare FileNotFoundError traceback.
+        raise KestrelError(
+            f"cannot read the finished output {output}: {exc.strerror or exc}",
+            "the file was moved or removed as the run finished; check the "
+            "output folder") from None
     result = {
         "input": str(opts.inputs[0]) if len(opts.inputs) == 1 else None,
         "output": str(output),
-        "size": output.stat().st_size,
-        "size_human": human_bytes(output.stat().st_size),
+        "size": written,
+        "size_human": human_bytes(written),
         "seconds": round(elapsed, 2),
         "headline": plan.headline,
         "preset": plan.preset_name or opts.preset,
