@@ -2288,6 +2288,59 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(info["video"]["codec"], "theora")
         self.assertEqual(info["audio"]["codec"], "opus")
 
+        # The same Theora source is refused by containers that cannot hold
+        # it, instead of the mp4/ipod/3gp muxers printing a raw tag error.
+        for ext in ("mp4", "m4v", "3gp"):
+            rejected = self.tmp / f"narrow-theora.{ext}"
+            result = self.run_kestrel("trim", str(ogv), "-o", str(rejected),
+                                      "--duration", "0.3")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(f"cannot put theora video in a .{ext} file",
+                          result.stderr)
+            self.assertIn("hint:", result.stderr)
+            self.assertNotIn("Could not find tag", result.stderr)
+            self.assertFalse(rejected.exists())
+
+        # VP8 is valid WebM and must not be refused by the webm policy.
+        vp8 = self.tmp / "narrow-vp8.webm"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "0.8", "-c:v", "libvpx", "-c:a", "libopus",
+            "-f", "webm", str(vp8),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copied = self.tmp / "narrow-vp8-copy.webm"
+        result = self.run_kestrel("trim", str(vp8), "-o", str(copied),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.probe(copied)["video"]["codec"], "vp8")
+
+        # A valid HEVC track plus a valid MP2 track is still not a legal ASF
+        # combination. This slips past the static map, so the engine's raw
+        # "Could not write header" must be translated and the temp removed.
+        hevc = self.tmp / "narrow-hevc.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=256x144:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "0.5", "-c:v", "libx265", "-c:a", "mp2",
+            "-f", "matroska", str(hevc),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        rejected = self.tmp / "narrow-hevc.wmv"
+        result = self.run_kestrel("trim", str(hevc), "-o", str(rejected),
+                                  "--duration", "0.3")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot hold the source codecs", result.stderr)
+        self.assertIn("hint:", result.stderr)
+        self.assertNotIn("Could not write header", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(rejected.exists())
+
         # MXF cannot take MPEG audio even when the video is valid.
         rejected = self.tmp / "narrow-mxf-mp2.mxf"
         result = self.run_kestrel("trim", str(mpeg2), "-o", str(rejected),
@@ -5853,7 +5906,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "-o", str(self.tmp / "container-check.webm"),
                                   "--dry-run")
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("WebM stream copy needs VP9 or AV1 video", result.stderr)
+        self.assertIn("WebM stream copy needs VP8, VP9 or AV1 video", result.stderr)
         self.assertIn("--reencode", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         good = self.run_kestrel("concat", str(self.sample), str(self.sample),
@@ -6536,7 +6589,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("trim", str(self.sample), "-o", str(self.tmp / "cut.webm"),
                                   "--duration", "0.2", "--force")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("WebM stream copy needs VP9", result.stderr)
+        self.assertIn("WebM stream copy needs VP8, VP9 or AV1", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         sound = self.tmp / "sound.m4a"
         result = self.run_kestrel("audio", str(self.sample), "-o", str(sound),

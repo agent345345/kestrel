@@ -334,9 +334,36 @@ _PCM_COPY_CODECS = {
     "pcm_alaw", "pcm_mulaw", "pcm_dvd", "pcm_s8", "pcm_u8",
 }
 
-# Stream-copy codec names (not encoder names) that the narrow muxers accept.
-# Without these checks FFmpeg fails inside the muxer with a raw "Could not
-# write header" or "Unsupported codec id", after creating the output.
+# Stream-copy codec names (not encoder names) that the muxers accept.  These
+# sets were measured against the bundled engine: some muxers take a much
+# narrower set than their extension suggests, and without the checks FFmpeg
+# fails inside the muxer with a raw "Could not write header" or "Unsupported
+# codec id", after creating the output.
+_MP4_VIDEO = {"h264", "hevc", "vp9", "av1", "mpeg4", "mpeg2video", "mjpeg", "vc1"}
+_MP4_AUDIO = {
+    "aac", "alac", "flac", "mp3", "mp2", "ac3", "eac3", "opus", "vorbis",
+    *_PCM_COPY_CODECS,
+}
+_MOV_VIDEO = {
+    "h264", "hevc", "theora", "prores", "mjpeg", "mpeg2video", "mpeg4",
+    "dvvideo", "vc1",
+}
+_MOV_AUDIO = {
+    "aac", "alac", "vorbis", "mp3", "mp2", "ac3", "eac3",
+    *_PCM_COPY_CODECS,
+}
+_WMV_VIDEO = {
+    "h264", "hevc", "vp8", "vp9", "av1", "theora", "prores", "mjpeg",
+    "mpeg2video", "mpeg4", "wmv1", "wmv2", "wmv3", "msmpeg4v2", "msmpeg4",
+}
+_WMV_AUDIO = {
+    "aac", "vorbis", "flac", "mp3", "mp2", "ac3", "eac3",
+    *_PCM_COPY_CODECS,
+}
+_AVI_AUDIO = {
+    "aac", "vorbis", "flac", "mp3", "mp2", "ac3", "eac3",
+    *_PCM_COPY_CODECS,
+}
 STREAM_COPY_CODECS = {
     ".mpg": {"audio": {"mp1", "mp2", "mp3", "ac3", "dts", *_PCM_COPY_CODECS}},
     ".mpeg": {"audio": {"mp1", "mp2", "mp3", "ac3", "dts", *_PCM_COPY_CODECS}},
@@ -345,6 +372,35 @@ STREAM_COPY_CODECS = {
         "video": {"mpeg2video", "dvvideo"},
         "audio": _PCM_COPY_CODECS,
     },
+    ".mp4": {"video": _MP4_VIDEO, "audio": _MP4_AUDIO},
+    ".m4v": {"video": {"h264", "mpeg4"}, "audio": {"aac", "ac3", "alac"}},
+    ".mov": {"video": _MOV_VIDEO, "audio": _MOV_AUDIO},
+    ".wmv": {"video": _WMV_VIDEO, "audio": _WMV_AUDIO},
+    ".flv": {
+        "video": {"h264", "hevc", "vp9", "av1", "flv1", "vp6a", "vp6f"},
+        "audio": {"aac", "mp3"},
+    },
+    ".3gp": {
+        "video": {"h264", "h263", "mpeg4"},
+        "audio": {"aac", "amr_nb", "amr_wb"},
+    },
+    ".avi": {"audio": _AVI_AUDIO},
+}
+
+# Short descriptions are clearer than dumping the full PCM family into an
+# error message.
+STREAM_COPY_HOLDS = {
+    ".mpg": "MPEG audio, AC-3, DTS or PCM sound",
+    ".mpeg": "MPEG audio, AC-3, DTS or PCM sound",
+    ".ogv": "Theora video and Vorbis or Opus audio",
+    ".mxf": "MPEG-2 or DV video and PCM audio",
+    ".mp4": "H.264, HEVC, VP9, AV1 or MPEG video and common audio",
+    ".m4v": "H.264 or MPEG-4 video and AAC, AC-3 or ALAC audio",
+    ".mov": "QuickTime video and common audio, but not Opus",
+    ".wmv": "Windows Media video and common audio, but not Opus",
+    ".flv": "H.264, HEVC, VP9 or AV1 video and AAC or MP3 audio",
+    ".3gp": "H.264, H.263 or MPEG-4 video and AAC or AMR audio",
+    ".avi": "common video and MPEG audio or PCM",
 }
 
 
@@ -355,22 +411,17 @@ def stream_copy_codec_error(video: str | None, audio_codecs: set[str],
     rules = STREAM_COPY_CODECS.get(suffix)
     if rules is None:
         return None
+    holds = STREAM_COPY_HOLDS.get(suffix, "")
     allowed_video = rules.get("video")
     if video and allowed_video is not None and video not in allowed_video:
         return (f"stream copy cannot put {video} video in a {suffix} file "
-                f"(it holds {', '.join(sorted(allowed_video))})")
+                f"({holds})")
     allowed_audio = rules.get("audio")
     if allowed_audio is not None:
         for codec in sorted(audio_codecs):
             if codec not in allowed_audio:
-                if suffix in (".mpg", ".mpeg"):
-                    holds = "MPEG audio, AC-3, DTS or PCM"
-                elif suffix == ".mxf":
-                    holds = "PCM audio"
-                else:
-                    holds = ", ".join(sorted(allowed_audio))
                 return (f"stream copy cannot put {codec} audio in a {suffix} "
-                        f"file (it holds {holds})")
+                        f"file ({holds})")
     return None
 
 

@@ -222,12 +222,18 @@ def _atomic_run(engine: Engine, args: list[str], output: Path, total_us: int,
                 "the output path changed during encoding; check the folder and try again",
             ) from None
         return result
-    except BaseException:
+    except BaseException as exc:
         # Also covers Ctrl-C: never leave a partial .kestrel-*.mp4 behind.
         try:
             tmp.unlink()
         except OSError:
             pass
+        if isinstance(exc, KestrelError):
+            friendly = _muxer_error(exc.message, exc.log, output.suffix)
+            if friendly:
+                raise KestrelError(friendly,
+                                   _stream_copy_hint(output.suffix),
+                                   log=exc.log) from None
         raise
 
 
@@ -439,8 +445,8 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
         if allowed is not None and audio and audio not in allowed:
             return f"stream copy cannot put {audio} audio in a {suffix} file"
     if suffix == ".webm":
-        if video and video not in ("vp9", "av1"):
-            return f"WebM stream copy needs VP9 or AV1 video, not {video}"
+        if video and video not in ("vp8", "vp9", "av1"):
+            return f"WebM stream copy needs VP8, VP9 or AV1 video, not {video}"
         if audio and audio not in ("opus", "vorbis"):
             return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
     audio_codecs = {str(track.get("codec")) for track in
@@ -480,6 +486,40 @@ def _stream_copy_hint(suffix: str) -> str:
                 "extension that matches the inputs")
     return ("choose a container that holds the source codecs, or re-encode "
             "into .mp4, .mkv, .webm, .mov or .avi")
+
+
+# Muxer failures that can still slip past the static policy: for example a
+# valid HEVC track and a valid MPEG audio track that the ASF muxer cannot
+# combine.  Keep the engine log for --verbose, but show a Kestrel message
+# instead of FFmpeg's "Could not write header" line.
+_MUXER_ERRORS = (
+    (re.compile(r"Could not find tag for codec (\S+) in stream", re.I),
+     "{0} cannot be stored in a {suffix} file"),
+    (re.compile(r"Unsupported codec id in stream", re.I),
+     "the output container cannot hold one of the source codecs"),
+    (re.compile(r"could not find essence container", re.I),
+     "the output container cannot hold one of the source codecs"),
+    (re.compile(r"Could not write header \(incorrect codec parameters", re.I),
+     "the output container cannot hold the source codecs"),
+    (re.compile(r"only supported in MP4", re.I),
+     "this codec is only supported in an MP4 container"),
+    (re.compile(r"Unsupported audio codec[^\n]*Must be one of", re.I),
+     "the output container does not accept this audio codec"),
+    (re.compile(r"does not support sample rate", re.I),
+     "the output container does not accept this audio sample rate"),
+    (re.compile(r"Video codec (\S+) not compatible with", re.I),
+     "{0} video cannot be stored in a {suffix} file"),
+)
+
+
+def _muxer_error(message: str, log: str, suffix: str) -> str | None:
+    text = "\n".join(part for part in (message, log) if part)
+    for pattern, template in _MUXER_ERRORS:
+        match = pattern.search(text)
+        if match:
+            codec = match.group(1) if match.groups() else ""
+            return template.format(codec, suffix=suffix.lower())
+    return None
 
 
 def _plain_audio(info: dict) -> bool:

@@ -278,18 +278,24 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
-- Stream-copy `trim`, `split` and `concat` now check the narrow video and
-  audio codec families of MPEG-PS, Ogg and MXF before writing. An H.264/AAC
-  file copied to `.mpg`, `.ogv` or `.mxf` used to reach the muxer and fail
-  with a raw `Could not write header` or `Unsupported codec id`, leaving an
-  empty output; it now gets a Kestrel error naming the codec and the families
-  the container holds, plus a hint that does not suggest `--reencode` into a
+- Stream-copy `trim`, `split` and `concat` now check each destination's
+  actual codec families before writing. An H.264/AAC file copied to `.mpg`,
+  `.ogv` or `.mxf` used to reach the muxer and fail with a raw
+  `Could not write header` or `Unsupported codec id`, leaving an empty
+  output; the same was true for Theora or ProRes into `.mp4`/`.m4v`,
+  VP9 or Opus into `.mov`, HEVC into `.m4v`/`.3gp`, and Opus into `.avi` or
+  `.wmv`. Each now gets a Kestrel error naming the codec and what the
+  container holds, plus a hint that does not suggest `--reencode` into a
   container Kestrel cannot write. MPEG-PS keeps MPEG/AC-3/DTS/PCM sound, Ogg
-  keeps Theora with Vorbis or Opus, and MXF keeps MPEG-2/DV with PCM.
-  A video track written to `.wma`, `.aif`/`.aiff` or `.mka` is refused the
-  same way, while their audio-only paths are unchanged. Regression coverage
-  keeps valid MPEG-PS, Ogg and MXF copies working and checks the refusals
-  leave no file behind.
+  keeps Theora with Vorbis or Opus, MXF keeps MPEG-2/DV with PCM, and
+  MP4/M4V/MOV/WMV/FLV/3GP/AVI are checked too. A video track written to
+  `.wma`, `.aif`/`.aiff` or `.mka` is refused the same way, while their
+  audio-only paths are unchanged. A muxer rejection that no static table can
+  predict (HEVC with MP2 in ASF, for example) is translated to the same clean
+  error instead of leaking FFmpeg's header line. VP8 is now accepted for a
+  WebM stream copy. Regression coverage keeps valid MPEG-PS, Ogg, MXF, VP8
+  WebM, MP4, MOV and AVI copies working and checks the refusals leave no file
+  behind.
 - Stream-copy `concat` now writes each input's duration into its concat list
   instead of letting the demuxer infer it from the last timestamp. MPEG-TS
   and MPEG-PS audio parts overlapped by one audio frame at every seam: a
