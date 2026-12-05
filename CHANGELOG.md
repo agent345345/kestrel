@@ -278,6 +278,18 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Stream-copy `trim`, `split` and `concat` now check the narrow video and
+  audio codec families of MPEG-PS, Ogg and MXF before writing. An H.264/AAC
+  file copied to `.mpg`, `.ogv` or `.mxf` used to reach the muxer and fail
+  with a raw `Could not write header` or `Unsupported codec id`, leaving an
+  empty output; it now gets a Kestrel error naming the codec and the families
+  the container holds, plus a hint that does not suggest `--reencode` into a
+  container Kestrel cannot write. MPEG-PS keeps MPEG/AC-3/DTS/PCM sound, Ogg
+  keeps Theora with Vorbis or Opus, and MXF keeps MPEG-2/DV with PCM.
+  A video track written to `.wma`, `.aif`/`.aiff` or `.mka` is refused the
+  same way, while their audio-only paths are unchanged. Regression coverage
+  keeps valid MPEG-PS, Ogg and MXF copies working and checks the refusals
+  leave no file behind.
 - Stream-copy `concat` now writes each input's duration into its concat list
   instead of letting the demuxer infer it from the last timestamp. MPEG-TS
   and MPEG-PS audio parts overlapped by one audio frame at every seam: a

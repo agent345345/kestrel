@@ -320,6 +320,60 @@ def copy_audio_problem(codec: str, suffix: str) -> str | None:
             f"(it holds {', '.join(sorted(allowed))})")
 
 
+# Suffixes that name a sound-only format.  A stream copy keeps the source
+# tracks, so a video track written here is either refused by the muxer or
+# produces a mislabelled file.
+AUDIO_ONLY_SUFFIXES = {
+    ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma",
+    ".aif", ".aiff", ".mka",
+}
+
+_PCM_COPY_CODECS = {
+    "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be", "pcm_s32le",
+    "pcm_s32be", "pcm_f32le", "pcm_f32be", "pcm_f64le", "pcm_f64be",
+    "pcm_alaw", "pcm_mulaw", "pcm_dvd", "pcm_s8", "pcm_u8",
+}
+
+# Stream-copy codec names (not encoder names) that the narrow muxers accept.
+# Without these checks FFmpeg fails inside the muxer with a raw "Could not
+# write header" or "Unsupported codec id", after creating the output.
+STREAM_COPY_CODECS = {
+    ".mpg": {"audio": {"mp1", "mp2", "mp3", "ac3", "dts", *_PCM_COPY_CODECS}},
+    ".mpeg": {"audio": {"mp1", "mp2", "mp3", "ac3", "dts", *_PCM_COPY_CODECS}},
+    ".ogv": {"video": {"theora"}, "audio": {"vorbis", "opus"}},
+    ".mxf": {
+        "video": {"mpeg2video", "dvvideo"},
+        "audio": _PCM_COPY_CODECS,
+    },
+}
+
+
+def stream_copy_codec_error(video: str | None, audio_codecs: set[str],
+                            suffix: str) -> str | None:
+    """Return why copied source codecs cannot go in a narrow container."""
+    suffix = suffix.lower()
+    rules = STREAM_COPY_CODECS.get(suffix)
+    if rules is None:
+        return None
+    allowed_video = rules.get("video")
+    if video and allowed_video is not None and video not in allowed_video:
+        return (f"stream copy cannot put {video} video in a {suffix} file "
+                f"(it holds {', '.join(sorted(allowed_video))})")
+    allowed_audio = rules.get("audio")
+    if allowed_audio is not None:
+        for codec in sorted(audio_codecs):
+            if codec not in allowed_audio:
+                if suffix in (".mpg", ".mpeg"):
+                    holds = "MPEG audio, AC-3, DTS or PCM"
+                elif suffix == ".mxf":
+                    holds = "PCM audio"
+                else:
+                    holds = ", ".join(sorted(allowed_audio))
+                return (f"stream copy cannot put {codec} audio in a {suffix} "
+                        f"file (it holds {holds})")
+    return None
+
+
 CONTAINER_CODECS = {
     ".mp4": {"libx264", "libx265", "libaom-av1", "libsvtav1", "aac", "libmp3lame", "flac", *HARDWARE_CODECS},
     ".m4v": {"libx264", "libx265", "aac", *HARDWARE_CODECS},

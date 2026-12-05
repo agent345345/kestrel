@@ -2197,6 +2197,106 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertAlmostEqual(self.probe(joined)["duration"], total,
                                delta=0.04)
 
+    def test_stream_copy_refuses_codecs_narrow_containers_cannot_hold(self):
+        # MPEG-PS holds only MPEG/AC-3/DTS/PCM audio, Ogg holds Theora plus
+        # Vorbis/Opus, and MXF holds MPEG-2/DV plus PCM. Copying H.264/AAC or
+        # MP2 into them used to reach the muxer and fail with a raw
+        # "Could not write header" or "Unsupported codec id", creating an
+        # empty output. The refusal must come from Kestrel first.
+        mp4 = self.tmp / "narrow.mp4"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-f", "mp4", str(mp4),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        cases = {
+            "narrow.mpg": "cannot put aac audio in a .mpg file",
+            "narrow.mxf": "cannot put h264 video in a .mxf file",
+            "narrow.ogv": "cannot put h264 video in a .ogv file",
+            "narrow.aif": "cannot put a video track in a .aif file",
+            "narrow.wma": "cannot put a video track in a .wma file",
+        }
+        for name, message in cases.items():
+            out = self.tmp / name
+            result = self.run_kestrel("trim", str(mp4), "-o", str(out),
+                                      "--start", "0.1", "--duration", "0.2")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(message, result.stderr)
+            self.assertIn("hint:", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertNotIn("Could not write header", result.stderr)
+            self.assertNotIn("Unsupported codec id", result.stderr)
+            self.assertFalse(out.exists(), name)
+
+        # The narrow containers still accept their own codecs.
+        mpeg2 = self.tmp / "narrow-mpeg2.mpg"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "mpeg2video", "-q:v", "5",
+            "-c:a", "mp2", "-f", "mpeg", str(mpeg2),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copied = self.tmp / "narrow-mpeg2-copy.mpg"
+        result = self.run_kestrel("trim", str(mpeg2), "-o", str(copied),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(copied)
+        self.assertEqual(info["video"]["codec"], "mpeg2video")
+        self.assertEqual(info["audio"]["codec"], "mp2")
+
+        mxf = self.tmp / "narrow-mpeg2.mxf"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "mpeg2video", "-q:v", "5",
+            "-c:a", "pcm_s16le", "-f", "mxf", str(mxf),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copied = self.tmp / "narrow-mxf-copy.mxf"
+        result = self.run_kestrel("trim", str(mxf), "-o", str(copied),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(copied)
+        self.assertEqual(info["video"]["codec"], "mpeg2video")
+        self.assertEqual(info["audio"]["codec"], "pcm_s16le")
+
+        ogv = self.tmp / "narrow-theora.ogv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libtheora", "-c:a", "libopus",
+            "-f", "ogg", str(ogv),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copied = self.tmp / "narrow-theora-copy.ogv"
+        result = self.run_kestrel("trim", str(ogv), "-o", str(copied),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(copied)
+        self.assertEqual(info["video"]["codec"], "theora")
+        self.assertEqual(info["audio"]["codec"], "opus")
+
+        # MXF cannot take MPEG audio even when the video is valid.
+        rejected = self.tmp / "narrow-mxf-mp2.mxf"
+        result = self.run_kestrel("trim", str(mpeg2), "-o", str(rejected),
+                                  "--duration", "0.4")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot put mp2 audio in a .mxf file", result.stderr)
+        self.assertIn("PCM audio", result.stderr)
+        self.assertFalse(rejected.exists())
+
     def test_stream_copy_of_mpegps_refuses_a_windowed_cut(self):
         # MPEG-PS seeks its audio and video by different amounts. A copied
         # window used to exit 0 with the sound far ahead of the picture, so

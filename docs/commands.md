@@ -399,7 +399,10 @@ amounts, so a windowed stream copy of an MPEG-PS file is refused with a
 hint to use `--reencode` or remux to MPEG-TS first. An audio-only stream copy
 keeps the source codec, so the destination must hold it: copying Opus, AAC or
 FLAC into an MPEG-PS file is refused with a hint to choose another extension
-or re-encode to MP2. When that
+or re-encode to MP2. A video stream copy checks the destination's own limits
+too: MPEG-PS keeps MPEG, AC-3, DTS or PCM sound, Ogg keeps Theora with
+Vorbis or Opus, and MXF keeps MPEG-2 or DV with PCM, so a mismatched codec is
+refused before the muxer fails. When that
 pre-roll makes the cut longer than requested, Kestrel says so, naming the
 requested and actual lengths; `--json` adds `duration`,
 `requested_duration`, `preroll` and `warnings`. Use `--reencode` when the cut
@@ -478,7 +481,9 @@ that split is refused with a hint to use `--reencode`. MPEG-PS seeking moves
 audio and video by different amounts, so a stream-copied split of an MPEG-PS
 file is refused with a hint to use `--reencode` or remux to MPEG-TS first.
 An audio-only split keeps the source codec, so a source codec the destination
-cannot hold is refused before any part is written.
+cannot hold is refused before any part is written. A video split checks the
+same narrow container limits as `trim`: MPEG-PS, Ogg and MXF only accept their
+own codec families, and audio-only suffixes refuse a video track.
 Parts stay
 contiguous — no frame is duplicated or lost — so their lengths can differ
 from the request. If there are more
@@ -685,8 +690,9 @@ and without a
 video track is reported as such, and still images are refused because they are
 not timed clips. Stream copy also checks the
 output container: H.264 video or AAC audio into `.webm` is refused with a
-`--reencode` hint instead of failing inside the muxer, and a video track is
-refused for audio-only containers. `--reencode` joins mismatched
+`--reencode` hint instead of failing inside the muxer, a video track is
+refused for audio-only containers, and MPEG-PS, Ogg and MXF are checked
+against the codec families they actually hold. `--reencode` joins mismatched
 inputs through a concat filter: every clip is
 scaled and letterboxed to the first clip's frame size (capped by the preset),
 then normalised to the first clip's frame rate, pixel format, sample rate and

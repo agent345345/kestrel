@@ -428,21 +428,33 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
         if not video:
             return f"stream copy cannot make a {suffix} file without a video track"
         return f"stream copy cannot turn a {video} video into a {suffix} file"
-    if suffix in {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"}:
+    if suffix in preset_mod.AUDIO_ONLY_SUFFIXES:
         if video:
             return f"stream copy cannot put a video track in a {suffix} file"
         allowed = {
             ".mp3": {"mp3"}, ".m4a": {"aac", "alac"}, ".aac": {"aac"},
             ".flac": {"flac"}, ".wav": {"pcm_s16le", "pcm_s24le", "pcm_s32le"},
             ".ogg": {"opus", "vorbis"}, ".opus": {"opus"},
-        }[suffix]
-        if audio and audio not in allowed:
+        }.get(suffix)
+        if allowed is not None and audio and audio not in allowed:
             return f"stream copy cannot put {audio} audio in a {suffix} file"
     if suffix == ".webm":
         if video and video not in ("vp9", "av1"):
             return f"WebM stream copy needs VP9 or AV1 video, not {video}"
         if audio and audio not in ("opus", "vorbis"):
             return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
+    audio_codecs = {str(track.get("codec")) for track in
+                    (info.get("audio_tracks") or [])
+                    if isinstance(track, dict) and track.get("codec")}
+    if not audio_codecs and audio:
+        audio_codecs = {str(audio)}
+    if video:
+        # MPEG-PS, Ogg and MXF only carry a narrow codec set. Their muxers
+        # used to fail with a raw "Could not write header" or "Unsupported
+        # codec id" after the output was created.
+        problem = preset_mod.stream_copy_codec_error(video, audio_codecs, suffix)
+        if problem:
+            return problem
     pure_audio = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"}
     if not video and audio and suffix not in pure_audio:
         # Audio-only copies keep the source codec, so the destination must
@@ -459,6 +471,15 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             if problem:
                 return problem
     return None
+
+
+def _stream_copy_hint(suffix: str) -> str:
+    """Suggest a remedy that can actually write the requested container."""
+    if suffix.lower() in preset_mod.CONTAINER_CODECS:
+        return ("use --reencode to normalise the streams, or choose an output "
+                "extension that matches the inputs")
+    return ("choose a container that holds the source codecs, or re-encode "
+            "into .mp4, .mkv, .webm, .mov or .avi")
 
 
 def _plain_audio(info: dict) -> bool:
@@ -600,7 +621,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
             problem = _stream_copy_problem(info, output.suffix)
             if problem:
                 raise KestrelError(problem,
-                                  "use --reencode, or `kestrel gif`/`kestrel audio`/`kestrel thumb`")
+                                  _stream_copy_hint(output.suffix))
             keep_cover = output.suffix.lower() in COVER_ART_CONTAINERS
             if ((info.get("video") or {}).get("attached_pic")
                     and not keep_cover):
@@ -1071,7 +1092,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
     if not opts.reencode:
         problem = _stream_copy_problem(info, suffix)
         if problem:
-            raise KestrelError(problem, "use --reencode to transcode each part")
+            raise KestrelError(problem, _stream_copy_hint(suffix))
         # MPEG-PS seeking moves audio and video by different amounts, so a
         # stream-copied part cannot stay in sync; an output-side seek copies
         # only the first video packet. Re-encoding is the usable path.
@@ -2313,10 +2334,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
         first_has_video = has_real_video(infos[0])
         problem = _stream_copy_problem(infos[0], output.suffix)
         if problem:
-            raise KestrelError(
-                problem,
-                "use --reencode to normalise the streams, or choose an output "
-                "extension that matches the inputs")
+            raise KestrelError(problem, _stream_copy_hint(output.suffix))
         for info in infos[1:]:
             video = info.get("video") or {}
             if has_real_video(info) != first_has_video:
