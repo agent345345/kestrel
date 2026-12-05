@@ -42,7 +42,10 @@ Two-pass target sizing is accurate but not clairvoyant. Very short clips,
 complex grain, or a target below the audio budget can overshoot. Kestrel prints
 the percentage and marks a target as missed when the file exceeds the ceiling
 by more than 10%; coming in under the cap counts as a hit. If the target is
-impossible, it refuses and suggests a minimum size.
+impossible, it refuses and suggests a minimum size. Archive presets carry
+lossless audio, which has no bitrate to reserve, so `--target-size` refuses
+them: pass `--audio-codec aac`, use `--no-audio`, or switch to
+`--target-bitrate` to cap the video rate instead.
 
 ### Why is AV1 so slow?
 

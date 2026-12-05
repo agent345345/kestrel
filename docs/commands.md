@@ -160,7 +160,11 @@ range-checked up front, with a hint naming the usable values. A loudness target 
 on lossless audio (FLAC, ALAC or PCM) is refused rather than silently ignored.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`
 needs one of them, and an explicit `--crf` cannot be combined with either
-target. On audio output, an explicit `--audio-bitrate` cannot be combined
+target. A size target cannot budget lossless FLAC, ALAC or PCM audio: the
+archive, `archive-h264`, `hdr` and `cinema` presets are refused until the
+audio is replaced with a lossy codec (`--audio-codec aac`) or dropped
+(`--no-audio`), or the target is changed to `--target-bitrate`. On audio
+output, an explicit `--audio-bitrate` cannot be combined
 with either target: both set the audio bitrate, so Kestrel refuses instead
 of ignoring one. A target replaces the preset's quality number with rate
 control. Passing a target flag with an empty value is refused rather than

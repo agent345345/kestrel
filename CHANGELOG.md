@@ -642,6 +642,14 @@ FFmpeg 7.0.2 engine.
   to bypass the input/output and source protection checks that every typed op
   gets. A deliverable that disappears before the step summary also no longer
   raises a raw `OSError`.
+- `convert --target-size` used to reserve a guessed 128 kbit/s for audio even
+  when the preset encoded lossless FLAC or PCM, so the archive, `archive-h264`,
+  `hdr` and `cinema` presets could overshoot the ceiling by a wide margin (a
+  10-second clip with FLAC audio missed a 1 MiB target by 34%). The
+  combination is now refused with a hint to add `--audio-codec aac`, pass
+  `--no-audio`, or target the video rate with `--target-bitrate`, matching the
+  audio-only command. The video budget now also reserves the same bitrate the
+  plan actually encodes.
 - An explicit `--hw nvenc`, `--hw qsv` or `--hw videotoolbox` that the engine
   cannot satisfy used to fall back to software silently. The fallback is now a
   warning in normal output, dry-run previews and the `--json` result, so a

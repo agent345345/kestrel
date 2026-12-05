@@ -1082,9 +1082,19 @@ class PlanTests(unittest.TestCase):
     def test_target_size_headline_names_the_codec(self):
         from kestrel.convert import ConvertOptions, build_plan
         opts = ConvertOptions(inputs=[self.sample], output=self.tmp / "target.mkv",
-                              preset="hdr", target_size="120K")
+                              preset="hdr", target_size="120K",
+                              audio_codec="aac")
         plan = build_plan(self.engine, self.sample, presets.get("hdr"), opts)
         self.assertIn("2-pass HEVC", plan.headline)
+        # The same preset keeps lossless FLAC by default, which no size
+        # target can budget. That combination is refused, not guessed.
+        with self.assertRaises(KestrelError) as caught:
+            build_plan(self.engine, self.sample, presets.get("hdr"),
+                       ConvertOptions(inputs=[self.sample],
+                                      output=self.tmp / "target.mkv",
+                                      preset="hdr", target_size="120K"))
+        self.assertIn("cannot budget lossless flac audio",
+                      caught.exception.message)
 
     def test_audio_target_size_sets_bitrate(self):
         from kestrel.convert import ConvertOptions, build_plan
@@ -3985,11 +3995,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertNotIn("CRF", bitrate.stdout)
         sized = self.run_kestrel("convert", str(self.sample), "-o",
                                  str(self.tmp / "target-ok.mkv"), "-p", "archive",
-                                 "--target-size", "500k", "--dry-run")
+                                 "--target-size", "500k", "--audio-codec", "aac",
+                                 "--dry-run")
         self.assertEqual(sized.returncode, 0, sized.stderr)
         self.assertIn("2-pass HEVC", sized.stdout)
         self.assertIn("rate control", sized.stdout)
         self.assertNotIn("CRF", sized.stdout)
+        # Archive presets encode FLAC by default. Their lossless audio has no
+        # bitrate to reserve, so a size target is refused instead of being
+        # allowed to overshoot.
+        lossless = self.run_kestrel("convert", str(self.sample), "-o",
+                                    str(self.tmp / "target-lossless.mkv"),
+                                    "-p", "archive", "--target-size", "500k",
+                                    "--dry-run")
+        self.assertEqual(lossless.returncode, 2, lossless.stderr)
+        self.assertIn("cannot budget lossless flac audio", lossless.stderr)
+        self.assertIn("--audio-codec aac", lossless.stderr)
+        self.assertNotIn("Traceback", lossless.stderr)
 
     def test_crf_and_a_bitrate_target_are_mutually_exclusive(self):
         for args in (("--crf", "22", "--target-size", "500k"),
@@ -4054,9 +4076,11 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                  str(self.tmp / "lossless-target.mp4"),
                                  "-p", "web", "--audio-codec", "alac",
                                  "--target-size", "100k", "--dry-run")
-        self.assertEqual(sized.returncode, 0, sized.stderr)
-        self.assertIn("-c:a alac", sized.stdout)
-        self.assertNotIn("-b:a", sized.stdout)
+        self.assertEqual(sized.returncode, 2, sized.stderr)
+        self.assertIn("cannot budget lossless alac audio", sized.stderr)
+        self.assertIn("--audio-codec aac", sized.stderr)
+        self.assertNotIn("-b:a", sized.stderr)
+        self.assertNotIn("Traceback", sized.stderr)
 
     def test_audio_preset_refuses_unstorable_codecs_and_supports_alac(self):
         for suffix, codec, choice in (("mp3", "aac", "libmp3lame"),
@@ -6533,6 +6557,38 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(data["video"]["codec"], "vp9")
         self.assertTrue(data["target_hit"])
         self.assertLessEqual(data["size"], int(150 * 1024 * 1.10))
+
+    def test_target_size_refuses_lossless_audio_presets(self):
+        for preset, suffix in (("archive", "mkv"), ("archive-h264", "mkv"),
+                               ("cinema", "mov")):
+            out = self.tmp / f"lossless-target-{preset}.{suffix}"
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(out), "--preset", preset,
+                                      "--target-size", "1M")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("cannot budget lossless", result.stderr, preset)
+            self.assertIn("--audio-codec aac", result.stderr, preset)
+            self.assertIn("--target-bitrate", result.stderr, preset)
+            self.assertNotIn("Traceback", result.stderr, preset)
+            self.assertFalse(out.exists(), preset)
+
+    def test_target_size_works_with_a_lossy_audio_replacement(self):
+        out = self.tmp / "sized-archive-aac.mkv"
+        result = self.run_kestrel("compress", str(self.sample), "-o", str(out),
+                                  "-p", "archive", "--target-size", "150K",
+                                  "--audio-codec", "aac", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["video"]["codec"], "hevc")
+        self.assertTrue(data["target_hit"], data)
+        self.assertLessEqual(data["size"], int(150 * 1024 * 1.10))
+
+        silent = self.tmp / "sized-archive-silent.mkv"
+        result = self.run_kestrel("compress", str(self.sample), "-o", str(silent),
+                                  "-p", "archive", "--target-size", "150K",
+                                  "--no-audio", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIsNone(json.loads(result.stdout).get("audio"))
 
     def test_batch_target_size(self):
         outdir = self.tmp / "batch-sized"

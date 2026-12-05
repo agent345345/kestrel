@@ -1228,7 +1228,22 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                               "trim with --duration or use --crf")
         # Use the duration actually being encoded, not the whole source.
         kept = max(0.1, _kept_seconds(duration_s, start, duration, opts.speed))
-        audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
+        if audio and not opts.no_audio:
+            # Budget the same audio codec and bitrate that will actually be
+            # encoded. A lossless track (FLAC, PCM, ALAC) has no bitrate to
+            # reserve, so a size target cannot be honoured; the audio-only
+            # command refuses the same combination instead of guessing.
+            budget_codec, budget_rate = preset_mod.audio_for_container(preset, suffix)
+            if opts.audio_codec:
+                budget_codec = opts.audio_codec
+            if budget_codec in preset_mod.LOSSLESS_AUDIO and opts.audio_bitrate is None:
+                raise KestrelError(
+                    f"--target-size cannot budget lossless {budget_codec} audio",
+                    "add --audio-codec aac (or opus) so the audio size is known, "
+                    "pass --no-audio, or use --target-bitrate for the video rate")
+            audio_kbps = _parse_bitrate(opts.audio_bitrate or budget_rate, 128.0)
+        else:
+            audio_kbps = 0.0
         total_kbps = (target_bytes * 8 / 1000.0) / kept * 0.985
         target_kbps = total_kbps - audio_kbps - 8.0
         if target_kbps < 80:
@@ -1291,7 +1306,6 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
                  extra_media_args: list[str] | None = None) -> Plan:
     output = base_plan.output
     suffix = output.suffix.lower()
-    audio_kbps = _parse_bitrate(opts.audio_bitrate or preset.audio_bitrate, 128.0) if audio and not opts.no_audio else 0.0
     passlog = output.parent / f".kestrel-pass-{os.getpid()}-{uuid.uuid4().hex[:6]}"
     common = [*time_args, "-i", str(input_path), "-map", "0:v:0"]
     if vf:
