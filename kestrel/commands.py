@@ -504,10 +504,39 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
         _refuse_input_overwrite(opts.inputs, output)
         used_outputs.add(str(safe_resolve(output)))
         ensure_dir(output.parent, create=not opts.dry_run)
-        total_us = _duration_us(info, start, duration)
+        requested_us = _duration_us(info, start, duration)
+        run_us = requested_us
 
         if opts.copy:
             copy_warnings: list[str] = []
+            # MPEG-TS/PS demuxers seek by byte estimate and cannot reliably
+            # back up to the keyframe before --start. A cut requested after
+            # the last keyframe used to break off after one packet, so find
+            # the real keyframe and seek there instead.
+            seek_from = start
+            if (start and has_real_video(info)
+                    and _seek_after_input(info)):
+                timeline = engine.timeline_start(input_path)
+                keyframes = engine.video_keyframes(input_path,
+                                                   origin=timeline)
+                if not keyframes:
+                    raise KestrelError(
+                        f"stream copy cannot trim {input_path.name}: no video "
+                        "keyframes were found",
+                        "use --reencode to cut at an exact time")
+                earlier = [time for time in keyframes
+                           if time <= start + 1e-6]
+                seek_from = min(earlier[-1] if earlier else 0.0, start)
+                if seek_from < start - 1e-6:
+                    copy_warnings.append(
+                        f"{input_path.name} has no keyframe at {start:g}s; the "
+                        f"stream copy starts at the previous keyframe "
+                        f"({seek_from:.2f}s) and includes that pre-roll. Use "
+                        "--reencode for a frame-accurate cut")
+                run_us = _duration_us(
+                    info, seek_from,
+                    (start + duration - seek_from) if duration is not None
+                    else None)
             if ((start or duration is not None) and info.get("chapters")):
                 count = info["chapters"]
                 copy_warnings.append(
@@ -531,10 +560,6 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                     f"{output.suffix} cannot store {count} attached "
                     "file(s) such as subtitle fonts; the output will drop "
                     "them")
-            if copy_warnings and not opts.quiet:
-                stream = sys.stderr if opts.json else sys.stdout
-                for message in copy_warnings:
-                    print(palette.amber(f"  warning: {message}"), file=stream)
             subtitle_args = _subtitle_copy_args(
                 info, output.suffix, windowed=duration is not None)
             # A stream copy can only start at a keyframe, so the seek lands
@@ -566,8 +591,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 if duration is not None:
                     args += ["-t", f"{duration:.6f}"]
             else:
-                if start:
-                    args += ["-ss", f"{start:.6f}"]
+                if seek_from:
+                    args += ["-ss", f"{seek_from:.6f}"]
                 if duration is not None:
                     if start:
                         args += ["-to", f"{start + duration:.6f}"]
@@ -599,9 +624,12 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                     planned["warnings"] = list(copy_warnings)
                     if warnings_out is not None:
                         warnings_out.extend(copy_warnings)
+                    if not opts.quiet and not opts.json:
+                        for message in copy_warnings:
+                            print(f"  {palette.amber('warning:')} {message}")
                 results.append(planned)
                 continue
-            _atomic_run(engine, args, output, total_us, palette, opts.force,
+            _atomic_run(engine, args, output, run_us, palette, opts.force,
                         "none" if opts.quiet or opts.json else opts.progress)
         else:
             conv = ConvertOptions(
@@ -632,7 +660,7 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
         size = output.stat().st_size if output.exists() else 0
         result = {"input": str(input_path), "output": str(output), "size": size,
                   "size_human": human_bytes(size), "copy": True}
-        report = _trim_copy_report(engine, output, total_us / 1_000_000,
+        report = _trim_copy_report(engine, output, requested_us / 1_000_000,
                                    start, info)
         if copy_warnings:
             report["warnings"] = [*copy_warnings,

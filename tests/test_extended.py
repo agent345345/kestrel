@@ -1813,6 +1813,33 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertGreater(thumb.stat().st_size, 0)
         self.assertIsNotNone(self.probe(thumb)["video"])
 
+    def test_stream_copy_trim_of_mpegts_starts_at_a_real_keyframe(self):
+        # A TS byte seek cannot reliably back up to the keyframe before
+        # --start. A cut requested after the last keyframe used to exit 0
+        # with a 0.02 s fragment instead of the requested tail.
+        source = self.tmp / "trim-keyframe.ts"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-c", "copy", "-f", "mpegts", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        duration = self.probe(source)["duration"]
+        start = round(duration * 0.75, 3)
+        out = self.tmp / "trim-keyframe-cut.ts"
+        result = self.run_kestrel("trim", str(source), "-o", str(out),
+                                  "--start", str(start), "--duration", "0.3",
+                                  "--force", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        info = self.probe(out)
+        self.assertIsNotNone(info["video"], "the stream copy lost the picture")
+        self.assertIsNotNone(info["audio"])
+        # The old fragment was far shorter than either the request or the
+        # remaining tail; a keyframe-aligned copy returns real material.
+        self.assertGreater(info["duration"], 0.3, payload)
+        self.assertGreater(payload["duration"], 0.3, payload)
+        self.assertIn("previous keyframe", " ".join(payload.get("warnings", [])))
+
     def test_literal_glob_characters_in_a_filename_are_not_expanded(self):
         named = self.tmp / "take[1].mp4"
         decoy = self.tmp / "take1.mp4"

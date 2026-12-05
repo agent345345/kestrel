@@ -278,6 +278,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Stream-copy `trim` of an MPEG-TS/PS capture could break off as a 0.02 s
+  fragment when `--start` came after its last keyframe. Those demuxers seek
+  by byte estimate and cannot back up to the keyframe the way MP4 and Matroska
+  can. Kestrel now locates the last video keyframe at or before `--start` and
+  seeks there, so the cut contains the requested tail plus the documented
+  keyframe pre-roll; a source with no video keyframe is refused with a hint
+  to use `--reencode`.
 - A time-windowed conversion of an MPEG-TS/PS capture could exit successfully
   with a file that had sound but no picture. Those containers have no seek
   index, and `-ss` before `-i` sometimes lands past the last decodable video

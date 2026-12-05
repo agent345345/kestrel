@@ -373,7 +373,11 @@ kestrel trim INPUT... [-o OUTPUT] --start 0:12 --end 0:42 [--reencode] [--preset
 Stream copy by default: fast and lossless, but a cut can only begin at a
 keyframe. The output starts at the keyframe at or before `--start`, so it may
 include up to one keyframe interval of extra material before the requested
-point; `--end` and `--duration` still stop at the requested end. When that
+point; `--end` and `--duration` still stop at the requested end. An MPEG-TS
+or MPEG-PS capture has no seek index and its byte seek can miss that
+keyframe, so Kestrel finds the last video keyframe at or before `--start`
+itself and seeks there. If the source has no video keyframe at all, the
+stream copy is refused with a hint to use `--reencode`. When that
 pre-roll makes the cut longer than requested, Kestrel says so, naming the
 requested and actual lengths; `--json` adds `duration`,
 `requested_duration`, `preroll` and `warnings`. Use `--reencode` when the cut
