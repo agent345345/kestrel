@@ -4110,6 +4110,30 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                   "--dry-run")
         self.assertEqual(inside.returncode, 0, inside.stderr)
 
+    def test_thumb_grid_count_limits_tiles(self):
+        # A bare count is the number of frames the user asked for. Seven used
+        # to fill a full 3x3 sheet with two extra frames despite the label
+        # saying seven (or the nearest rectangle). Keep the spare cells blank.
+        result = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "seven.jpg"), "--grid", "7",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("nb_frames=7", result.stdout)
+
+        output = self.tmp / "seven-tiles.jpg"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(output),
+                                  "--grid", "7", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("7-frame 3×3 contact sheet", result.stdout)
+        self.assertTrue(output.is_file())
+
+        # An explicit COLSxROWS grid still fills every cell.
+        result = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "nine.jpg"), "--grid", "3x3",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("nb_frames", result.stdout)
+
     def test_thumb_every_implies_contact_sheet(self):
         result = self.run_kestrel("thumb", str(self.sample), "--every", "0.2", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -4171,6 +4195,33 @@ class ExtendedEndToEndTests(unittest.TestCase):
                 self.assertTrue(Path(job.output).is_file(), job.output)
             self.assertIsNone(self.probe(Path(jobs["song.m4a"].output)).get("video"))
             self.assertFalse(Path(jobs["photo.jpg"].output).name.endswith(".mp4"))
+        finally:
+            studio.pool.shutdown()
+
+    def test_studio_thumbnail_falls_back_for_short_clips(self):
+        from kestrel.studio import Job, Studio
+        studio = Studio(self.engine, self.tmp / "studio-short")
+        try:
+            clip = studio.inbox / "short.mp4"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                "testsrc2=size=160x90:rate=24:duration=0.4",
+                "-c:v", "libx264", "-preset", "ultrafast", str(clip),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            job = Job(id="short", input=str(clip), name=clip.name,
+                      output=str(studio.directory / "short-out.mp4"),
+                      preset="web", quality="balanced")
+            # A seek to one second lands past the end of this clip. The engine
+            # can exit successfully without writing a frame, which used to
+            # leave the Studio tile permanently blank. The thumbnailer must
+            # retry from the start and cache only a non-empty image.
+            thumb = studio.thumbnail(job)
+            self.assertIsNotNone(thumb)
+            self.assertTrue(thumb.is_file())
+            self.assertGreater(thumb.stat().st_size, 0)
+            self.assertEqual(studio.thumbnail(job), thumb)
         finally:
             studio.pool.shutdown()
 

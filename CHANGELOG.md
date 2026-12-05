@@ -627,6 +627,16 @@ FFmpeg 7.0.2 engine.
   boundary exists. `trim` and `split` also include cover-art and attachment
   losses in their normal and `--json` warnings instead of printing them only
   on a non-quiet run.
+- Studio jobs for clips shorter than one second now get a thumbnail. The
+  first attempt seeks to one second, which lands past the end; FFmpeg can
+  exit successfully without writing a frame, and the old fallback only ran
+  when the engine returned an error. The thumbnailer now retries from the
+  start when the image is missing or empty and never caches a zero-byte file.
+- `thumb --grid N` renders exactly N frames for a bare tile count. Previously
+  a count such as 7 filled a complete 3×3 sheet with two extra frames. An
+  explicit `COLSxROWS` grid still fills every cell. Single-frame and still
+  thumbnails also run quietly by default instead of printing a meaningless
+  0% progress line, while contact-sheet progress now tracks the clip.
 - `concat` treats track titles like language tags: a join no longer applies
   the first clip's commentary title to every segment. `--reencode` used to
   drop language, title and disposition from the result entirely; it now keeps

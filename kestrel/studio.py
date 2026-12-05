@@ -427,22 +427,43 @@ class Studio:
         except OSError:
             return None
         target = cache_dir / f"{uuid.uuid4().hex[:12]}.jpg"
-        try:
-            args = ["-ss", "1", "-i", str(source), "-frames:v", "1",
-                    "-vf", "scale=480:-2:flags=lanczos", "-q:v", "4", "-y", str(target)]
-            self.engine.run(args, progress=False)
-        except KestrelError:
+
+        def usable() -> bool:
             try:
-                args = ["-i", str(source), "-frames:v", "1", "-vf", "scale=480:-2",
-                        "-q:v", "4", "-y", str(target)]
+                return target.is_file() and target.stat().st_size > 0
+            except OSError:
+                return False
+
+        def discard() -> None:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+
+        # A clip shorter than one second makes the seek land past the end.
+        # FFmpeg can then exit successfully without writing a frame, so a
+        # missing or empty target is just as much a failure as a nonzero exit.
+        attempts = (
+            ["-ss", "1", "-i", str(source)],
+            ["-i", str(source)],
+        )
+        for index, source_args in enumerate(attempts):
+            try:
+                args = [*source_args, "-frames:v", "1",
+                        "-vf", "scale=480:-2:flags=lanczos", "-q:v", "4",
+                        "-y", str(target)]
                 self.engine.run(args, progress=False)
             except KestrelError:
-                return None
-        if not target.is_file():
-            return None
-        with self._thumb_lock:
-            self.thumb_cache[key] = target
-        return target
+                if index + 1 == len(attempts):
+                    discard()
+                    return None
+                continue
+            if usable():
+                with self._thumb_lock:
+                    self.thumb_cache[key] = target
+                return target
+            discard()
+        return None
 
     # --------------------------------------------------------------- uploads
     def save_upload(self, filename: str, stream, length: int) -> Path:

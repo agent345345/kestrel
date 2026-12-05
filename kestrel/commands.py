@@ -1303,7 +1303,16 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
 
     if contact_sheet:
         cols, rows = _parse_grid(opts.grid, duration)
-        cells = cols * rows
+        capacity = cols * rows
+        # A bare tile count such as `--grid 7` asks for seven frames, not a
+        # full 3x3 sheet with two extra frames the user never requested.
+        requested = cols * rows
+        if opts.grid is not None and "x" not in str(opts.grid).lower():
+            try:
+                requested = int(str(opts.grid).strip())
+            except ValueError:
+                requested = capacity
+        cells = capacity if opts.every is not None else min(requested, capacity)
         if opts.every is not None:
             try:
                 interval = parse_time(opts.every)
@@ -1323,17 +1332,23 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
         else:
             interval = duration / cells if duration else 1.0
         interval = max(0.04, interval)
+        tiled = f"tile={cols}x{rows}"
+        if cells < capacity:
+            tiled += f":nb_frames={cells}"
         vf = (f"fps=1/{interval:.6f},scale={opts.width}:-2:flags=lanczos,"
-              f"tile={cols}x{rows}:padding=4:margin=4:color=white")
+              f"{tiled}:padding=4:margin=4:color=white")
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-frames:v", "1", "-q:v", "3", str(output)]
-        label = f"{cols}×{rows} contact sheet"
+        label = (f"{cols}×{rows} contact sheet" if cells == capacity
+                 else f"{cells}-frame {cols}×{rows} contact sheet")
+        total_us = int(duration * 1_000_000) if duration else 0
     elif opts.smart:
         vf = (f"select='gt(scene,0.30)',scale={opts.width}:-2:flags=lanczos,"
               "tile=3x2:padding=4:margin=4:color=white")
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an", "-vf", vf,
                 "-frames:v", "1", "-q:v", "3", str(output)]
         label = "scene-aware contact sheet"
+        total_us = int(duration * 1_000_000) if duration else 0
     elif still:
         args = ["-i", str(opts.input), "-map", "0:v:0", "-an",
                 "-frames:v", "1", "-vf", f"scale={opts.width}:-2:flags=lanczos",
@@ -1358,6 +1373,11 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
             print(json.dumps({"dry_run": True, "output": str(output), "command": engine.build_command(args)}, indent=2))
         return 0
     progress = "none" if opts.quiet or opts.json else opts.progress
+    if progress == "auto" and not (contact_sheet or opts.smart):
+        # A still image or one frame finishes before a bar can render and has
+        # no meaningful percentage; keep the default quiet. An explicit
+        # --progress mode is still honored.
+        progress = "none"
     if opts.smart:
         try:
             _atomic_run(engine, args, output, total_us, palette, opts.force, progress)
