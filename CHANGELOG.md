@@ -276,7 +276,8 @@ FFmpeg 7.0.2 engine.
   the source chapter table into the cut. The markers used to keep their old
   timestamps, and an MP4 chapter track could stretch the reported format
   duration past the sound; the cut now drops them with a warning. A full-file
-  extraction still keeps and rebases nothing.
+  extraction still keeps them where the container can (MP4/M4A, MP3,
+  Ogg/Opus, Matroska, WebM) and warns before AAC, FLAC or WAV drops them.
 - Time-windowed output no longer carries stale chapter timestamps. `convert`,
   `trim` and `split` now drop chapter markers — and MP4's separate chapter
   track — whenever they cut a window; a full-file conversion still keeps them.

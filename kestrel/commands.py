@@ -40,6 +40,7 @@ from .progress import Reporter, Spinner
 from .subtitles import subtitle_copy_args as _subtitle_copy_args
 from .util import (
     ATTACHMENT_CONTAINERS,
+    CHAPTER_CONTAINERS,
     COVER_ART_CONTAINERS,
     Palette,
     atomic_write_text,
@@ -1343,12 +1344,18 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
         start, duration, time_args = _window(opts.start, opts.end, opts.duration)
         _check_start(start, info, input_path.name)
         windowed = bool(start) or duration is not None
-        if windowed and info.get("chapters"):
+        if info.get("chapters"):
             chapters = info["chapters"]
-            warnings.append(
-                f"{input_path.name} has {chapters} chapter marker"
-                f"{'s' if chapters != 1 else ''}; a time-windowed extraction "
-                "drops them rather than leaving stale timestamps")
+            if windowed:
+                warnings.append(
+                    f"{input_path.name} has {chapters} chapter marker"
+                    f"{'s' if chapters != 1 else ''}; a time-windowed extraction "
+                    "drops them rather than leaving stale timestamps")
+            elif suffix not in CHAPTER_CONTAINERS:
+                warnings.append(
+                    f"{input_path.name} has {chapters} chapter marker"
+                    f"{'s' if chapters != 1 else ''}; {suffix} cannot store "
+                    "them, so they will be dropped")
         file_bitrate = bitrate
         if opts.target_size:
             target_bytes = parse_size(opts.target_size)

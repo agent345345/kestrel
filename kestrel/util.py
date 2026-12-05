@@ -381,6 +381,13 @@ COVER_ART_CONTAINERS = {".mp4", ".m4a", ".m4v", ".mp3", ".flac"}
 # check. Matroska (MKV/MKA) stores them as attachment streams.
 ATTACHMENT_CONTAINERS = {".mkv", ".mka"}
 
+# Containers that store chapter markers. Other outputs accept the metadata
+# without complaint and then drop it, so callers warn before that happens.
+CHAPTER_CONTAINERS = {
+    ".mp4", ".m4a", ".m4v", ".mov", ".mkv", ".mka", ".webm",
+    ".mp3", ".ogg", ".opus",
+}
+
 
 def is_still_image(info: dict) -> bool:
     """True when ffprobe describes a single-image source rather than a clip."""

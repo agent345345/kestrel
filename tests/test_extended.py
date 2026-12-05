@@ -1828,6 +1828,25 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(full_audio.returncode, 0, full_audio.stderr)
         self.assertNotIn("warnings", json.loads(full_audio.stdout))
         self.assertEqual(self.probe(audio_full)["chapters"], 2)
+        # FLAC cannot store chapters; a full extraction says so instead of
+        # accepting and then silently dropping them in the muxer.
+        audio_flac = self.tmp / "chapters-audio-full.flac"
+        flac_result = self.run_kestrel("audio", str(chaptered), "-o",
+                                       str(audio_flac), "--json")
+        self.assertEqual(flac_result.returncode, 0, flac_result.stderr)
+        flac_warnings = json.loads(flac_result.stdout).get("warnings", [])
+        self.assertTrue(any("cannot store them" in item
+                            for item in flac_warnings), flac_warnings)
+        self.assertEqual(self.probe(audio_flac)["chapters"], 0)
+        preset_flac = self.tmp / "chapters-audio-preset.flac"
+        preset_full = self.run_kestrel("convert", str(chaptered), "-o",
+                                       str(preset_flac), "--preset", "audio",
+                                       "--json")
+        self.assertEqual(preset_full.returncode, 0, preset_full.stderr)
+        preset_warnings = json.loads(preset_full.stdout).get("warnings", [])
+        self.assertTrue(any("cannot store them" in item
+                            for item in preset_warnings), preset_warnings)
+        self.assertEqual(self.probe(preset_flac)["chapters"], 0)
         audio_cut = self.tmp / "chapters-audio-cut.m4a"
         cut_audio = self.run_kestrel("audio", str(chaptered), "-o",
                                      str(audio_cut), "--start", "0.4",
