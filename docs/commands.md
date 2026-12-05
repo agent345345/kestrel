@@ -340,8 +340,8 @@ file header (a 1s cut would claim the original duration); `--reencode` is
 lossless for FLAC and writes a correct header, and also gives frame-accurate
 boundaries and applies a preset. A cut drops chapter
 markers and MP4's separate chapter track, because their timestamps no longer
-describe the new file; a trim with no window is only a remux and keeps its
-chapters. Other data tracks, such as timecode or telemetry, are
+describe the new file, and warns when the source had any; a trim with no
+window is only a remux and keeps its chapters. Other data tracks, such as timecode or telemetry, are
 refused for stream copy instead of being copied with stale timestamps; use
 `--reencode` to rebuild the output from picture and sound. Subtitle tracks are
 kept. A whole-file remux can repackage text subtitles into a codec the output
@@ -398,8 +398,9 @@ requested boundaries than usable keyframes, `split` refuses before writing
 anything and reports how many parts the keyframes can support, suggesting a
 longer `--every`, fewer `--parts` or `--reencode`; a clip with a single
 keyframe at the start cannot be divided without transcoding. Parts drop
-chapter markers and MP4's chapter track, and inputs with other data tracks are
-refused rather than carrying stale timestamps. Subtitle tracks are kept in
+chapter markers and MP4's chapter track, with a warning when the source had
+any (also reported in `--json` as `warnings`), and inputs with other data
+tracks are refused rather than carrying stale timestamps. Subtitle tracks are kept in
 each part; parts use the input container, so their codecs need no conversion.
 Audio-only parts seek after
 the input so Ogg and Opus do not pick up sound before the requested boundary.

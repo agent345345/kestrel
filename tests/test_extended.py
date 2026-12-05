@@ -1958,6 +1958,14 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(cut.returncode, 0, cut.stderr)
         self.assertEqual(self.probe(trimmed)["chapters"], 0)
 
+        video_cut = self.run_kestrel(
+            "convert", str(chaptered), "-o", str(self.tmp / "chapters-video.mkv"),
+            "--start", "0.4", "--duration", "0.3", "--json")
+        self.assertEqual(video_cut.returncode, 0, video_cut.stderr)
+        video_warnings = json.loads(video_cut.stdout).get("warnings", [])
+        self.assertTrue(any("chapter marker" in item
+                            for item in video_warnings), video_warnings)
+
         outdir = self.tmp / "chapters-parts"
         split = self.run_kestrel("split", str(chaptered), "-o", str(outdir),
                                  "--parts", "2", "--quiet")
@@ -1966,6 +1974,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(len(parts), 2)
         for part in parts:
             self.assertEqual(self.probe(part)["chapters"], 0)
+
+        # Splitting is windowed, so the chapter table cannot be carried. Say
+        # so instead of dropping it silently, and report it in JSON too.
+        json_dir = self.tmp / "chapters-parts-json"
+        split_json = self.run_kestrel("split", str(chaptered), "-o",
+                                      str(json_dir), "--parts", "2", "--json")
+        self.assertEqual(split_json.returncode, 0, split_json.stderr)
+        payload = json.loads(split_json.stdout)
+        self.assertTrue(any("chapter marker" in item
+                            for item in payload.get("warnings", [])), payload)
+        self.assertIn("chapter marker", split_json.stderr)
+
+        reencode_dir = self.tmp / "chapters-parts-reencode"
+        reencode = self.run_kestrel("split", str(chaptered), "-o",
+                                    str(reencode_dir), "--parts", "2",
+                                    "--reencode", "--preset", "web", "--json")
+        self.assertEqual(reencode.returncode, 0, reencode.stderr)
+        payload = json.loads(reencode.stdout)
+        self.assertTrue(any("chapter marker" in item
+                            for item in payload.get("warnings", [])), payload)
 
     def test_probe_invalid_file_hint_is_not_circular(self):
         empty = self.tmp / "empty-probe.mp4"

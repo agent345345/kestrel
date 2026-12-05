@@ -794,6 +794,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         raise KestrelError(f"cannot split {suffix or 'extensionless'} files",
                           "use a video or audio file such as clip.mp4 or song.m4a")
     windows = _split_windows(duration, opts.every, opts.parts)
+    warnings: list[str] = []
     stream_map: list[str] = []
     subtitle_args: list[str] = []
     if not opts.reencode:
@@ -805,6 +806,15 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
         if cut_problem:
             raise KestrelError(cut_problem,
                               "use --reencode; FLAC re-encoding is lossless")
+        if info.get("chapters"):
+            chapters = info["chapters"]
+            message = (f"{opts.input.name} has {chapters} chapter "
+                       f"marker{'s' if chapters != 1 else ''}; split parts "
+                       "drop them rather than leaving stale timestamps")
+            warnings.append(message)
+            if not opts.quiet:
+                stream = sys.stderr if opts.json else sys.stdout
+                print(palette.amber(f"  warning: {message}"), file=stream)
         keep_cover = suffix in COVER_ART_CONTAINERS
         if ((info.get("video") or {}).get("attached_pic")
                 and not keep_cover and not opts.quiet):
@@ -872,6 +882,9 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                     duration=f"{length:.6f}", output_is_exact=True,
                     force=opts.force, quiet=True, json=True, progress="none")
                 plan = build_plan(engine, opts.input, preset, conv, probe_info=info)
+                for message in plan.warnings:
+                    if message not in warnings:
+                        warnings.append(message)
                 commands = [engine.build_command(command) for command in plan.commands]
             else:
                 commands = [engine.build_command(
@@ -882,7 +895,8 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                              "duration": length, "commands": commands})
         if opts.json:
             print(json.dumps({"input": str(opts.input), "parts": len(previews),
-                              "dry_run": True, "outputs": previews}, indent=2))
+                              "dry_run": True, "warnings": warnings,
+                              "outputs": previews}, indent=2))
         elif not opts.quiet:
             for preview in previews:
                 print("\n".join(shell_join(command)
@@ -901,6 +915,9 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                 force=opts.force, quiet=True, json=True,
                 progress="none" if opts.quiet or opts.json else opts.progress)
             plan = build_plan(engine, opts.input, preset, conv, probe_info=info)
+            for message in plan.warnings:
+                if message not in warnings:
+                    warnings.append(message)
             result = _execute(engine, plan, conv, palette, silent=True)
             result.update({"output": str(output), "part": index,
                            "parts": len(outputs), "start": start,
@@ -930,7 +947,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                   f"  {palette.dim('stream copy' if not opts.reencode else 're-encoded')}")
     if opts.json:
         print(json.dumps({"input": str(opts.input), "parts": len(results),
-                          "outputs": results}, indent=2))
+                          "warnings": warnings, "outputs": results}, indent=2))
     elif not opts.quiet:
         print(f"\n  {palette.amber(f'{len(results)} parts')} {palette.dim('written to')} {opts.outdir}")
     return 0

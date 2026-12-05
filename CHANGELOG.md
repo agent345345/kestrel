@@ -603,6 +603,12 @@ FFmpeg 7.0.2 engine.
   disagree are refused instead of applying the first clip's flags to every
   segment. `probe --json` now exposes each track's `disposition` string, and
   `--strip-metadata` drops the flags deliberately.
+- Windowed conversions now warn before dropping chapter markers. Direct
+  `convert --start/--duration`, `trim --reencode` and `split --reencode` used
+  to remove the chapter table silently while the batch and audio paths warned;
+  the warning is included in `--json` output. Stream-copy `split` now warns
+  once when chapters are dropped and reports it in JSON instead of relying on
+  the documentation alone.
 - `concat` treats track titles like language tags: a join no longer applies
   the first clip's commentary title to every segment. `--reencode` used to
   drop language, title and disposition from the result entirely; it now keeps

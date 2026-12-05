@@ -1174,7 +1174,14 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     f"{'s' if count != 1 else ''}; --speed changes their "
                     "timeline, so they will be dropped")
         else:
-            args += ["-map_chapters", "-1" if start or duration is not None else "0"]
+            windowed = bool(start) or duration is not None
+            args += ["-map_chapters", "-1" if windowed else "0"]
+            if windowed and info.get("chapters"):
+                count = info["chapters"]
+                warnings.append(
+                    f"{input_path.name} has {count} chapter marker"
+                    f"{'s' if count != 1 else ''}; a time-windowed video "
+                    "conversion drops them rather than leaving stale timestamps")
     if speed_changed:
         args += ["-fps_mode", "vfr"]
     for item in (opts.metadata or []):
