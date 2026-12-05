@@ -3107,6 +3107,21 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("-map '0:t?'", dry.stdout)
         self.assertIn("-c:t copy", dry.stdout)
 
+        # trim --reencode goes through the same planner, so its JSON result
+        # names the same dropped tracks instead of losing them silently.
+        reencoded = self.tmp / "convert-trim.mp4"
+        result = self.run_kestrel("trim", str(source), "-o", str(reencoded),
+                                  "--start", "1", "--duration", "1",
+                                  "--reencode", "--preset", "web", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        warnings = payload.get("warnings", [])
+        self.assertTrue(any("subtitle tracks will be dropped" in item
+                            for item in warnings), warnings)
+        self.assertTrue(any("attached file" in item for item in warnings),
+                        warnings)
+        self.assertEqual(self.probe(reencoded)["subtitle_tracks"], [])
+
     def test_split_copy_refuses_sparse_keyframes_and_reencode_works(self):
         sparse = self.sparse_clip("sparse-split.mp4")
         outdir = self.tmp / "sparse-parts"

@@ -543,6 +543,9 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 conv.preset = preset.name
             plan = build_plan(engine, input_path, preset, conv)
             result = _execute(engine, plan, conv, palette, silent=opts.quiet or opts.json)
+            if plan.warnings and not opts.json and not opts.quiet:
+                for message in plan.warnings:
+                    print(f"  {palette.amber('warning:')} {message}")
             results.append(result)
             if not opts.json and not opts.quiet:
                 print(f"  {palette.green('✓')} {output.name}  {result.get('size_human', '')}")
@@ -845,6 +848,7 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
                                 for command in preview["commands"]))
         return 0
     results = []
+    seen_warnings: set[str] = set()
     for index, (output, start, length) in enumerate(outputs, 1):
         if not opts.json and not opts.quiet:
             print(f"\n{index}/{len(outputs)}  {output.name}")
@@ -860,6 +864,12 @@ def split(engine: Engine, opts: SplitOptions, palette: Palette,
             result.update({"output": str(output), "part": index,
                            "parts": len(outputs), "start": start,
                            "duration": length})
+            if not opts.json and not opts.quiet:
+                for message in plan.warnings:
+                    if message in seen_warnings:
+                        continue
+                    seen_warnings.add(message)
+                    print(f"  {palette.amber('warning:')} {message}")
         else:
             _atomic_run(engine, _split_args(opts, output, start, length,
                                             stream_map,
@@ -2672,18 +2682,23 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                            target_bitrate=None)
                     plan = build_plan(engine, path, chosen, run_opts)
                     result = _execute(engine, plan, run_opts, palette, silent=True)
-                    processed[key] = {"mtime": stamp, "status": "done",
-                                      "output": str(safe_resolve(output)),
-                                      "settings": settings, "generation": generation,
-                                      "size": result.get("size")}
+                    entry = {"mtime": stamp, "status": "done",
+                             "output": str(safe_resolve(output)),
+                             "settings": settings, "generation": generation,
+                             "size": result.get("size")}
+                    if result.get("warnings"):
+                        entry["warnings"] = result["warnings"]
+                    processed[key] = entry
                     converted += 1
                     if opts.json:
-                        print(json.dumps({"event": "converted",
-                                          "input": str(safe_resolve(path)),
-                                          "output": str(safe_resolve(output)),
-                                          "size": result.get("size"),
-                                          "size_human": result.get("size_human", "")},
-                                         ensure_ascii=False))
+                        payload = {"event": "converted",
+                                   "input": str(safe_resolve(path)),
+                                   "output": str(safe_resolve(output)),
+                                   "size": result.get("size"),
+                                   "size_human": result.get("size_human", "")}
+                        if result.get("warnings"):
+                            payload["warnings"] = result["warnings"]
+                        print(json.dumps(payload, ensure_ascii=False))
                     elif not opts.quiet:
                         try:
                             shown_in = path.relative_to(opts.input_dir)
@@ -2694,6 +2709,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         except ValueError:
                             shown_out = output
                         print(f"  {palette.green('✓')} {shown_in} -> {shown_out}  {result.get('size_human', '')}")
+                        for message in result.get("warnings", []):
+                            print(f"  {palette.amber('warning:')} {message}")
                 except KestrelError as exc:
                     processed[key] = {"mtime": stamp, "status": "error",
                                       "output": str(safe_resolve(output)),

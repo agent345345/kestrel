@@ -319,7 +319,9 @@ FFmpeg 7.0.2 engine.
   drops them with a warning naming the source container and
   `--burn-subtitles`; attachments that the destination cannot store get the
   same warning instead of vanishing silently. Target-size two-pass runs keep
-  the subtitle and attachment maps in the second pass.
+  the subtitle and attachment maps in the second pass. `trim --reencode`
+  prints the warnings, and batch and watch keep them in their manifests and
+  JSON events.
 - Audio-only stream-copy cuts now seek after the input. An Ogg or Opus trim
   could start at a coarse page boundary and add up to half a second of extra
   sound, so a requested 1s cut decoded as 1.5s. The requested window is now
