@@ -3885,6 +3885,42 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                         "-p", "thumbnail", "--rotate", "90", "--dry-run")
         self.assertEqual(still_rotate.returncode, 0, still_rotate.stderr)
 
+    def test_unavailable_explicit_hardware_fallback_is_reported(self):
+        backend = next(
+            (name for name in ("nvenc", "qsv", "videotoolbox")
+             if self.engine.hardware_encoder("libx264", name) is None),
+            None)
+        if backend is None:
+            self.skipTest("this engine has every explicit hardware backend")
+        output = self.tmp / f"hw-fallback-{backend}.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(output), "--preset", "web",
+                                  "--hw", backend, "--duration", "0.5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"--hw {backend} was requested", result.stdout)
+        self.assertIn("encoding with software", result.stdout)
+        self.assertTrue(output.exists())
+
+        json_output = self.tmp / f"hw-fallback-{backend}.json.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(json_output), "--preset", "web",
+                                  "--hw", backend, "--duration", "0.5", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertIn("warnings", payload)
+        self.assertTrue(any(f"--hw {backend} was requested" in message
+                            for message in payload["warnings"]))
+        self.assertNotIn("Traceback", result.stderr)
+
+        preview = self.run_kestrel("convert", str(self.sample), "-o",
+                                   str(self.tmp / f"hw-preview-{backend}.mp4"),
+                                   "--preset", "web", "--hw", backend,
+                                   "--duration", "0.5", "--dry-run", "--json")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        preview_payload = json.loads(preview.stdout)
+        self.assertTrue(any(f"--hw {backend} was requested" in message
+                            for message in preview_payload.get("warnings", [])))
+
     def test_audio_output_applies_metadata_and_refuses_subtitle_burn(self):
         tagged = self.run_kestrel("convert", str(self.sample), "-o",
                                   str(self.tmp / "tagged.m4a"), "-p", "audio",

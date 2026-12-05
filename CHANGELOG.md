@@ -642,6 +642,10 @@ FFmpeg 7.0.2 engine.
   to bypass the input/output and source protection checks that every typed op
   gets. A deliverable that disappears before the step summary also no longer
   raises a raw `OSError`.
+- An explicit `--hw nvenc`, `--hw qsv` or `--hw videotoolbox` that the engine
+  cannot satisfy used to fall back to software silently. The fallback is now a
+  warning in normal output, dry-run previews and the `--json` result, so a
+  slow encode is explained instead of looking like a hardware run.
 - `watch` now records the source's nanosecond modification time and size, so
   a replaced file whose old mtime was preserved by a sync tool is re-encoded.
   Older watch state without the new fields keeps its previous float-mtime

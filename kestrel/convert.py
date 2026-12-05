@@ -346,8 +346,15 @@ def _hardware_args(codec: str, crf: int) -> list[str]:
     return []
 
 
+def _is_hardware_encoder(codec: str) -> bool:
+    """True for encoder names that already run on a GPU or media engine."""
+    return codec.endswith(("_nvenc", "_qsv", "_videotoolbox", "_vaapi",
+                           "_amf", "_v4l2m2m", "_mediacodec"))
+
+
 def _choose_encoder(engine: Engine, preset: Preset, opts: ConvertOptions,
-                    details: list[tuple[str, str]]) -> tuple[str, list[str], int | None]:
+                    details: list[tuple[str, str]],
+                    warnings: list[str] | None = None) -> tuple[str, list[str], int | None]:
     codec = opts.codec or preset.video_codec or "libx264"
     crf = opts.crf if opts.crf is not None else preset_mod.crf_for(preset, opts.quality)
     extra: list[str] = []
@@ -360,6 +367,15 @@ def _choose_encoder(engine: Engine, preset: Preset, opts: ConvertOptions,
             codec = hardware
         else:
             details.append(("acceleration", f"unavailable for {codec}; using software"))
+            # An explicit backend is a request, not a hint. `auto` may fall
+            # back quietly, but choosing NVENC/QSV/VideoToolbox and silently
+            # getting a software encode would hide why the run is slow.
+            if (warnings is not None and opts.hw not in ("auto", "none")
+                    and not _is_hardware_encoder(codec)):
+                warnings.append(
+                    f"--hw {opts.hw} was requested, but this engine has no "
+                    f"matching {opts.hw} encoder for {codec}; encoding with "
+                    "software instead")
     return codec, extra, crf
 
 
@@ -1000,7 +1016,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         raise KestrelError(f"cannot write {suffix} files",
                           "choose .mp4, .mkv, .webm, .mov, .gif, .jpg or an audio extension")
 
-    codec, hw_args, crf = _choose_encoder(engine, preset, opts, details)
+    codec, hw_args, crf = _choose_encoder(engine, preset, opts, details,
+                                          warnings)
     if not engine.has_encoder(codec):
         raise KestrelError(f"this engine has no {codec} encoder",
                           "run `kestrel doctor` to see available encoders, or try `--preset web`")
@@ -1390,9 +1407,12 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         if not opts.json and not opts.quiet:
             for command in plan.commands:
                 print(shell_join(engine.build_command(command)))
-        return {"dry_run": True, "output": str(output),
-                "commands": [engine.build_command(command) for command in plan.commands],
-                "details": plan.details}
+        preview = {"dry_run": True, "output": str(output),
+                   "commands": [engine.build_command(command) for command in plan.commands],
+                   "details": plan.details}
+        if plan.warnings:
+            preview["warnings"] = list(plan.warnings)
+        return preview
 
     tmp = temp_output(output)
     commands: list[list[str]] = []

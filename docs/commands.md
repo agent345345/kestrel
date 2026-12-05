@@ -123,7 +123,7 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 | `--target-size 25M` | Two-pass video or single-pass lossy-audio budget |
 | `--target-bitrate 4M` | Bitrate target; for audio-only output it sets the audio bitrate (not with `--target-size`) |
 | `--two-pass` | Force two passes for a bitrate or size target |
-| `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference |
+| `--hw auto\|none\|nvenc\|qsv\|videotoolbox` | Hardware encoder preference; an explicit backend that this engine lacks falls back to software with a warning |
 | `--loudnorm`, `--loudnorm-target -16` | EBU R128 normalisation; target implies `--loudnorm` (-70…-5 LUFS) |
 | `--burn-subtitles`, `--subtitle-file FILE`, `--subtitle-track N` | Burn embedded or external subtitles; a file alone implies burn, and `N` picks an embedded track (1-based) |
 | `--tonemap` | Convert HDR to SDR |
