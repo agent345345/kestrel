@@ -782,14 +782,19 @@ every input are checked before encoding starts.
 ## batch
 
 ```sh
-kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M | --target-bitrate 4M] [--tonemap] [--resume] [--dry-run]
+kestrel batch 'clips/*.mov' -o delivered -p web -j 4 [--target-size 25M | --target-bitrate 4M] [--tonemap] [--recursive] [--resume] [--dry-run]
 ```
 
 Runs conversions in parallel, writes `kestrel-batch.json` in the output folder,
 and with `--resume` skips jobs already recorded as done. Inputs may be files,
-quoted globs, or a folder, which expands to the media files directly inside it
-(subfolders need a glob such as `'clips/**/*.mov'`). An unreadable folder stops
-the run with a clear error instead of being reported as an empty one. Resume is make-like:
+quoted globs, or a folder, which expands to the media files directly inside it.
+Add `--recursive` to scan that folder's subfolders too; nested sources keep
+their folder layout (`a/clip.mp4` becomes `out/a/clip.mp4`). A recursive scan
+skips the output folder, so a second run never treats earlier results as new
+sources; the output folder must still differ from the scanned folder, which is
+refused rather than producing a confusing empty scan. An unreadable folder —
+at any depth with `--recursive` — stops the run with a clear error instead of
+being reported as an empty one. Resume is make-like:
 the output must still exist as a regular file at the same path, the source's
 size and modification time must
 match the recorded run, and the preset, quality, size/bitrate target and

@@ -2875,6 +2875,9 @@ class BatchOptions:
     dry_run: bool = False
     json: bool = False
     quiet: bool = False
+    # Layout root for a recursive scan: nested sources keep their folder path
+    # relative to this root even when only a deep subfolder contains media.
+    base: Path | None = None
 
 
 _AUDIO_SUFFIXES = {
@@ -3142,7 +3145,8 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
     jobs: list[tuple[Path, Path]] = []
     input_paths = {safe_resolve(path) for path in opts.inputs}
     for input_path, output in zip(opts.inputs,
-                                  batch_output_paths(opts.inputs, opts.outdir, suffixes)):
+                                  batch_output_paths(opts.inputs, opts.outdir, suffixes,
+                                                     base=opts.base)):
         resolved_output = safe_resolve(output)
         # An output may only be compared with its own source by accident: one
         # input can already live inside the output folder, so another input's

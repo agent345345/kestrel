@@ -11,6 +11,13 @@ FFmpeg 7.0.2 engine.
 
 ### Added
 
+- `batch --recursive` scans a folder's subfolders. Nested sources keep their
+  folder layout in the output (`a/clip.mp4` becomes `out/a/clip.mp4`), the
+  output folder is skipped so a second run never queues earlier results as new
+  sources, and an unreadable subfolder stops the scan with a clean error
+  instead of silently missing part of the tree. Previously only quoted globs
+  such as `'clips/**/*.mov'` reached nested files, while a bare folder was
+  limited to its top level.
 - `convert --subtitle-track N` chooses which embedded subtitle track
   `--burn-subtitles` draws, starting at 1. The first track remains the default,
   but a multi-track source now says which one was burned. Only text subtitles

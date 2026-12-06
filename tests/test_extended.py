@@ -8141,6 +8141,74 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(p.name for p in outdir.glob("*.mp4")), ["one.mp4", "two.mp4"])
 
+    def test_batch_recursive_keeps_layout_and_skips_its_output_tree(self):
+        root = self.tmp / "batch-tree"
+        (root / "a").mkdir(parents=True)
+        (root / "b" / "deeper").mkdir(parents=True)
+        shutil.copy(self.sample, root / "a" / "clip.mp4")
+        shutil.copy(self.sample, root / "b" / "deeper" / "clip.mp4")
+        outdir = root / "converted"
+
+        # Without --recursive only the top level is scanned; this tree has no
+        # media there, so the run must say so instead of silently doing less.
+        flat = self.run_kestrel("batch", str(root), "-o",
+                                str(self.tmp / "batch-tree-flat"), "-p", "mobile")
+        self.assertEqual(flat.returncode, 2, flat.stderr)
+        self.assertIn("no media files found", flat.stderr)
+
+        result = self.run_kestrel("batch", str(root), "-o", str(outdir),
+                                  "--recursive", "-p", "mobile", "-j", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((outdir / "a" / "clip.mp4").is_file())
+        self.assertTrue((outdir / "b" / "deeper" / "clip.mp4").is_file())
+
+        # The output folder is inside the scanned tree. A second pass must
+        # still see exactly the two sources, never its own encoded files.
+        again = self.run_kestrel("batch", str(root), "-o", str(outdir),
+                                 "--recursive", "--force", "-p", "mobile",
+                                 "-j", "1", "--json")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        rows = json.loads(again.stdout)["results"]
+        self.assertEqual(len(rows), 2, rows)
+        for row in rows:
+            self.assertNotIn(str(outdir), row["input"])
+
+    def test_batch_recursive_refuses_the_output_folder_as_scan_root(self):
+        root = self.tmp / "batch-tree-same"
+        (root / "nested").mkdir(parents=True)
+        shutil.copy(self.sample, root / "nested" / "clip.mp4")
+        result = self.run_kestrel("batch", str(root), "-o", str(root),
+                                  "--recursive", "-p", "mobile")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("same as the scanned folder", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_recursive_batch_reports_an_unreadable_subfolder(self):
+        if os.geteuid() == 0:
+            self.skipTest("root ignores folder permission bits")
+        root = self.tmp / "batch-locked-tree"
+        (root / "open").mkdir(parents=True)
+        (root / "locked").mkdir()
+        shutil.copy(self.sample, root / "open" / "clip.mp4")
+        shutil.copy(self.sample, root / "locked" / "hidden.mp4")
+        locked = root / "locked"
+        locked.chmod(0)
+        try:
+            if os.access(locked, os.R_OK):
+                self.skipTest("this filesystem does not enforce folder permissions")
+            outdir = self.tmp / "batch-locked-tree-out"
+            result = self.run_kestrel("batch", str(root), "-o", str(outdir),
+                                      "--recursive", "-p", "mobile")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("cannot read folder", result.stderr)
+            self.assertIn("locked", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            # Do not half-convert the readable sibling while another folder
+            # in the same scan cannot be read.
+            self.assertFalse(list(outdir.rglob("*.mp4")))
+        finally:
+            locked.chmod(0o755)
+
     def test_batch_auto_names_audio_outputs_as_audio(self):
         song = self.tmp / "batch-song.m4a"
         self.assertEqual(self.run_kestrel("audio", str(self.sample), "-o", str(song),

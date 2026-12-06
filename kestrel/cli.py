@@ -122,13 +122,35 @@ def _is_output_dir(value: str | None) -> bool:
     return bool(value) and value.endswith(("/", os.sep))
 
 
-def _expand_inputs(patterns: list[str], expand_dirs: bool = False) -> list[Path]:
+def _walk_failure(exc: OSError) -> None:
+    """Turn a recursive scan error into a clean Kestrel error.
+
+    ``os.walk`` silently skips a folder it cannot list unless ``onerror`` is
+    given, which would make a recursive batch look complete while part of the
+    tree was never seen.
+    """
+    raise KestrelError(
+        f"cannot read folder {exc.filename or 'in the input tree'}: "
+        f"{exc.strerror or exc}",
+        "check the folder permissions, or pass the media files directly")
+
+
+def _expand_inputs(patterns: list[str], expand_dirs: bool = False,
+                   recursive: bool = False) -> list[Path]:
     from .commands import MEDIA_EXTENSIONS
     paths: list[Path] = []
 
     def add(path: Path) -> None:
         if path.is_dir():
             if expand_dirs:
+                if recursive:
+                    for directory, _subfolders, filenames in os.walk(
+                            path, onerror=_walk_failure):
+                        for name in sorted(filenames):
+                            child = Path(directory) / name
+                            if child.suffix.lower() in MEDIA_EXTENSIONS:
+                                paths.append(child)
+                    return
                 try:
                     children = sorted(
                         child for child in path.iterdir()
@@ -487,6 +509,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="encode each output at a bitrate, e.g. 4M")
     p.add_argument("--tonemap", action="store_true",
                    help="convert HDR sources to SDR")
+    p.add_argument("--recursive", action="store_true",
+                   help="scan folders and their subfolders")
     p.add_argument("--resume", action="store_true", help="skip outputs already recorded as done")
     p.add_argument("-f", "--force", action="store_true")
     p.add_argument("--dry-run", action="store_true")
@@ -717,8 +741,38 @@ def cmd_concat(args) -> int:
 
 
 def cmd_batch(args) -> int:
+    outdir = expand_user(args.outdir)
+    inputs = _expand_inputs(args.inputs, expand_dirs=True,
+                            recursive=args.recursive)
+    base = None
+    if args.recursive:
+        out_resolved = safe_resolve(outdir)
+        roots = [expand_user(pattern) for pattern in args.inputs]
+        roots = [root for root in roots if root.is_dir()]
+        for root in roots:
+            if safe_resolve(root) == out_resolved:
+                raise KestrelError(
+                    "the output folder is the same as the scanned folder",
+                    "choose a separate output folder so new encodes are not "
+                    "scanned again")
+        # A recursive scan reaches its own output folder on the next run.
+        # Skip that tree the way watch does, so earlier results are never
+        # queued as new sources (or mistaken for inputs in the overwrite
+        # check).
+        inputs = [path for path in inputs
+                  if out_resolved not in safe_resolve(path).parents]
+        if len(roots) == 1:
+            base = roots[0]
+        elif roots:
+            try:
+                base = Path(os.path.commonpath(
+                    [os.path.abspath(str(root)) for root in roots]))
+            except ValueError:
+                # Different drives or an otherwise unjoinable set: fall back
+                # to the common parent of the files that were found.
+                base = None
     return batch(_engine(args), BatchOptions(
-        inputs=_expand_inputs(args.inputs, expand_dirs=True), outdir=expand_user(args.outdir),
+        inputs=inputs, outdir=outdir, base=base,
         preset=args.preset, quality=args.quality, target_size=args.target_size,
         target_bitrate=args.target_bitrate, tonemap=args.tonemap,
         workers=args.workers,
