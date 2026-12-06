@@ -7607,6 +7607,8 @@ class ExtendedEndToEndTests(unittest.TestCase):
             ("-o", str(base) + ".m4a", "--target-bitrate", "1537k", "usable range"),
             ("-o", str(base) + ".m4a", "--target-size", "1K", "too small"),
             ("-o", str(base) + ".m4a", "--target-size", "10M", "too large"),
+            ("-o", str(base) + ".m4a", "--target-size", "1K",
+             "--duration", "0.001", "0.001s of audio"),
             ("-o", str(base) + ".m4a", "--target-size", "", "needs a size"),
             ("-o", str(base) + ".m4a", "--target-bitrate", "", "needs a bitrate"),
             ("-o", str(base) + ".m4a", "--bitrate", "", "needs a bitrate"),

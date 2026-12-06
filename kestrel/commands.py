@@ -2000,12 +2000,12 @@ def audio(engine: Engine, opts: AudioOptions, palette: Palette,
             target_kbps = (max(1024, target_bytes * 0.95 - 2048) * 8 / 1000.0) / kept
             if target_kbps < 16:
                 raise KestrelError(
-                    f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of audio",
+                    f"{human_bytes(target_bytes)} is too small for {kept:g}s of audio",
                     "try a larger --target-size")
             if target_kbps > 1536:
                 raise KestrelError(
-                    f"{human_bytes(target_bytes)} is too large for {kept:.1f}s of audio",
-                    "use a smaller --target-size, or trim the clip")
+                    f"{human_bytes(target_bytes)} is too large for {kept:g}s of audio",
+                    "use a smaller --target-size, or keep more of the clip")
             file_bitrate = f"{max(16, int(target_kbps))}k"
         if has_real_video(info):
             if start and _seek_after_input(info):

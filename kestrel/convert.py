@@ -936,12 +936,12 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             target_kbps = (max(1024, target_bytes * 0.95 - 2048) * 8 / 1000.0) / kept
             if target_kbps < 16:
                 raise KestrelError(
-                    f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of audio",
+                    f"{human_bytes(target_bytes)} is too small for {kept:g}s of audio",
                     "try a larger --target-size")
             if target_kbps > 1536:
                 raise KestrelError(
-                    f"{human_bytes(target_bytes)} is too large for {kept:.1f}s of audio",
-                    "use a smaller --target-size, or slow the clip down")
+                    f"{human_bytes(target_bytes)} is too large for {kept:g}s of audio",
+                    "use a smaller --target-size, or keep more of the clip")
             bitrate = f"{max(16, int(target_kbps))}k"
             details.append(("target", f"{human_bytes(target_bytes)} at ~{target_kbps:.0f} kbit/s"))
         video = info.get("video") or {}

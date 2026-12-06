@@ -278,6 +278,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A too-large audio size target now names the real reason and a usable next
+  step. A 1 KiB target over a 1 ms window used to say "too large for 0.0s of
+  audio"; it now prints the actual window (`0.001s`) and suggests keeping more
+  of the clip instead of the backwards advice to trim it.
 - A watch state file containing a non-finite number no longer crashes the
   watcher. JSON such as `"generation": 1e999` loads as infinity, and
   `int(infinity)` raised an uncaught `OverflowError` before any source was
