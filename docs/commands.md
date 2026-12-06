@@ -149,7 +149,10 @@ Burned subtitles are drawn before the picture is retimed, so a cue keeps its
 place relative to the action.
 Burned subtitles also follow `--start`: input seeking rebases the picture to
 zero while cue times stay on the source timeline, so Kestrel shifts the picture
-forward for the burn filter and back afterwards.
+forward for the burn filter and back afterwards. The filter reads the path
+through two parsers, so Kestrel escapes apostrophes, colons, commas, brackets
+and semicolons itself; a subtitle or source file with those characters in its
+name still burns normally, as does one with an equals sign.
 An MPEG-TS or MPEG-PS capture has no seek index, so a seek before the input
 can land past its last decodable video packet. Kestrel decodes those files
 from the beginning and applies `--start`/`--duration` on the output side

@@ -278,6 +278,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Burning subtitles now works when the subtitle or source file name contains
+  an apostrophe, colon, comma, bracket, semicolon or equals sign. Those names
+  were passed through one escaping layer instead of two, so the filter
+  dropped the apostrophe or read `=` as a new option and failed with "No such
+  file" or "Option not found".
 - `thumb --every` with an extremely small interval no longer escapes as a
   raw `OverflowError`; it is refused because more frames than one 10×10 sheet
   can hold were requested.

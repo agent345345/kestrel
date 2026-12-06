@@ -323,7 +323,14 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
                           "use h to mirror horizontally or v to flip vertically")
     if opts.burn_subtitles:
         subtitle_source = opts.subtitle_file or str(opts.inputs[0])
-        escaped = (subtitle_source.replace("\\", "\\\\").replace("'", "\\'")
+        # Two parsers read this string: the filtergraph tokenizer first, then
+        # the filter's own option parser. Inside the outer single quotes a
+        # backslash is literal, so the option-layer escapes for ":", ",", "["
+        # and "]" pass through unchanged. An apostrophe cannot stay inside
+        # the quotes at all: close them, write the option-layer "\\'" escape
+        # (the double backslash survives graph tokenising), then reopen.
+        escaped = (subtitle_source.replace("\\", "\\\\")
+                   .replace("'", "'\\\\\\''")
                    .replace(":", "\\:").replace(",", "\\,")
                    .replace("[", "\\[").replace("]", "\\]"))
         if opts.subtitle_file:
@@ -337,7 +344,10 @@ def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Prese
             # cue at 5.6 s would never meet a two-second window starting at
             # 5 s. Move the picture forward for the filter, then back.
             parts.append(f"setpts=PTS+{start:g}/TB")
-        parts.append(f"subtitles='{escaped}{selector}'")
+        # Name the option explicitly: with the implicit first-option form an
+        # "=" in the path starts a new key and the filter reports "Option not
+        # found" instead of reading the file.
+        parts.append(f"subtitles=filename='{escaped}'{selector}")
         if start:
             parts.append(f"setpts=PTS-{start:g}/TB")
     if opts.speed and opts.speed != 1.0:

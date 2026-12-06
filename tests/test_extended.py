@@ -7107,6 +7107,43 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertGreater(self.bright_pixel_count(sped, 0.15), 20)
         self.assertLess(self.bright_pixel_count(sped, 0.3), 20)
 
+    def test_burn_subtitles_from_hostile_file_names(self):
+        # The filtergraph and the filter's option parser both read the path.
+        # An apostrophe used to end the quoted section and "=" used to start a
+        # new option, so a perfectly valid file name failed with a confusing
+        # engine error. Colons, commas, brackets and semicolons are easy to
+        # hit in real download names too.
+        tricky = self.tmp / "cap'tion: [a], b=c;d.srt"
+        tricky.write_text(
+            "1\n00:00:00,100 --> 00:00:00,400\nHOSTILE NAME\n",
+            encoding="utf-8")
+        target = self.tmp / "hostile-burn.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(target),
+                                  "--preset", "web", "--duration", "0.5",
+                                  "--burn-subtitles", "--subtitle-file",
+                                  str(tricky))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Error initializing filters", result.stderr)
+        self.assertLess(self.bright_pixel_count(target, 0.05), 20)
+        self.assertGreater(self.bright_pixel_count(target, 0.2), 20)
+
+        # The embedded form uses the input's own name in the same filter, so
+        # it needs the same treatment.
+        source = self.tmp / "source'=: [x].mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.sample), "-i", str(tricky),
+            "-map", "0", "-map", "1", "-c", "copy", str(source),
+        ], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        embedded = self.tmp / "hostile-embedded.mp4"
+        result = self.run_kestrel("convert", str(source), "-o", str(embedded),
+                                  "--preset", "web", "--duration", "0.5",
+                                  "--burn-subtitles")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Error initializing filters", result.stderr)
+        self.assertGreater(self.bright_pixel_count(embedded, 0.2), 20)
+
     def test_external_bitmap_or_unrenderable_subtitles_are_refused(self):
         sami = self.tmp / "captions.smi"
         sami.write_text(
