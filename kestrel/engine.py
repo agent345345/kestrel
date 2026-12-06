@@ -129,6 +129,9 @@ HINTS: list[tuple[re.Pattern[str], str]] = [
      "that codec cannot be stored in the chosen container; try .mkv or .webm"),
     (re.compile(r"Subtitle encoding currently only possible from text to text", re.I),
      "burn the subtitle into the picture instead of converting it (use `--burn-subtitles`)"),
+    (re.compile(r"Nothing was written into output file", re.I),
+     "no frames reached the output; check --start/--duration, --fps and "
+     "the source's frame rate"),
     (re.compile(r"Error while opening encoder", re.I),
      "an encoder option is invalid for this codec; try a preset, e.g. `--preset web`"),
     (re.compile(r"Protocol not found", re.I),
@@ -147,6 +150,28 @@ def explain_error(stderr: str) -> str | None:
         if pattern.search(stderr):
             return hint
     return None
+
+
+ERROR_MESSAGES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"Nothing was written into output file", re.I),
+     "the encode produced no frames"),
+]
+
+
+def friendly_error_line(stderr: str, fallback: str) -> str:
+    """Pick the useful last error line without FFmpeg's component tags.
+
+    FFmpeg prefixes many messages with ``[out#0/mp4 @ 0x...]``. The full log
+    is still kept for ``--verbose``; the one-line Kestrel error should read
+    as a sentence rather than a heap address.
+    """
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    last = lines[-1] if lines else fallback
+    last = re.sub(r"^(?:\[[^\]]+ @ 0x[0-9a-fA-F]+\]\s*)+", "", last)
+    for pattern, message in ERROR_MESSAGES:
+        if pattern.search(stderr):
+            return message
+    return last or fallback
 
 
 HW_MAP = {
@@ -823,7 +848,8 @@ class Engine:
             errfile.seek(0)
             stderr = errfile.read().decode("utf-8", "replace").strip()
             if proc.returncode != 0:
-                last = stderr.splitlines()[-1] if stderr else f"engine exited with {proc.returncode}"
+                last = friendly_error_line(
+                    stderr, f"engine exited with {proc.returncode}")
                 raise KestrelError(last, explain_error(stderr), log=stderr)
             return RunResult(True, proc.returncode, stderr, elapsed)
 

@@ -278,6 +278,18 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `thumb --every` with an extremely small interval no longer escapes as a
+  raw `OverflowError`; it is refused because more frames than one 10×10 sheet
+  can hold were requested.
+- A still image held as a GIF for an enormous `--duration` is refused before
+  the frame count overflows, with a 100,000-frame ceiling and a hint to lower
+  `--fps` or shorten the hold. Hand-written times beyond 31 years are refused
+  everywhere with a clean message instead of reaching float overflow.
+- FFmpeg's `Nothing was written into output file` failure, common when
+  `--fps` is too low to produce a frame, is now a clean Kestrel error with a
+  hint about `--fps`/`--start`/`--duration`; component tags and heap addresses
+  are stripped from one-line engine errors (the full log remains available
+  with `--verbose`).
 - `explain` now flags an output that names one of its inputs as a danger.
   FFmpeg truncates the output before reading, so `-i clip.mp4 ... clip.mp4`
   can destroy the source before the first frame; relative and absolute

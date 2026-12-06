@@ -218,11 +218,24 @@ def parse_time(value: str | float | int) -> float:
         raise ValueError(f"cannot understand time {value!r} (use a finite number such as 90)")
     if seconds < 0:
         raise ValueError(f"cannot understand time {value!r} (time cannot be negative)")
+    if seconds > MAX_TIME_SECONDS:
+        raise ValueError(
+            f"cannot understand time {value!r} (use at most 31 years)")
     return seconds
 
 
 _SIZE_RE = re.compile(r"^\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<u>b|k|kb|kib|m|mb|mib|g|gb|gib)?\s*$", re.IGNORECASE)
 MAX_SIZE_BYTES = 1 << 50  # 1 PiB; far beyond any real media file
+
+# 31 years, matching the probe's metadata ceiling. A hand-written time past
+# this cannot describe a real clip, and multiplying it by a microsecond
+# budget overflows a float into an opaque traceback.
+MAX_TIME_SECONDS = 1_000_000_000
+
+# A still image held as a GIF is cloned for the whole hold. A hand-written
+# duration can approach the float limit; 100k frames already makes an
+# enormous animation, so refuse anything larger instead of trying to build it.
+MAX_STILL_GIF_FRAMES = 100_000
 
 
 def parse_size(value: str | int) -> int:

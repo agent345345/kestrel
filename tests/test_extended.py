@@ -5180,6 +5180,64 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(still_gif.stat().st_size, 100)
 
+    def test_convert_explains_an_encode_that_produces_no_frames(self):
+        # So small a frame rate that the engine writes no packet at all: its
+        # raw "Nothing was written" line and heap-address tag become a clean
+        # Kestrel message with a hint.
+        tiny = "0." + "0" * 323 + "5"
+        out = self.tmp / "no-frames.mp4"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--fps", tiny, "--force")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("the encode produced no frames", result.stderr)
+        self.assertIn("--fps", result.stderr)
+        self.assertNotIn("Nothing was written", result.stderr)
+        self.assertNotIn("[out#", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(out.exists())
+
+        # A merely low rate can finish with an empty video track; the
+        # read-back failure must blame --fps, not the window.
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--fps", "0.1", "--force")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("less than one video frame", result.stderr)
+        self.assertIn("--fps", result.stderr)
+        self.assertNotIn("requested window could not be decoded", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(out.exists())
+
+    def test_still_gif_refuses_an_unbuildable_hold(self):
+        still = self.tmp / "hold-still.png"
+        result = self.run_kestrel("thumb", str(self.sample), "-o", str(still),
+                                  "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        huge = "1" + "0" * 308
+        for args in (
+            ("gif", str(still), "-o", str(self.tmp / "huge.gif"),
+             "--duration", huge, "--dry-run"),
+            ("convert", str(still), "-o", str(self.tmp / "huge-convert.gif"),
+             "--preset", "gif", "--duration", huge, "--dry-run"),
+        ):
+            result = self.run_kestrel(*args)
+            self.assertEqual(result.returncode, 2, (args, result.stderr))
+            self.assertIn("at most 31 years", result.stderr, args)
+            self.assertNotIn("Traceback", result.stderr, args)
+            self.assertNotIn("OverflowError", result.stderr, args)
+        # A time below the global ceiling can still ask for more frames than
+        # a held still should ever build.
+        result = self.run_kestrel("gif", str(still), "-o",
+                                  str(self.tmp / "long.gif"),
+                                  "--duration", "100000", "--fps", "12",
+                                  "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("too long for a still GIF", result.stderr)
+        self.assertIn("limited to 100,000 frames", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("OverflowError", result.stderr)
+        self.assertFalse((self.tmp / "huge.gif").exists())
+        self.assertFalse((self.tmp / "huge-convert.gif").exists())
+
     def test_gif_and_thumb_bounds_explain_their_ranges(self):
         cases = (
             (("gif", str(self.sample), "-o", str(self.tmp / "bad.gif"),
@@ -5289,6 +5347,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("more than one 10×10 sheet", result.stderr)
         self.assertIn("longer --every", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+        # The smallest subnormal interval makes duration/interval overflow to
+        # infinity. That used to reach int(math.ceil(...)) and print a raw
+        # OverflowError traceback instead of refusing the sample rate.
+        tiny = "0." + "0" * 323 + "5"
+        self.assertEqual(float(tiny), 5e-324)
+        result = self.run_kestrel("thumb", str(self.sample), "-o",
+                                  str(self.tmp / "every-tiny.jpg"),
+                                  "--every", tiny)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("more frames than a 10×10 sheet", result.stderr)
+        self.assertIn("longer --every", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse((self.tmp / "every-tiny.jpg").exists())
 
     def test_thumb_grid_keeps_sampling_short_clips(self):
         clip = self.tmp / "short-grid.mp4"

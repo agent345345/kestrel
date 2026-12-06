@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sys
@@ -27,6 +28,7 @@ from .util import (
     ATTACHMENT_CONTAINERS,
     CHAPTER_CONTAINERS,
     COVER_ART_CONTAINERS,
+    MAX_STILL_GIF_FRAMES,
     Palette,
     default_output,
     ensure_even,
@@ -1100,7 +1102,14 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 raise KestrelError("--start/--end do not apply to a still image",
                                   "use --duration to set how long the GIF holds")
             hold = duration if duration is not None else 1.0
-            frames = max(1, int(round(hold * fps)))
+            frame_count = hold * fps
+            if (not math.isfinite(frame_count)
+                    or frame_count > MAX_STILL_GIF_FRAMES):
+                raise KestrelError(
+                    f"--duration {hold:g}s at {fps:g} fps is too long for a still GIF",
+                    f"a held still is limited to {MAX_STILL_GIF_FRAMES:,} frames; "
+                    "shorten --duration or lower --fps")
+            frames = max(1, int(round(frame_count)))
             vf = (
                 f"{prefix}tpad=stop_mode=clone:stop_duration={hold:g},fps={fps:g},"
                 f"scale={width}:-1:flags=lanczos,"
@@ -1587,7 +1596,8 @@ def _validate_log_destination(path: Path | None) -> None:
                           "choose a different --log path, or drop --log")
 
 
-def _verify_streams(engine: Engine, path: Path, plan: Plan) -> None:
+def _verify_streams(engine: Engine, path: Path, plan: Plan,
+                    opts: ConvertOptions | None = None) -> None:
     """Refuse a successful exit whose file lost an expected track.
 
     An input without a seek index can decode zero video frames for the
@@ -1610,10 +1620,23 @@ def _verify_streams(engine: Engine, path: Path, plan: Plan) -> None:
         missing.append("audio")
     if missing:
         joined = " and ".join(missing)
+        hint = ("the requested window could not be decoded; try a different "
+                "--start/--duration, or re-encode the source first")
+        # A low --fps can finish successfully yet write no video packets.
+        # Blaming the window sends the user to the wrong flag.
+        fps: float | None = None
+        if opts is not None and opts.fps is not None:
+            try:
+                fps = float(opts.fps)
+            except (TypeError, ValueError, OverflowError):
+                fps = None
+        if ("video" in missing and fps is not None and math.isfinite(fps)
+                and fps > 0 and plan.duration_us
+                and fps * plan.duration_us < 1_000_000):
+            hint = ("at this --fps the window contains less than one video "
+                    "frame; raise --fps or lengthen --duration")
         raise KestrelError(
-            f"the encode produced a file without its {joined} track",
-            "the requested window could not be decoded; try a different "
-            "--start/--duration, or re-encode the source first")
+            f"the encode produced a file without its {joined} track", hint)
 
 
 def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
@@ -1691,7 +1714,7 @@ def _execute(engine: Engine, plan: Plan, opts: ConvertOptions, palette: Palette,
         if not tmp.exists() or tmp.stat().st_size == 0:
             raise KestrelError("the engine reported success but produced no output",
                               "the input may be empty; try `kestrel probe`")
-        _verify_streams(engine, tmp, plan)
+        _verify_streams(engine, tmp, plan, opts)
         try:
             tmp.replace(output)
         except OSError as exc:

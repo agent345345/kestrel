@@ -45,6 +45,7 @@ from .util import (
     ATTACHMENT_CONTAINERS,
     CHAPTER_CONTAINERS,
     COVER_ART_CONTAINERS,
+    MAX_STILL_GIF_FRAMES,
     Palette,
     atomic_write_text,
     default_output,
@@ -1414,7 +1415,14 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
     ensure_dir(output.parent, create=not opts.dry_run)
     if still:
         hold = duration if duration is not None else 1.0
-        frames = max(1, int(round(hold * opts.fps)))
+        frame_count = hold * opts.fps
+        if (not math.isfinite(frame_count)
+                or frame_count > MAX_STILL_GIF_FRAMES):
+            raise KestrelError(
+                f"--duration {hold:g}s at {opts.fps:g} fps is too long for a still GIF",
+                f"a held still is limited to {MAX_STILL_GIF_FRAMES:,} frames; "
+                "shorten --duration or lower --fps")
+        frames = max(1, int(round(frame_count)))
         palettegen = f"palettegen=max_colors={opts.colors}:stats_mode=diff"
         if opts.colors == 2:
             # palettegen reserves one slot for transparency by default, and
@@ -1609,7 +1617,16 @@ def thumb(engine: Engine, opts: ThumbOptions, palette: Palette,
                 raise KestrelError(
                     f"--every {opts.every} yields no frames in a {duration:g}s clip",
                     "use a smaller interval, or --at for a single frame")
-            count = int(math.ceil(duration / interval))
+            quotient = duration / interval
+            if not math.isfinite(quotient):
+                # The smallest parseable intervals underflow the division to
+                # infinity; int(math.ceil(inf)) used to escape as an
+                # OverflowError traceback before any file was touched.
+                raise KestrelError(
+                    f"--every {opts.every} would sample more frames than a "
+                    "10×10 sheet can hold",
+                    "use a longer --every so every sampled frame fits in one sheet")
+            count = int(math.ceil(quotient))
             if count < 2:
                 raise KestrelError(
                     f"--every {opts.every} yields only one frame in a {duration:g}s clip",

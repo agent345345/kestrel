@@ -74,7 +74,9 @@ command) forever. `probe` still accepts URLs, which the engine streams.
 - An explicitly empty time (`--start ""`, `--end ""`, `--duration ""`,
   `--at ""`, `--every ""`) or resolution (`--resolution ""`) is refused
   instead of being treated as if the flag were absent; recipe fields are
-  checked the same way. `--grid ""` is refused while a bare `--grid` keeps
+  checked the same way. A time beyond 31 years is outside any real clip and
+  is refused with a hint rather than overflowing a progress calculation.
+  `--grid ""` is refused while a bare `--grid` keeps
   its documented 3x3 default.
 - `--dry-run` describes the planned work and does not encode or create output
   folders. It still refuses an existing file where a folder is required,
@@ -539,9 +541,12 @@ replacing the source. An HDR source is refused because GIF is an SDR format;
 pass `--tonemap` to convert the picture before palette generation. On an
 already-SDR source `--tonemap` warns and is skipped.
 A still image becomes a static GIF held for `--duration` seconds (default 1);
-`--start` and `--end` do not apply to stills. An audio file whose only video
-stream is embedded cover art is refused, pointing at `thumb` to extract the
-artwork and `audio` to work with the sound.
+`--start` and `--end` do not apply to stills. A hand-written hold is capped at
+100,000 frames at the chosen `--fps`, since a still is cloned for its whole
+length and a huge duration would otherwise try to build an impossible
+animation; shorten the hold or lower the frame rate. An audio file whose only
+video stream is embedded cover art is refused, pointing at `thumb` to extract
+the artwork and `audio` to work with the sound.
 
 ## thumb
 
@@ -566,7 +571,9 @@ kestrel thumb INPUT [-o OUTPUT] [--at T | --grid 3x3 | --smart] [--width 480] [-
   frames cannot fit one sheet is refused instead of truncated. With an
   explicit grid, more samples than cells are refused with a hint, and
   unused cells stay blank. Cannot be combined with `--smart`. An interval
-  that would yield no frames, or only one, is refused with a hint.
+  that would yield no frames, or only one, is refused with a hint, and an
+  interval so small that the count itself overflows is reported as more
+  frames than one sheet can hold instead of as an internal error.
 - `--smart`: picks scene changes (up to six frames). Cannot be combined with
   `--grid` or `--every`, which choose frames on a fixed schedule. A clip with
   no scene changes reports that clearly and suggests `--grid` or `--at`.
