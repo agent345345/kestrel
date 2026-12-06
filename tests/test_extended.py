@@ -8014,6 +8014,26 @@ class ExtendedEndToEndTests(unittest.TestCase):
         stored = next(iter(rebuilt["jobs"].values()))["output"]
         self.assertEqual(Path(stored).resolve(), (outdir / "clip.mp4").resolve())
 
+    def test_watch_ignores_a_non_finite_generation(self):
+        # JSON `1e999` loads as infinity. int(infinity) raises OverflowError,
+        # which escaped as a traceback before the watcher read any source.
+        inbox = self.tmp / "watch-inf-generation-in"
+        inbox.mkdir()
+        shutil.copy(self.sample, inbox / "clip.mp4")
+        outdir = self.tmp / "watch-inf-generation-out"
+        outdir.mkdir()
+        state_path = outdir / ".kestrel-watch.json"
+        state_path.write_text('{"generation": 1e999, "processed": {}}')
+        result = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ignoring unreadable watch state", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertTrue((outdir / "clip.mp4").is_file())
+        rebuilt = json.loads(state_path.read_text())
+        self.assertEqual(rebuilt["generation"], 1)
+        self.assertEqual(len(rebuilt["processed"]), 1)
+
     def test_batch_refuses_a_folder_at_the_output_path(self):
         inbox = self.tmp / "batch-folder-output"
         inbox.mkdir()

@@ -822,8 +822,9 @@ readable: an unreadable one is refused at startup instead of reporting a
 successful scan of zero files. The output folder must not be the
 watched folder or one of its parents: either choice would hide every source
 from the scan. A damaged state file (including a
-file that is not UTF-8, or JSON nested too deeply for Python's parser) is
-rebuilt with a warning instead of stopping the watch. A recorded output is only reused
+file that is not UTF-8, JSON nested too deeply for Python's parser, or a
+non-finite number such as `1e999`) is rebuilt with a warning instead of
+stopping the watch. A recorded output is only reused
 when it resolves inside this output folder and is not one of the watched
 inputs; a stale or edited path is discarded and a safe planned name is chosen.
 Edited sources are re-encoded even

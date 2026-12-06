@@ -3438,7 +3438,9 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
     state["processed"] = processed
     try:
         generation = int(state.get("generation", 0)) + 1
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        # JSON `1e999` loads as infinity; int(inf) raises OverflowError,
+        # which used to escape as a traceback before any source was read.
         generation = 1
         rebuilt = True
     owners: dict[str, str] = {}
@@ -3578,6 +3580,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         retry_at = float(entry.get("retry_at") or 0)
                     except (TypeError, ValueError):
                         retry_at = 0.0
+                    if not math.isfinite(retry_at):
+                        # Infinity in the editable cache would otherwise
+                        # postpone this source forever.
+                        retry_at = 0.0
                     retry_wait = retry_at - time.time()
                     if retry_wait > 0:
                         skipped += 1
@@ -3692,7 +3698,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 except KestrelError as exc:
                     try:
                         previous_attempts = int(entry.get("attempts", 0))
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
+                        # The state file is editable JSON; `1e999` is
+                        # infinity and int() refuses it. Start the backoff
+                        # over instead of crashing the watcher.
                         previous_attempts = 0
                     # New content deserves a fresh backoff; a repeated failure
                     # of the same file waits longer each time. A one-shot

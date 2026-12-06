@@ -278,6 +278,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A watch state file containing a non-finite number no longer crashes the
+  watcher. JSON such as `"generation": 1e999` loads as infinity, and
+  `int(infinity)` raised an uncaught `OverflowError` before any source was
+  read. A non-finite generation now rebuilds the cache with a warning, a
+  non-finite retry time is treated as overdue instead of postponing the file
+  forever, and a non-finite `attempts` value restarts the backoff.
 - Absurd video targets are refused before encoding. A bitrate above about
   715M overflowed FFmpeg's signed 32-bit `-bufsize` (Kestrel uses a 3×
   buffer), so the encoder never opened and the failure surfaced as "the
