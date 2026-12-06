@@ -7821,6 +7821,40 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertGreater(output.stat().st_size, 1000)
         self.assertNotEqual(output.read_bytes(), b"stale output")
 
+    def test_batch_resume_does_not_overwrite_a_new_containers_file(self):
+        inbox = self.tmp / "batch-container-change"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "batch-container-change-out"
+        first = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "mobile", "--resume", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue((outdir / "clip.mp4").is_file())
+
+        # The audio preset plans clip.ogg. The manifest's done job recorded
+        # clip.mp4, so resume must not claim clip.ogg and overwrite a file it
+        # never wrote. The ordinary overwrite guard refuses it instead.
+        foreign = outdir / "clip.ogg"
+        foreign.write_bytes(b"DO NOT TOUCH\n")
+        second = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                  "-p", "audio", "--resume", "--json")
+        self.assertEqual(second.returncode, 1, second.stdout + second.stderr)
+        result = json.loads(second.stdout)["results"][0]
+        self.assertEqual(result["status"], "error")
+        self.assertIn("already exists", result["error"])
+        self.assertEqual(foreign.read_bytes(), b"DO NOT TOUCH\n")
+        self.assertIn("--force", result.get("hint", ""))
+
+        # An explicit --force is still the way to replace it.
+        third = self.run_kestrel("batch", str(clip), "-o", str(outdir),
+                                 "-p", "audio", "--resume", "--force", "--json")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertEqual(json.loads(third.stdout)["results"][0]["status"], "done")
+        info = self.probe(foreign)
+        self.assertFalse(info["video"])
+        self.assertTrue(info["audio"])
+
     def test_batch_resume_honours_changed_settings_and_force(self):
         inbox = self.tmp / "resume-settings"
         inbox.mkdir()

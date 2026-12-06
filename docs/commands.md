@@ -744,7 +744,11 @@ match the recorded run, and the preset, quality, size/bitrate target and
 or a shifted generated name are encoded again. If a recorded output disappears in the instant
 between the resume check and being measured, the job is encoded again instead
 of failing the batch. `--force`
-overrides `--resume` and redoes every job. If the manifest is damaged
+overrides `--resume` and redoes every job. A changed preset that plans a
+different container is a different path, not the output the manifest recorded:
+an existing file there is left alone and the job fails with the ordinary
+"already exists" hint rather than being replaced silently. Pass `--force` to
+replace it deliberately. If the manifest is damaged
 (including a file that is not UTF-8, or JSON nested too deeply for Python's
 parser) or contains invalid entries, Kestrel warns and rebuilds it instead of
 failing. With `--json` that warning goes to stderr, so stdout stays one valid

@@ -278,6 +278,11 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `batch --resume` no longer overwrites a file at a newly planned output path.
+  A done manifest entry only authorises replacing the exact output it recorded;
+  changing the preset from one container to another (`.mp4` to `.ogg`) could
+  claim the new name and replace an unrelated file there without `--force`.
+  The ordinary overwrite guard now refuses it with a hint.
 - Recipes accept JSON numbers for options the command line receives as text,
   such as `"start": 2.5`, `"target_bitrate": 123` or `"grid": 4`. A numeric
   audio target bitrate used to reach the engine as a Python integer and crash

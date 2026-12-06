@@ -2948,6 +2948,33 @@ def batch_job_is_current(previous: dict | None, input_path: Path, output: Path,
     return True
 
 
+def _batch_owns_output(previous: dict | None, output: Path) -> bool:
+    """True when a finished job may replace this output under ``--resume``.
+
+    A recorded, resolvable output must be the same path. A changed preset or
+    container computes a different name; that new path can already hold an
+    unrelated file (or an older result from the other preset), so it goes
+    through the ordinary overwrite guard instead of being replaced silently.
+    Older manifests without an output field, and damaged NUL paths, keep the
+    pre-existing behaviour: the job belongs to the CLI-computed path.
+    """
+    if not isinstance(previous, dict) or previous.get("status") != "done":
+        return False
+    recorded = previous.get("output")
+    if not isinstance(recorded, str) or not recorded.strip():
+        # A very old manifest has no output field. Keep its prior behaviour:
+        # the CLI-computed path is the job's output.
+        return True
+    try:
+        recorded_path = safe_resolve(Path(recorded))
+    except (OSError, ValueError):
+        # NUL bytes and other unresolvable paths are damaged cache data, not
+        # an instruction. Ignore the recorded name and redo the job at the
+        # path the current command planned.
+        return True
+    return recorded_path == safe_resolve(output)
+
+
 def _validate_target_size(value: str | None) -> None:
     if value is None:
         return
@@ -3089,10 +3116,13 @@ def batch(engine: Engine, opts: BatchOptions, palette: Palette) -> int:
             else:
                 return {"input": str(input_path), "output": str(output),
                         "status": "skipped", "size": size}
-        # A done job from an earlier run owns this output; with --resume the
-        # source changed, so replace it rather than failing the overwrite guard.
-        reencode_owned = bool(opts.resume and previous
-                              and previous.get("status") == "done")
+        # A done job from an earlier run owns the output it recorded; with
+        # --resume the source or settings changed, so replace that file rather
+        # than failing the overwrite guard. A different planned path (a preset
+        # change) is not owned: it may hold an unrelated file and must be
+        # guarded normally.
+        reencode_owned = bool(opts.resume
+                              and _batch_owns_output(previous, output))
         try:
             input_stat = input_path.stat()
         except OSError as exc:
