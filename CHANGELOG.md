@@ -278,6 +278,16 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `kestrel studio --host ::1` now starts. The printed URL and Host checks
+  already understood bracketed IPv6 addresses, but the HTTP server always
+  created an IPv4 socket and failed with "Address family for hostname not
+  supported". A bare IPv6 literal now selects an IPv6 listener; `127.0.0.1`
+  and host names keep the IPv4 behaviour.
+- Studio keeps its Host check when the server binds a loopback alias other
+  than the `127.0.0.1` literal, such as `127.0.0.2`, a full IPv6 loopback
+  address, `localhost.` or `ip6-localhost`. The old check compared the
+  spelling of `--host`, so those binds looked like LAN servers and turned
+  DNS-rebinding protection off. The bound address now decides.
 - Short GIF windows now keep a frame. The duration limit used to be applied
   before reading the input, so a window such as `--duration 0.03` could end
   before the first decoded frame reached the palette filters and fail with

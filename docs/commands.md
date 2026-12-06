@@ -1047,7 +1047,11 @@ those unread bytes be parsed as a second, apparently local request. Every reject
 request includes both an `error` and a `hint`: an unknown preset lists the
 accepted names, and a non-file path explains that a regular media file is
 required. The `--host` value must be a name or address, not a
-URL or a `host:port` string; write IPv6 addresses without brackets. If you
+URL or a `host:port` string; write IPv6 addresses without brackets. A bare
+IPv6 literal binds an IPv6 socket; `127.0.0.1` and host names keep the IPv4
+one. The bound address decides whether the Host check stays on: `127.0.0.2`,
+a full IPv6 loopback literal, `localhost.` and a local alias such as
+`ip6-localhost` are still local-only, so they keep the protection. If you
 point `--host` at a non-loopback address,
 Kestrel prints a warning because the studio has no authentication. The folder
 browser skips broken symlinks, files that vanish mid-listing and non-regular

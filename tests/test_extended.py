@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -1221,6 +1222,77 @@ class StudioRequestTests(unittest.TestCase):
                          (0, 99, 206))
         # Non-ASCII numerals are not byte offsets.
         self.assertIsNone(parse_byte_range("bytes=１２-", 100))
+
+    def test_ipv6_host_binds_and_accepts_loopback_requests(self):
+        # Studio advertises bracketed IPv6 URLs and its Host check knows
+        # ::1, but ThreadingHTTPServer is IPv4-only by default: --host ::1
+        # failed with "Address family for hostname not supported".
+        import http.client
+        from kestrel.studio import Handler, build_server
+
+        handler = type("V6Handler", (Handler,),
+                       {"studio": object(), "loopback_only": True})
+        try:
+            server = build_server("::1", 0, handler)
+        except OSError as exc:
+            self.skipTest(f"IPv6 loopback is unavailable: {exc}")
+        self.assertEqual(server.address_family, socket.AF_INET6)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            connection = http.client.HTTPConnection("::1", port, timeout=10)
+            try:
+                connection.request("GET", "/api/nope",
+                                   headers={"Host": f"[::1]:{port}"})
+                response = connection.getresponse()
+                body = response.read()
+            finally:
+                connection.close()
+            # A 404 means the request passed the loopback Host guard; the
+            # wrong address family cannot bind at all.
+            self.assertEqual(response.status, 404, body)
+            self.assertIn(b"not found", body)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_bound_loopback_alias_keeps_the_host_guard(self):
+        # --host 127.0.0.2 is a loopback bind, but the old check compared
+        # the spelling against "127.0.0.1", turned the Host guard off and
+        # left the studio open to DNS rebinding. The bound address decides.
+        from kestrel.studio import Handler, configure_bind, request_guard
+
+        handler = type("AliasHandler", (Handler,), {"studio": object()})
+
+        class FakeServer:
+            def __init__(self, address):
+                self.server_address = (address, 8765)
+
+        self.assertTrue(configure_bind(FakeServer("127.0.0.2"), handler,
+                                       "127.0.0.2"))
+        self.assertTrue(handler.loopback_only)
+        self.assertIsNone(request_guard(
+            {"Host": "127.0.0.2:8765"}, handler.loopback_only,
+            handler.allowed_hosts))
+        self.assertIsNotNone(request_guard(
+            {"Host": "evil.example:8765"}, handler.loopback_only,
+            handler.allowed_hosts))
+
+        # A name that was bound to ::1 stays usable by that name, while an
+        # unrelated Host is still refused.
+        self.assertTrue(configure_bind(FakeServer("::1"), handler,
+                                       "ip6-localhost"))
+        self.assertTrue(handler.loopback_only)
+        self.assertIn("ip6-localhost", handler.allowed_hosts)
+        self.assertIsNone(request_guard(
+            {"Host": "ip6-localhost:8765"}, handler.loopback_only,
+            handler.allowed_hosts))
+
+        self.assertFalse(configure_bind(FakeServer("0.0.0.0"), handler,
+                                        "0.0.0.0"))
+        self.assertFalse(handler.loopback_only)
 
     def test_folder_browser_skips_pipes_and_devices(self):
         import urllib.parse

@@ -6,11 +6,13 @@ in the chosen output folder, and no third-party assets are loaded.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import mimetypes
 import os
 import re
 import shutil
+import socket
 import stat
 import threading
 import time
@@ -34,7 +36,25 @@ from .util import Palette, expand_user, human_bytes, human_duration, safe_resolv
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_UPLOAD = 8 * 1024**3  # 8 GiB safety cap
 
-LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
+
+def is_loopback_host(value: str | None) -> bool:
+    """True for a loopback address or a reserved localhost name.
+
+    Binding ``127.0.0.2`` or an IPv6 alias such as ``0:0:0:0:0:0:0:1``
+    still keeps the server local-only, so the Host check must stay on.
+    Only numeric addresses and RFC 6761 ``localhost`` names count: a
+    regular host name is not resolved here, because the Host header is
+    untrusted and a DNS lookup could block the request thread.
+    """
+    host = (value or "").strip().rstrip(".").lower()
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def studio_url(host: str, port: int) -> str:
@@ -72,15 +92,20 @@ def header_hostname(value: str | None) -> str:
     return host
 
 
-def request_guard(headers, loopback_only: bool) -> str | None:
+def request_guard(headers, loopback_only: bool,
+                  allowed_hosts: frozenset[str] | set[str] = frozenset()) -> str | None:
     """Refuse cross-origin writes and, on loopback binds, DNS-rebinding hosts.
 
     A local studio has no login.  Browsers will happily let any visited page
     POST to 127.0.0.1, so same-origin and Host checks are the lock on the door.
+    ``allowed_hosts`` covers the configured bind name when it is a localhost
+    alias (for example ``ip6-localhost``) that is not an IP literal.
     """
     host = (headers.get("Host") or "").strip().lower()
-    if loopback_only and header_hostname(host) not in LOOPBACK_NAMES:
-        return "unexpected Host header; open Studio through the printed local URL"
+    if loopback_only:
+        name = header_hostname(host)
+        if not (is_loopback_host(name) or name in allowed_hosts):
+            return "unexpected Host header; open Studio through the printed local URL"
     if (headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
         return "cross-origin requests are not allowed"
     origin = headers.get("Origin")
@@ -540,13 +565,15 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     studio: Studio
     loopback_only = True
+    allowed_hosts: frozenset[str] = frozenset()
 
     def log_message(self, fmt: str, *args) -> None:
         if os.environ.get("KESTREL_DEBUG"):
             super().log_message(fmt, *args)
 
     def _guard(self) -> bool:
-        problem = request_guard(self.headers, self.loopback_only)
+        problem = request_guard(self.headers, self.loopback_only,
+                                self.allowed_hosts)
         if problem:
             self._error(problem, "open the Studio URL printed in the terminal", 403)
             return False
@@ -919,6 +946,36 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"jobs": [job.public() for job in jobs]}, status=202)
 
 
+def configure_bind(server, handler, host: str) -> bool:
+    """Apply the Host check based on the address actually bound.
+
+    The spelling of ``--host`` is not enough: ``127.0.0.2`` and an
+    unbracketed full IPv6 loopback address are local-only too, while a
+    host name may resolve elsewhere. The bound sockaddr is authoritative.
+    """
+    bound_host = str(server.server_address[0]).split("%", 1)[0]
+    loopback_only = is_loopback_host(bound_host)
+    handler.loopback_only = loopback_only
+    handler.allowed_hosts = frozenset(
+        name for name in (header_hostname(host),) if name)
+    return loopback_only
+
+
+def build_server(host: str, port: int, handler) -> ThreadingHTTPServer:
+    """Create the Studio server with the address family ``host`` needs.
+
+    ``ThreadingHTTPServer`` is an IPv4 server by default. A bare IPv6
+    address such as ``::1`` then failed with "Address family for hostname
+    not supported", even though Studio prints a bracketed IPv6 URL and the
+    Host check accepts it. Choose the family from the literal; names keep
+    the existing IPv4 behaviour.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    bound = type("BoundStudioServer", (ThreadingHTTPServer,),
+                 {"address_family": family})
+    return bound((host, port), handler)
+
+
 def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Engine) -> int:
     if not 0 <= port <= 65535:
         raise KestrelError("--port must be between 0 and 65535",
@@ -929,20 +986,22 @@ def serve(host: str, port: int, directory: Path, open_browser: bool, engine: Eng
     except OSError as exc:
         raise KestrelError(f"cannot create the output folder: {exc}", "pick a writable --dir") from exc
     studio = Studio(engine, directory)
-    loopback_only = host in ("127.0.0.1", "::1", "localhost")
-    handler = type("BoundHandler", (Handler,),
-                   {"studio": studio, "loopback_only": loopback_only})
+    handler = type("BoundHandler", (Handler,), {"studio": studio})
     try:
-        httpd = ThreadingHTTPServer((host, port), handler)
+        httpd = build_server(host, port, handler)
     except OSError as exc:
         raise KestrelError(f"cannot listen on {host}:{port}: {exc}",
                           "choose another port with --port, or check the --host address") from exc
+    # 127.0.0.2, a full IPv6 loopback address and names such as localhost
+    # all deserve the Host check, or a public DNS name can be rebound to the
+    # loopback address and drive the studio.
+    loopback_only = configure_bind(httpd, handler, host)
     httpd.daemon_threads = True
     url = studio_url(host, httpd.server_address[1])
     p = Palette()
     print(p.amber("\n  KESTREL"))
     print(p.dim("  media, mastered.\n"))
-    if host not in ("127.0.0.1", "::1", "localhost"):
+    if not loopback_only:
         print(p.amber(f"  warning  {host} is not loopback: anyone who can reach "
                       "this port can browse and convert local files."))
     print(f"  {p.cyan('local')}    {url}")

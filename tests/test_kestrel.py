@@ -792,7 +792,8 @@ class StudioTests(unittest.TestCase):
             shutil.rmtree(directory, ignore_errors=True)
 
     def test_studio_request_guard_blocks_cross_origin_and_rebinding(self):
-        from kestrel.studio import header_hostname, request_guard
+        from kestrel.studio import (header_hostname, is_loopback_host,
+                                    request_guard)
         self.assertEqual(header_hostname("[::1]:8765"), "::1")
         self.assertEqual(header_hostname("[::1]"), "::1")
         self.assertEqual(header_hostname("localhost:8765"), "localhost")
@@ -801,12 +802,29 @@ class StudioTests(unittest.TestCase):
                      "127.0.0.1:port", "::1"):
             self.assertEqual(header_hostname(host), "", host)
             self.assertIsNotNone(request_guard({"Host": host}, True), host)
+        # Every loopback spelling keeps the Host check; 127.0.0.2 used to
+        # turn it off merely because it was not the 127.0.0.1 literal.
+        for host in ("127.0.0.1", "127.0.0.2", "localhost", "localhost."):
+            self.assertTrue(is_loopback_host(host), host)
+            self.assertIsNone(request_guard({"Host": host + ":8765"}, True), host)
+        for host in ("::1", "0:0:0:0:0:0:0:1"):
+            self.assertTrue(is_loopback_host(host), host)
+            self.assertIsNone(request_guard({"Host": f"[{host}]:8765"}, True), host)
+        for host in ("0.0.0.0", "192.168.1.5", "evil.example", "::",
+                     "notlocalhost"):
+            self.assertFalse(is_loopback_host(host), host)
         self.assertIsNone(request_guard({"Host": "127.0.0.1:8765"}, True))
         self.assertIsNone(request_guard({"Host": "localhost:8765",
                                          "Sec-Fetch-Site": "same-origin"}, True))
         self.assertIsNone(request_guard({"Host": "127.0.0.1:8765",
                                          "Origin": "http://127.0.0.1:8765"}, True))
         self.assertIsNotNone(request_guard({"Host": "evil.example:8765"}, True))
+        self.assertIsNone(request_guard({"Host": "127.0.0.2:8765"}, True,
+                                        frozenset()))
+        # The configured localhost alias is allowed by name, not by DNS.
+        self.assertIsNone(request_guard({"Host": "ip6-localhost:8765"}, True,
+                                        frozenset({"ip6-localhost"})))
+        self.assertIsNotNone(request_guard({"Host": "ip6-localhost:8765"}, True))
         self.assertIsNotNone(request_guard({"Host": "127.0.0.1:8765",
                                             "Sec-Fetch-Site": "cross-site"}, True))
         self.assertIsNotNone(request_guard({"Host": "127.0.0.1:8765",
