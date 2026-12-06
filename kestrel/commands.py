@@ -451,7 +451,11 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             return f"stream copy cannot put a video track in a {suffix} file"
         allowed = {
             ".mp3": {"mp3"}, ".m4a": {"aac", "alac"}, ".aac": {"aac"},
-            ".flac": {"flac"}, ".wav": {"pcm_s16le", "pcm_s24le", "pcm_s32le"},
+            ".flac": {"flac"},
+            # WAV is the native home of every little-endian PCM sample
+            # format its muxer accepts, not just 16/24/32-bit integers.
+            ".wav": {"pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le",
+                     "pcm_f64le", "pcm_u8", "pcm_alaw", "pcm_mulaw"},
             ".ogg": {"opus", "vorbis"}, ".opus": {"opus"},
         }.get(suffix)
         if allowed is not None and audio and audio not in allowed:

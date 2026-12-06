@@ -2064,6 +2064,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIsNotNone(info["audio"])
         self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
 
+    def test_stream_copy_keeps_native_wav_sample_formats(self):
+        # WAV is the native container for float, 8-bit and companded PCM.
+        # The audio-only allow list only named 16-, 24- and 32-bit integer
+        # PCM, so a valid float master was refused a plain lossless cut.
+        for codec in ("pcm_f32le", "pcm_u8", "pcm_alaw"):
+            source = self.tmp / f"native-{codec}.wav"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=44100:duration=1",
+                "-c:a", codec, "-f", "wav", str(source),
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(made.returncode, 0, made.stderr)
+            cut = self.tmp / f"native-{codec}-cut.wav"
+            result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                      "--duration", "0.5", "--force", "--quiet")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = self.probe(cut)
+            self.assertEqual((info.get("audio") or {}).get("codec"), codec)
+            self.assertAlmostEqual(info["duration"], 0.5, delta=0.08)
+
     def test_audio_only_mpegts_trim_and_split_keep_the_requested_tone(self):
         # Audio-only MPEG-TS has no video keyframes to snap to, so trim and
         # split take the plain audio path: seek after -i and copy. That path
@@ -2371,6 +2393,55 @@ class ExtendedEndToEndTests(unittest.TestCase):
         info = self.probe(copied)
         self.assertEqual(info["video"]["codec"], "theora")
         self.assertEqual(info["audio"]["codec"], "opus")
+
+        # WMA is the native audio for ASF/WMV. The narrow-container table
+        # left it out, so copying a normal .wmv to .wmv was refused as if
+        # WMA could not live in its own container.
+        wmv = self.tmp / "narrow-wmv2.wmv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "wmv2", "-c:a", "wmav2",
+            "-f", "asf", str(wmv),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copied = self.tmp / "narrow-wmv2-copy.wmv"
+        result = self.run_kestrel("trim", str(wmv), "-o", str(copied),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(copied)
+        self.assertEqual(info["video"]["codec"], "wmv2")
+        self.assertEqual(info["audio"]["codec"], "wmav2")
+
+        # AVI also carries WMA, even though it is not MPEG audio or PCM.
+        remuxed = self.tmp / "narrow-wmv2-copy.avi"
+        result = self.run_kestrel("trim", str(wmv), "-o", str(remuxed),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(remuxed)
+        self.assertEqual(info["video"]["codec"], "wmv2")
+        self.assertEqual(info["audio"]["codec"], "wmav2")
+
+        # FLV's original sound formats are PCM and ADPCM, not just AAC/MP3.
+        pcm_flv = self.tmp / "narrow-pcm.flv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+            "-t", "1", "-c:v", "flv", "-c:a", "pcm_s16le",
+            "-f", "flv", str(pcm_flv),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        copied = self.tmp / "narrow-pcm-copy.flv"
+        result = self.run_kestrel("trim", str(pcm_flv), "-o", str(copied),
+                                  "--duration", "0.4", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(copied)
+        self.assertEqual(info["video"]["codec"], "flv1")
+        self.assertEqual(info["audio"]["codec"], "pcm_s16le")
 
         # The same Theora source is refused by containers that cannot hold
         # it, instead of the mp4/ipod/3gp muxers printing a raw tag error.

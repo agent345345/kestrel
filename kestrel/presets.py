@@ -357,10 +357,15 @@ _WMV_VIDEO = {
     "mpeg2video", "mpeg4", "wmv1", "wmv2", "wmv3", "msmpeg4v2", "msmpeg4",
 }
 _WMV_AUDIO = {
+    # WMA is the native audio for ASF/WMV; leaving it out refused to stream
+    # copy a perfectly ordinary .wmv back into .wmv.
+    "wmav1", "wmav2", "wmapro", "wmalossless",
     "aac", "vorbis", "flac", "mp3", "mp2", "ac3", "eac3",
     *_PCM_COPY_CODECS,
 }
 _AVI_AUDIO = {
+    # AVI can carry WMA and DTS in addition to the common MPEG/PCM codecs.
+    "wmav1", "wmav2", "wmapro", "wmalossless", "dts", "adpcm_swf",
     "aac", "vorbis", "flac", "mp3", "mp2", "ac3", "eac3",
     *_PCM_COPY_CODECS,
 }
@@ -378,7 +383,11 @@ STREAM_COPY_CODECS = {
     ".wmv": {"video": _WMV_VIDEO, "audio": _WMV_AUDIO},
     ".flv": {
         "video": {"h264", "hevc", "vp9", "av1", "flv1", "vp6a", "vp6f"},
-        "audio": {"aac", "mp3"},
+        # FLV also carries uncompressed PCM, SWF ADPCM, Speex and
+        # Nellymoser; old captures use these instead of AAC or MP3.
+        "audio": {"aac", "mp3", "pcm_s16le", "pcm_s16be", "pcm_u8",
+                  "pcm_mulaw", "pcm_alaw", "adpcm_swf", "speex",
+                  "nellymoser"},
     },
     ".3gp": {
         "video": {"h264", "h263", "mpeg4"},
@@ -397,10 +406,10 @@ STREAM_COPY_HOLDS = {
     ".mp4": "H.264, HEVC, VP9, AV1 or MPEG video and common audio",
     ".m4v": "H.264 or MPEG-4 video and AAC, AC-3 or ALAC audio",
     ".mov": "QuickTime video and common audio, but not Opus",
-    ".wmv": "Windows Media video and common audio, but not Opus",
-    ".flv": "H.264, HEVC, VP9 or AV1 video and AAC or MP3 audio",
+    ".wmv": "Windows Media video and audio, plus common codecs, but not Opus",
+    ".flv": "Flash or modern video and common Flash audio",
     ".3gp": "H.264, H.263 or MPEG-4 video and AAC or AMR audio",
-    ".avi": "common video and MPEG audio or PCM",
+    ".avi": "common video and audio, but not Opus",
 }
 
 
