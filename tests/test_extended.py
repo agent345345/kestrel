@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -8494,6 +8495,156 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                        "--once", "-p", "web")
             self.assertEqual(seventh.returncode, 0, seventh.stderr)
             self.assertTrue(output.is_file())
+
+    def test_watch_preset_change_can_change_the_container(self):
+        inbox = self.tmp / "watch-container-change"
+        inbox.mkdir()
+        clip = inbox / "clip.mp4"
+        shutil.copy(self.sample, clip)
+        outdir = self.tmp / "watch-container-change-out"
+        state_path = outdir / ".kestrel-watch.json"
+
+        first = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "-p", "audio", "--quiet")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        old_audio = outdir / "clip.ogg"
+        self.assertTrue(old_audio.is_file())
+
+        # The audio preset wrote .ogg; switching to a video preset must not
+        # keep that path and fail with "libx264 cannot be stored in a .ogg
+        # file". The new result goes to .mp4 and the old file is kept.
+        second = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                  "--once", "-p", "mobile", "--quiet")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        video = outdir / "clip.mp4"
+        self.assertTrue(video.is_file())
+        self.assertTrue(old_audio.is_file())
+        entry = json.loads(state_path.read_text())["processed"][str(clip.resolve())]
+        self.assertEqual(entry["output"], str(video.resolve()))
+        self.assertIn("kept the previous output clip.ogg",
+                      " ".join(entry.get("warnings", [])))
+        info = self.probe(video)
+        self.assertTrue(info["video"])
+        self.assertTrue(info["audio"])
+
+        # Switching back replaces the old audio output by name but keeps the
+        # video file, and produces a real audio-only Ogg.
+        third = self.run_kestrel("watch", str(inbox), "-o", str(outdir),
+                                 "--once", "-p", "audio", "--quiet")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        self.assertTrue(old_audio.is_file())
+        self.assertTrue(video.is_file())
+        entry = json.loads(state_path.read_text())["processed"][str(clip.resolve())]
+        self.assertEqual(entry["output"], str(old_audio.resolve()))
+        self.assertIn("kept the previous output clip.mp4",
+                      " ".join(entry.get("warnings", [])))
+        tail = self.probe(old_audio)
+        self.assertFalse(tail["video"])
+        self.assertTrue(tail["audio"])
+
+    def test_watch_continuous_backs_off_after_a_failure(self):
+        inbox = self.tmp / "watch-backoff"
+        inbox.mkdir()
+        bad = inbox / "bad.mp4"
+        bad.write_text("not a media file\n")
+        outdir = self.tmp / "watch-backoff-out"
+        merged = dict(os.environ)
+        merged["KESTREL_ENGINE"] = str(self.engine.path)
+        merged["KESTREL_PROBE"] = str(self.engine.probe_path)
+        merged["NO_COLOR"] = "1"
+        lines: list[str] = []
+
+        def read_output() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                lines.append(line)
+
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "bin" / "kestrel"), "watch",
+             str(inbox), "-o", str(outdir), "--interval", "0.25",
+             "--settle", "0"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            bufsize=1, env=merged)
+        reader = threading.Thread(target=read_output, daemon=True)
+        reader.start()
+        try:
+            deadline = time.time() + 20
+            while time.time() < deadline:
+                if any("retrying in" in line for line in lines):
+                    break
+                time.sleep(0.05)
+            self.assertTrue(any("✗" in line for line in lines), "".join(lines))
+            self.assertTrue(any("retrying in 5 seconds" in line
+                                for line in lines), "".join(lines))
+            # Two more polls would retry the same broken file without the
+            # backoff; with it, only the first failure is reported yet.
+            time.sleep(1.0)
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            reader.join(timeout=5)
+            if proc.stdout is not None:
+                proc.stdout.close()
+        text = "".join(lines)
+        self.assertEqual(text.count("✗"), 1, text)
+        state = json.loads((outdir / ".kestrel-watch.json").read_text())
+        entry = state["processed"][str(bad.resolve())]
+        self.assertEqual(entry["status"], "error")
+        self.assertEqual(entry["attempts"], 1)
+        self.assertGreater(entry["retry_at"], time.time())
+
+    def test_watch_json_stays_parseable_when_stopped(self):
+        inbox = self.tmp / "watch-json-stop"
+        inbox.mkdir()
+        (inbox / "bad.mp4").write_text("not a media file\n")
+        outdir = self.tmp / "watch-json-stop-out"
+        merged = dict(os.environ)
+        merged["KESTREL_ENGINE"] = str(self.engine.path)
+        merged["KESTREL_PROBE"] = str(self.engine.probe_path)
+        merged["NO_COLOR"] = "1"
+        lines: list[str] = []
+
+        def read_output() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                lines.append(line)
+
+        proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "bin" / "kestrel"), "watch",
+             str(inbox), "-o", str(outdir), "--interval", "0.25",
+             "--settle", "0", "--json"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            bufsize=1, env=merged)
+        reader = threading.Thread(target=read_output, daemon=True)
+        reader.start()
+        try:
+            deadline = time.time() + 20
+            while time.time() < deadline:
+                if any('"event": "failed"' in line for line in lines):
+                    break
+                time.sleep(0.05)
+            self.assertTrue(any('"event": "failed"' in line for line in lines),
+                            "".join(lines))
+            time.sleep(0.2)
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            reader.join(timeout=5)
+            if proc.stdout is not None:
+                proc.stdout.close()
+        text = "".join(lines)
+        events = [json.loads(line) for line in text.splitlines() if line.strip()]
+        self.assertEqual([event["event"] for event in events],
+                         ["failed", "stopped"], text)
+        self.assertEqual(events[0]["retry_in"], 5.0)
 
     def test_watch_detects_a_replaced_source_with_a_preserved_mtime(self):
         inbox = self.tmp / "watch-preserved-mtime"

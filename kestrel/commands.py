@@ -3214,6 +3214,24 @@ def _print_batch_line(result: dict, palette: Palette, quiet: bool,
 # --------------------------------------------------------------------------
 # watch
 # --------------------------------------------------------------------------
+# A continuous watch retries a failed source with a growing delay. Without
+# this, an unreadable file was decoded again every interval, filling the log
+# with the same failure forever.
+_WATCH_RETRY_BASE = 5.0
+_WATCH_RETRY_MAX = 300.0
+
+
+def _watch_retry_delay(attempts: int) -> float:
+    exponent = min(max(attempts - 1, 0), 16)
+    return min(_WATCH_RETRY_MAX, _WATCH_RETRY_BASE * (2 ** exponent))
+
+
+def _watch_retry_text(seconds: float) -> str:
+    if seconds >= 60 and seconds % 60 == 0:
+        return f"{seconds / 60:g} minutes"
+    return f"{seconds:g} seconds"
+
+
 @dataclass
 class WatchOptions:
     input_dir: Path
@@ -3270,6 +3288,13 @@ def _media_files(root: Path, recursive: bool) -> list[Path]:
 
 
 def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
+    # A watcher runs indefinitely and is commonly piped to a log file. Python
+    # block-buffers a pipe, so without this the log and its NDJSON events can
+    # sit invisible for minutes.
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, OSError, ValueError):
+        pass
     if not math.isfinite(opts.interval) or not 0 < opts.interval <= 3600:
         raise KestrelError("--interval must be greater than zero and at most 3600 seconds",
                           "use 1 or 2 seconds")
@@ -3471,6 +3496,33 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 if not changed and not stale and not forced and not missing:
                     skipped += 1
                     continue
+                retry_wait = 0.0
+                if (not opts.once and not changed and not stale and not forced
+                        and entry.get("status") == "error" and missing):
+                    try:
+                        retry_at = float(entry.get("retry_at") or 0)
+                    except (TypeError, ValueError):
+                        retry_at = 0.0
+                    retry_wait = retry_at - time.time()
+                    if retry_wait > 0:
+                        skipped += 1
+                        continue
+                # A preset change can change the container; a source replaced
+                # by audio or a still can change it under the auto preset.
+                # Reusing the old path then fails ("libx264 cannot be stored
+                # in a .ogg file"). Move to the newly planned name and keep
+                # the old file: a watch never deletes media it did not just
+                # write, and deleting a previous result needs an explicit
+                # decision from the user.
+                previous_output = None
+                if output is not None and (changed or stale or missing):
+                    try:
+                        moved = safe_resolve(output) != safe_resolve(planned[path])
+                    except (OSError, ValueError):
+                        moved = True
+                    if moved:
+                        previous_output = output
+                        output = None
                 if output is None:
                     output = planned[path]
                     owner = owners.get(str(safe_resolve(output)))
@@ -3527,13 +3579,18 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                            target_bitrate=None)
                     plan = build_plan(engine, path, chosen, run_opts)
                     result = _execute(engine, plan, run_opts, palette, silent=True)
+                    warnings = list(result.get("warnings") or [])
+                    if previous_output is not None and previous_output.is_file():
+                        warnings.append(
+                            f"kept the previous output {previous_output.name} "
+                            "because the target changed")
                     entry = {"mtime": stamp, "mtime_ns": stamp_ns,
                              "source_size": file_size, "status": "done",
                              "output": str(safe_resolve(output)),
                              "settings": settings, "generation": generation,
                              "size": result.get("size")}
-                    if result.get("warnings"):
-                        entry["warnings"] = result["warnings"]
+                    if warnings:
+                        entry["warnings"] = warnings
                     processed[key] = entry
                     converted += 1
                     if opts.json:
@@ -3542,8 +3599,8 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                    "output": str(safe_resolve(output)),
                                    "size": result.get("size"),
                                    "size_human": result.get("size_human", "")}
-                        if result.get("warnings"):
-                            payload["warnings"] = result["warnings"]
+                        if warnings:
+                            payload["warnings"] = warnings
                         print(json.dumps(payload, ensure_ascii=False))
                     elif not opts.quiet:
                         try:
@@ -3555,13 +3612,27 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                         except ValueError:
                             shown_out = output
                         print(f"  {palette.green('✓')} {shown_in} -> {shown_out}  {result.get('size_human', '')}")
-                        for message in result.get("warnings", []):
+                        for message in warnings:
                             print(f"  {palette.amber('warning:')} {message}")
                 except KestrelError as exc:
+                    try:
+                        previous_attempts = int(entry.get("attempts", 0))
+                    except (TypeError, ValueError):
+                        previous_attempts = 0
+                    # New content deserves a fresh backoff; a repeated failure
+                    # of the same file waits longer each time. A one-shot
+                    # scan is normally run by cron and exits after reporting,
+                    # so it starts fresh instead of inflating the next
+                    # continuous watch's delay.
+                    attempts = (1 if (opts.once or changed or stale)
+                                else previous_attempts + 1)
+                    delay = _watch_retry_delay(attempts)
                     processed[key] = {"mtime": stamp, "mtime_ns": stamp_ns,
                                       "source_size": file_size, "status": "error",
                                       "output": str(safe_resolve(output)),
                                       "settings": settings, "generation": generation,
+                                      "attempts": attempts,
+                                      "retry_at": time.time() + delay,
                                       "error": exc.message, "hint": exc.hint}
                     failures += 1
                     if opts.json:
@@ -3571,11 +3642,18 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                                    "error": exc.message}
                         if exc.hint:
                             payload["hint"] = exc.hint
+                        if not opts.once:
+                            payload["retry_in"] = round(delay, 1)
                         print(json.dumps(payload, ensure_ascii=False))
                     else:
                         print(f"  {palette.red('✗')} {path.name}  {exc.message}")
                         if exc.hint:
                             print(palette.dim(f"             {exc.hint}"))
+                        if not opts.once:
+                            print(palette.dim(
+                                f"             retrying in "
+                                f"{_watch_retry_text(delay)}; touch the source "
+                                "or restart with --force to retry sooner"))
                 atomic_write_text(state_path, json.dumps(state, indent=2))
             if opts.once:
                 if opts.json:
@@ -3586,7 +3664,10 @@ def watch(engine: Engine, opts: WatchOptions, palette: Palette) -> int:
                 break
             time.sleep(max(0.25, opts.interval))
     except KeyboardInterrupt:
-        if not opts.quiet:
+        if opts.json:
+            # NDJSON consumers cannot parse the human "stopped." line.
+            print(json.dumps({"event": "stopped"}, ensure_ascii=False))
+        elif not opts.quiet:
             print(palette.dim("\n  stopped."))
     return 1 if opts.once and failures else 0
 

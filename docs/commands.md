@@ -804,10 +804,15 @@ replaced by a folder, pipe or device is reported as an error instead of being
 accepted as a finished encode. Changing the
 preset, quality, size/bitrate target or `--tonemap` choice re-encodes files
 this watch produced; `--force`
-redoes them once even when nothing changed. Outputs Kestrel did not create are
-left alone unless `--force` is given. `--once` performs a single scan, which is
-useful in cron. `--interval` must be greater than zero (up to an hour) and
-`--settle` cannot be negative.
+redoes them once even when nothing changed. When a settings or source change
+also changes the container — `-p audio` writing `.ogg`, then `-p mobile`
+writing `.mp4`, or a source replaced by an audio-only file under `auto` — the
+new result goes to the newly planned name instead of failing on the old
+extension. The previous output is left in place with a warning rather than
+deleted; a watch never removes media it did not just write. Outputs Kestrel
+did not create are left alone unless `--force` is given. `--once` performs a
+single scan, which is useful in cron. `--interval` must be greater than zero
+(up to an hour) and `--settle` cannot be negative.
 
 Recursive watches preserve the input layout (`a/clip.mp4` becomes
 `out/a/clip.mp4`), and sources that would otherwise share an output name are
@@ -830,6 +835,12 @@ before converting, so a file still being copied is not picked up half-written.
 `--once` ignores the settling delay and processes what is already present.
 A one-shot scan exits 1 when any file failed to convert, so cron and CI can
 notice errors; a continuous watch keeps running and reports each failure.
+Repeated failures of the same unchanged file back off from 5 seconds up to
+5 minutes instead of retrying every poll and filling the log; touching the
+source or restarting with `--force` retries immediately. A failed event
+includes `retry_in` (seconds) when the watch is continuous. Standard output is
+line-buffered, so a piped log and its newline-delimited JSON events appear
+promptly.
 `--once --dry-run` previews that scan without encoding, creating the output
 folder or changing watch state, which is useful for checking a preset or folder
 layout before letting the watch run.
@@ -839,7 +850,8 @@ layout before letting the watch run.
 its `hint` when one is available, and human output prints that hint on the
 next line. The human banner is
 suppressed and state-recovery warnings go to stderr, so every stdout line stays
-parseable.
+parseable; stopping a continuous JSON watch with Ctrl-C emits a final
+`{"event": "stopped"}` object instead of the human "stopped." line.
 
 ## recipe
 

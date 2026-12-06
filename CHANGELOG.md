@@ -278,6 +278,23 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `watch` now re-plans the output name when a preset change also changes the
+  container. Changing from `-p audio` (`.ogg`) to `-p mobile` (`.mp4`) used to
+  reuse the old path and fail with "libx264 cannot be stored in a .ogg
+  file"; the same happened when a source was replaced by audio or a still
+  under the `auto` preset. The new result is written to the newly planned
+  name and the previous output is kept with a warning, never deleted. Both
+  directions of the change are covered end to end.
+- A continuous `watch` now backs off after a failed conversion instead of
+  decoding the same broken file on every poll. The delay starts at 5 seconds
+  and doubles to 5 minutes; touching the source, changing the settings or
+  restarting with `--force` retries immediately. The failure says when the
+  next attempt happens and the JSON `failed` event reports `retry_in`.
+  `--once` still retries every run and exits 1 so cron notices the error.
+- `watch` line-buffers standard output, so a piped log or NDJSON event stream
+  appears immediately instead of waiting for Python's block buffer to fill.
+  Stopping a continuous JSON watch now emits a final `{"event": "stopped"}`
+  object; it used to print a human `stopped.` line into the JSON stream.
 - `explain` now learns which options consume a value from the bundled
   engine's own `-h full` table. Muxer flags such as
   `-avoid_negative_ts make_zero`, `-fflags +genpts`,
