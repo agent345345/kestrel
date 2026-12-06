@@ -77,7 +77,7 @@ royalty-free web pair.
   `.ts` or `.m2ts` → `hdr`. Other extensions keep the SDR preset named below
   and ask for an explicit `--tonemap`.
 - `.webm` → `vp9`, `.mkv` → `archive`, `.mov` → `web`, `.mp3` → `podcast`,
-  `.m4a` → `podcast`, `.wav`/`.flac`/`.opus`/`.ogg`/`.aac` → `audio`,
+  `.m4a` → `podcast`, `.wav`/`.flac`/`.opus`/`.ogg`/`.aac`/`.mka` → `audio`,
   `.gif` → `gif`, `.jpg`/`.png`/`.webp` → `thumbnail`.
 - No video stream → `audio`.
 - Portrait (ratio < 0.85) → `social`, square (0.95–1.05) → `square`.

@@ -480,6 +480,7 @@ def resolve_auto(engine: Engine, input_path: Path, opts: ConvertOptions,
         ".webm": "vp9", ".mkv": "archive", ".mov": "web", ".gif": "gif",
         ".mp3": "podcast", ".wav": "audio", ".flac": "audio", ".ogg": "audio",
         ".opus": "audio", ".m4a": "podcast", ".aac": "audio",
+        ".mka": "audio",
         ".jpg": "thumbnail", ".jpeg": "thumbnail", ".png": "thumbnail",
         ".webp": "thumbnail",
     }
@@ -885,8 +886,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 hint = "use an .m4a output with --audio-codec alac"
             else:
                 hint = ("choose an audio container such as .m4a, .mp3, "
-                        ".opus, .ogg, .flac or .wav, or a video container "
-                        "such as .mp4 or .mkv")
+                        ".mka, .opus, .ogg, .flac or .wav, or a video "
+                        "container such as .mp4 or .mkv")
             raise KestrelError(
                 f"cannot write audio-only {suffix} files", hint)
         codec, bitrate = preset_mod.audio_for_container(preset, suffix)
@@ -921,14 +922,15 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         if bitrate and codec in lossless:
             raise KestrelError(
                 f"{codec} is lossless and has no bitrate target",
-                "choose a lossy .m4a, .mp3, .opus or .ogg output, or drop the bitrate")
+                "choose a lossy .m4a, .mp3, .mka, .opus or .ogg output, "
+                "or drop the bitrate")
         target_bytes = parse_size(opts.target_size) if opts.target_size else None
         if target_bytes is not None:
             if codec in lossless:
                 raise KestrelError(
                     f"{codec} is lossless and cannot hit a size target",
-                    "choose a lossy container such as .m4a, .mp3, .opus or .ogg, "
-                    "or drop --target-size")
+                    "choose a lossy container such as .m4a, .mp3, .mka, "
+                    ".opus or .ogg, or drop --target-size")
             kept = _kept_seconds(duration_s, start, duration, opts.speed)
             if kept <= 0:
                 raise KestrelError("cannot target a file size without a known duration",
@@ -1015,7 +1017,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
         faststart = opts.faststart if opts.faststart is not None else preset.faststart
         if faststart and suffix in (".mp4", ".mov", ".m4a"):
             args += ["-movflags", "+faststart"]
-        args += [str(output)]
+        args += [*preset_mod.mpeg_ps_muxer_args(suffix), str(output)]
         if target_bytes is not None:
             headline = f"Hit {human_bytes(target_bytes)} with {str(codec).replace('lib', '')} audio"
         else:
@@ -1391,7 +1393,7 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
     if faststart and suffix in (".mp4", ".mov", ".m4a"):
         args += ["-movflags", "+faststart"]
-    args += [str(output)]
+    args += [*preset_mod.mpeg_ps_muxer_args(suffix), str(output)]
 
     if crf is not None and codec == "prores_ks":
         headline = f"ProRes 422 (qscale {crf})"
@@ -1598,7 +1600,7 @@ def _target_plan(engine: Engine, input_path: Path, preset: Preset, opts: Convert
     faststart = opts.faststart if opts.faststart is not None else preset.faststart
     if faststart and suffix in (".mp4", ".mov", ".m4a"):
         second += ["-movflags", "+faststart"]
-    second += [str(output)]
+    second += [*preset_mod.mpeg_ps_muxer_args(suffix), str(output)]
     commands = [first, second] if first else [second]
     weights = [0.45, 0.55] if first else [1.0]
     cleanup = [Path(f"{passlog}-0.log"), Path(f"{passlog}-0.log.mbtree")]

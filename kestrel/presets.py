@@ -236,7 +236,7 @@ AUDIO_CODECS = {
     ".m4a": ("aac", "192k"), ".aac": ("aac", "192k"),
     ".mp3": ("libmp3lame", "192k"), ".opus": ("libopus", "128k"),
     ".ogg": ("libopus", "128k"), ".flac": ("flac", None),
-    ".wav": ("pcm_s16le", None),
+    ".wav": ("pcm_s16le", None), ".mka": ("libopus", "128k"),
 }
 
 
@@ -255,15 +255,38 @@ def audio_only_for_container(preset: Preset, suffix: str) -> tuple[str | None, s
 # Codecs Kestrel is willing to write into each audio container.  This is a
 # curated set: FFmpeg can sometimes force other combinations, but they are not
 # portable enough to promise.
+_MKA_AUDIO_ENCODERS = {
+    # Matroska audio holds the broad audio family. Experimental encoders
+    # (DTS, TrueHD) and Speex's 16 kHz-only encoder stay out so a default
+    # source rate never reaches an encoder that cannot open.
+    "aac", "alac", "ac3", "eac3", "flac", "mp2",
+    "libmp3lame", "libopus", "libvorbis", "tta", "wavpack",
+    "wmav1", "wmav2",
+    # Matroska writes PCM through WAV codec tags. Integer 16/24/32-bit
+    # samples work in either byte order, as do little-endian 64-bit and
+    # float samples and unsigned 8-bit samples. Big-endian 64-bit/float and
+    # signed 8-bit have no tag, so the muxer refuses them.
+    "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be",
+    "pcm_s32le", "pcm_s32be", "pcm_s64le",
+    "pcm_f32le", "pcm_f64le", "pcm_u8",
+}
+
 AUDIO_CONTAINER_CODECS = {
     ".m4a": {"aac", "alac"}, ".aac": {"aac"},
     ".mp3": {"libmp3lame"},
     ".opus": {"libopus"}, ".ogg": {"libopus", "libvorbis"},
     ".flac": {"flac"},
     ".wav": {"pcm_s16le", "pcm_s24le"},
+    ".mka": _MKA_AUDIO_ENCODERS,
 }
 
-LOSSLESS_AUDIO = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+LOSSLESS_AUDIO = {
+    "flac", "alac", "tta", "wavpack",
+    "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_s64le",
+    "pcm_s16be", "pcm_s24be", "pcm_s32be", "pcm_s64be",
+    "pcm_f32le", "pcm_f32be", "pcm_f64le", "pcm_f64be",
+    "pcm_s8", "pcm_u8",
+}
 
 # Audio codecs that make sense inside video containers.  The pure-audio
 # entries are included so an audio preset writing .mp4 or .webm follows the
@@ -271,7 +294,9 @@ LOSSLESS_AUDIO = {"flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
 AUDIO_IN_CONTAINERS = {
     **AUDIO_CONTAINER_CODECS,
     ".mp4": {"aac", "alac", "libmp3lame", "flac"},
-    ".m4v": {"aac", "alac", "libmp3lame", "flac"},
+    # The m4v extension picks the iPod muxer, which stores AAC and ALAC but
+    # rejects MP3 and FLAC even though the plain .mp4 muxer takes them.
+    ".m4v": {"aac", "alac"},
     ".mov": {"aac", "alac", "libmp3lame", "pcm_s16le", "pcm_s24le"},
     ".webm": {"libopus", "libvorbis"},
     ".mkv": {"aac", "alac", "libopus", "libvorbis", "libmp3lame", "flac",
@@ -279,8 +304,6 @@ AUDIO_IN_CONTAINERS = {
     ".avi": {"libmp3lame", "pcm_s16le"},
     ".mpg": {"mp2", "libmp3lame", "ac3"},
     ".mpeg": {"mp2", "libmp3lame", "ac3"},
-    ".mka": {"aac", "alac", "libopus", "libvorbis", "libmp3lame", "flac",
-             "pcm_s16le", "pcm_s24le"},
     ".ogv": {"libopus", "libvorbis"},
     ".ts": {"aac", "libmp3lame", "ac3", "libopus", "mp2"},
     ".m2ts": {"aac", "libmp3lame", "ac3", "libopus", "mp2"},
@@ -432,6 +455,20 @@ def stream_copy_codec_error(video: str | None, audio_codecs: set[str],
                 return (f"stream copy cannot put {codec} audio in a {suffix} "
                         f"file ({holds})")
     return None
+
+
+# A bare `.mpg`/`.mpeg` suffix selects FFmpeg's `mpeg` muxer, which writes
+# MPEG-1 System streams. AC-3 and DTS are MPEG-2 program-stream features:
+# FFmpeg warns when AC-3 is forced into MPEG-1, and an audio-only cut shorter
+# than three packs (about 0.33 s) is written so the demuxer cannot reopen it.
+# Name the `vob` muxer explicitly so `.mpg` always means an MPEG-2 program
+# stream; it also reads short files back and still holds MPEG-1 video/MP2.
+MPEG_PS_SUFFIXES = {".mpg", ".mpeg"}
+
+
+def mpeg_ps_muxer_args(suffix: str) -> list[str]:
+    """Return an explicit MPEG-2 program-stream muxer for .mpg/.mpeg."""
+    return ["-f", "vob"] if suffix.lower() in MPEG_PS_SUFFIXES else []
 
 
 CONTAINER_CODECS = {

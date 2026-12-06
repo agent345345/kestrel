@@ -456,10 +456,12 @@ _MKA_COPY_AUDIO = {
     "opus", "vorbis", "speex", "tta", "wavpack",
     "wmav1", "wmav2", "wmapro", "wmalossless",
     "adpcm_ms", "adpcm_ima_wav", "adpcm_yamaha",
+    # Integer 16/24-bit PCM works in either byte order, and 32-bit big-endian
+    # is tagged too; big-endian 64-bit/float and signed 8-bit PCM have no
+    # Matroska WAV tag, so they are refused before the muxer sees them.
     "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be",
-    "pcm_s32le", "pcm_s32be", "pcm_s64le", "pcm_s64be",
-    "pcm_f32le", "pcm_f32be", "pcm_f64le", "pcm_f64be",
-    "pcm_s8", "pcm_u8", "pcm_alaw", "pcm_mulaw",
+    "pcm_s32le", "pcm_s32be", "pcm_s64le",
+    "pcm_f32le", "pcm_f64le", "pcm_u8", "pcm_alaw", "pcm_mulaw",
 }
 
 
@@ -468,6 +470,11 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
     suffix = suffix.lower()
     video = (info.get("video") or {}).get("codec") if has_real_video(info) else None
     audio = (info.get("audio") or {}).get("codec")
+    audio_codecs = {str(track.get("codec")) for track in
+                    (info.get("audio_tracks") or [])
+                    if isinstance(track, dict) and track.get("codec")}
+    if not audio_codecs and audio:
+        audio_codecs = {str(audio)}
     if suffix in {".gif", ".jpg", ".jpeg", ".png", ".webp"}:
         if not video:
             return f"stream copy cannot make a {suffix} file without a video track"
@@ -488,18 +495,20 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             ".aif": _AIFF_COPY_AUDIO, ".aiff": _AIFF_COPY_AUDIO,
             ".mka": _MKA_COPY_AUDIO,
         }.get(suffix)
-        if allowed is not None and audio and audio not in allowed:
-            return f"stream copy cannot put {audio} audio in a {suffix} file"
+        if allowed is not None:
+            # Check every track, not just the first: a second unsupported
+            # track otherwise reached the muxer and produced a generic error.
+            for codec in sorted(audio_codecs):
+                if codec not in allowed:
+                    return (f"stream copy cannot put {codec} audio in a "
+                            f"{suffix} file")
     if suffix == ".webm":
         if video and video not in ("vp8", "vp9", "av1"):
             return f"WebM stream copy needs VP8, VP9 or AV1 video, not {video}"
-        if audio and audio not in ("opus", "vorbis"):
-            return f"WebM stream copy needs Opus or Vorbis audio, not {audio}"
-    audio_codecs = {str(track.get("codec")) for track in
-                    (info.get("audio_tracks") or [])
-                    if isinstance(track, dict) and track.get("codec")}
-    if not audio_codecs and audio:
-        audio_codecs = {str(audio)}
+        unsupported = sorted(audio_codecs - {"opus", "vorbis"})
+        if unsupported:
+            return (f"WebM stream copy needs Opus or Vorbis audio, not "
+                    f"{unsupported[0]}")
     if video:
         # MPEG-PS, Ogg and MXF only carry a narrow codec set. Their muxers
         # used to fail with a raw "Could not write header" or "Unsupported
@@ -509,17 +518,20 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             return problem
     pure_audio = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus",
                   ".wma", ".aif", ".aiff", ".mka"}
-    if not video and audio and suffix not in pure_audio:
+    if not video and audio_codecs and suffix not in pure_audio:
         # Audio-only copies keep the source codec, so the destination must
         # hold that codec. Checking only the extension let Opus, AAC or FLAC
         # reach an MPEG-PS/ASF/MXF/AIFF muxer, which failed with a raw
         # "Could not write header" after the output was created.
-        tracks = info.get("audio_tracks") or []
-        codecs = {str(track.get("codec")) for track in tracks
-                  if isinstance(track, dict) and track.get("codec")}
-        if not codecs:
-            codecs = {str(audio)}
-        for codec in sorted(codecs):
+        for codec in sorted(audio_codecs):
+            if suffix == ".mkv":
+                # An audio-only .mkv is the same Matroska muxer as .mka.
+                # AUDIO_IN_CONTAINERS[".mkv"] lists the narrower encoders
+                # Kestrel's own presets choose, not the container's limit.
+                if codec not in _MKA_COPY_AUDIO:
+                    return (f"stream copy cannot put {codec} audio in a "
+                            ".mkv file")
+                continue
             problem = preset_mod.copy_audio_problem(codec, suffix)
             if problem:
                 return problem
@@ -531,8 +543,8 @@ def _stream_copy_hint(suffix: str) -> str:
     if suffix.lower() in preset_mod.CONTAINER_CODECS:
         return ("use --reencode to normalise the streams, or choose an output "
                 "extension that matches the inputs")
-    return ("choose a container that holds the source codecs, or re-encode "
-            "into .mp4, .mkv, .webm, .mov or .avi")
+    return ("use --reencode to normalise the streams, or choose a container "
+            "that holds the source codec")
 
 
 # Muxer failures that can still slip past the static policy: for example a
@@ -789,7 +801,8 @@ def trim(engine: Engine, opts: TrimOptions, palette: Palette,
                 # A seek starts before --start at the previous keyframe, so
                 # normalise its negative timestamps for every container.
                 args += ["-avoid_negative_ts", "make_zero"]
-            args += ["-c", "copy", *subtitle_args, str(output)]
+            args += ["-c", "copy", *subtitle_args,
+                     *preset_mod.mpeg_ps_muxer_args(output.suffix), str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -1133,7 +1146,8 @@ def _split_args(opts: SplitOptions, output: Path, start: float, length: float,
         # tiny timestamp offsets. Normalise them so every container starts at
         # zero instead of exposing negative or pre-roll timestamps.
         args += ["-avoid_negative_ts", "make_zero"]
-    args += ["-c", "copy", *(subtitle_args or []), str(output)]
+    args += ["-c", "copy", *(subtitle_args or []),
+             *preset_mod.mpeg_ps_muxer_args(output.suffix), str(output)]
     return args
 
 
@@ -1826,7 +1840,7 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
     if suffix not in AUDIO_CONTAINER_CODECS:
         raise KestrelError(
             f"cannot write {suffix or 'extensionless'} audio files",
-            "choose .m4a, .mp3, .opus, .ogg, .flac or .wav",
+            "choose .m4a, .mp3, .mka, .opus, .ogg, .flac or .wav",
         )
     codec, default_bitrate = AUDIO_CODECS[suffix]
     if opts.codec is not None:
@@ -1869,8 +1883,8 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
         _validate_target_size(opts.target_size)
         if codec in preset_mod.LOSSLESS_AUDIO:
             raise KestrelError(f"{codec} is lossless and cannot hit a size target",
-                              "choose a lossy .m4a, .mp3, .opus or .ogg output, "
-                              "or drop --target-size")
+                              "choose a lossy .m4a, .mp3, .mka, .opus or .ogg "
+                              "output, or drop --target-size")
     if opts.target_bitrate is not None:
         if not str(opts.target_bitrate).strip():
             raise KestrelError("--target-bitrate needs a bitrate, such as 128k",
@@ -1884,8 +1898,8 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
                 "choose between 8k and 1536k, such as 128k or 320k")
         if codec in preset_mod.LOSSLESS_AUDIO:
             raise KestrelError(f"{codec} is lossless and has no bitrate target",
-                              "choose a lossy .m4a, .mp3, .opus or .ogg output, "
-                              "or drop --target-bitrate")
+                              "choose a lossy .m4a, .mp3, .mka, .opus or .ogg "
+                              "output, or drop --target-bitrate")
     if codec in preset_mod.LOSSLESS_AUDIO and opts.bitrate is None:
         default_bitrate = None
     bitrate = opts.target_bitrate or opts.bitrate or default_bitrate
@@ -1904,7 +1918,8 @@ def _audio_settings(opts: AudioOptions) -> tuple[str, str, str | None]:
                               "choose between 8k and 1536k, such as 128k or 320k")
         if codec in preset_mod.LOSSLESS_AUDIO:
             raise KestrelError(f"{codec} is lossless and has no bitrate target",
-                              "drop --bitrate, or choose a lossy .m4a, .mp3, .opus or .ogg output")
+                              "drop --bitrate, or choose a lossy .m4a, .mp3, "
+                              ".mka, .opus or .ogg output")
     if not _valid_lufs(opts.target_lufs):
         raise KestrelError("loudness target must be between -70 and -5 LUFS",
                           "use -16 for podcasts or -14 for streaming")
@@ -1948,6 +1963,7 @@ AUDIO_TRACK_TAG_CONTAINERS = {
     ".ogg": {"language", "title"},
     ".flac": set(),
     ".wav": set(),
+    ".mka": {"language", "title"},
 }
 
 
@@ -2606,7 +2622,8 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             if opts.strip_metadata:
                 args += ["-map_metadata", "-1", "-map_chapters", "-1"]
             args += ["-c", "copy", *subtitle_args, *disposition_args,
-                     "-avoid_negative_ts", "make_zero", str(output)]
+                     "-avoid_negative_ts", "make_zero",
+                     *preset_mod.mpeg_ps_muxer_args(output.suffix), str(output)]
             if opts.dry_run:
                 if not opts.json and not opts.quiet:
                     print(shell_join(engine.build_command(args)))
@@ -2650,7 +2667,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
                 raise KestrelError(
                     f"cannot write audio-only {suffix} files",
                     "choose .mp4, .mkv, .mpg, .ts or an audio container such "
-                    "as .m4a, .mp3, .opus, .ogg, .flac or .wav")
+                    "as .m4a, .mp3, .mka, .opus, .ogg, .flac or .wav")
             audio_error = preset_mod.audio_container_error(acodec, suffix)
             if audio_error:
                 raise KestrelError(audio_error,
@@ -2811,7 +2828,7 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
             args += ["-map_metadata", "-1", "-map_chapters", "-1"]
         if suffix in (".mp4", ".m4v", ".mov"):
             args += ["-movflags", "+faststart"]
-        args.append(str(output))
+        args += [*preset_mod.mpeg_ps_muxer_args(suffix), str(output)]
         if opts.dry_run:
             if not opts.json and not opts.quiet:
                 print(shell_join(engine.build_command(args)))

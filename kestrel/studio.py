@@ -276,7 +276,7 @@ ALLOWED_EXTENSIONS = {
     ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".m2ts",
     ".mpg", ".mpeg", ".ogv", ".3gp", ".mts", ".mxf", ".gif", ".jpg", ".jpeg", ".png",
     ".webp", ".bmp", ".tif", ".tiff", ".mp3", ".wav", ".flac", ".ogg", ".opus", ".m4a",
-    ".aac", ".wma", ".aiff", ".aif", ".srt", ".ass", ".vtt",
+    ".aac", ".wma", ".aiff", ".aif", ".mka", ".srt", ".ass", ".vtt",
 }
 
 

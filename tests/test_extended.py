@@ -1384,6 +1384,18 @@ class StudioRequestTests(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=5)
 
+    def test_studio_accepts_matroska_audio_uploads(self):
+        import io
+        from kestrel.studio import Studio
+
+        with tempfile.TemporaryDirectory(prefix="kestrel-studio-mka-") as raw:
+            studio = object.__new__(Studio)
+            studio.inbox = Path(raw)
+            studio._upload_lock = threading.Lock()
+            saved = studio.save_upload("interview.mka", io.BytesIO(b"audio"), 5)
+            self.assertEqual(saved.name, "interview.mka")
+            self.assertEqual(saved.read_bytes(), b"audio")
+
     def test_upload_survives_a_file_vanishing_before_stat(self):
         import io
         from kestrel.studio import Handler
@@ -2194,6 +2206,42 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("cannot put adpcm_swf audio in a .mka file", result.stderr)
         self.assertFalse(cut.exists())
 
+        # An audio-only .mkv uses the same Matroska muxer as .mka. It used
+        # to be checked against the narrow encoder list, so cutting an AC-3
+        # MKV into an audio-only MKV was refused even though .mka took it.
+        ac3 = self.tmp / "native-ac3.mkv"
+        mkv_cut = self.tmp / "native-ac3-cut.mkv"
+        result = self.run_kestrel("trim", str(ac3), "-o", str(mkv_cut),
+                                  "--duration", "0.5", "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(mkv_cut)
+        self.assertEqual((info.get("audio") or {}).get("codec"), "ac3")
+        self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
+
+        # Matroska has no WAV tag for big-endian float PCM. The copy must be
+        # refused with a Kestrel message instead of reaching the muxer and
+        # printing "No wav codec tag found".
+        float_be = self.tmp / "native-f32be.aif"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=44100:duration=0.5",
+            "-c:a", "pcm_f32be", "-f", "aiff", str(float_be),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        for suffix in (".mka", ".mkv"):
+            out = self.tmp / f"native-f32be-cut{suffix}"
+            result = self.run_kestrel("trim", str(float_be), "-o", str(out),
+                                      "--duration", "0.3", "--quiet")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("stream copy cannot put pcm_f32be audio",
+                          result.stderr)
+            self.assertIn("hint:", result.stderr)
+            self.assertNotIn("No wav codec tag", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(out.exists())
+
     def test_audio_only_mpegts_trim_and_split_keep_the_requested_tone(self):
         # Audio-only MPEG-TS has no video keyframes to snap to, so trim and
         # split take the plain audio path: seek after -i and copy. That path
@@ -2410,6 +2458,44 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertAlmostEqual(self.probe(joined)["duration"], total,
                                delta=0.04)
+
+    def test_short_ac3_mpegps_copy_reopens(self):
+        # A bare `.mpg` suffix selected FFmpeg's `mpeg` muxer, which writes
+        # MPEG-1 System. A short audio-only AC-3 cut left less than three
+        # packs in the file; FFmpeg exited 0 but the result could not be
+        # probed. Kestrel now names the vob muxer, which writes MPEG-2 PS
+        # and also reads back a 0.2 s AC-3 cut.
+        source = self.tmp / "short-ac3.mkv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=44100:duration=0.3",
+            "-c:a", "ac3", "-f", "matroska", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+
+        for suffix in (".mpg", ".mpeg"):
+            cut = self.tmp / f"short-ac3{suffix}"
+            result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                      "--duration", "0.2", "--force", "--quiet")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = self.probe(cut)
+            self.assertEqual((info.get("audio") or {}).get("codec"), "ac3")
+            self.assertAlmostEqual(info["duration"], 0.2, delta=0.08)
+            decoded = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-i", str(cut), "-f", "null", "-",
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(decoded.returncode, 0, decoded.stderr)
+
+        preview = self.run_kestrel("trim", str(source), "-o",
+                                   str(self.tmp / "short-preview.mpg"),
+                                   "--duration", "0.2", "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("-f vob", preview.stdout)
+        self.assertFalse((self.tmp / "short-preview.mpg").exists())
 
     def test_stream_copy_refuses_codecs_narrow_containers_cannot_hold(self):
         # MPEG-PS holds only MPEG/AC-3/DTS/PCM audio, Ogg holds Theora plus
@@ -5299,6 +5385,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("-c:a libopus", good.stdout)
 
+        # `.m4v` is written by the iPod muxer, which takes AAC and ALAC but
+        # not MP3 or FLAC. Those used to pass validation and fail at mux time.
+        for codec in ("flac", "libmp3lame"):
+            bad = self.run_kestrel("convert", str(self.sample), "-o",
+                                   str(self.tmp / "bad.m4v"), "-p", "web",
+                                   "--audio-codec", codec, "--dry-run")
+            self.assertEqual(bad.returncode, 2, bad.stderr)
+            self.assertIn(f"{codec} cannot be stored in a .m4v file",
+                          bad.stderr)
+            self.assertIn("aac", bad.stderr)
+            self.assertNotIn("Traceback", bad.stderr)
+        alac = self.run_kestrel("convert", str(self.sample), "-o",
+                                str(self.tmp / "alac.m4v"), "-p", "web",
+                                "--audio-codec", "alac", "--dry-run")
+        self.assertEqual(alac.returncode, 0, alac.stderr)
+        self.assertIn("-c:a alac", alac.stdout)
+
     def test_codec_options_name_and_type_encoders_clearly(self):
         cases = (
             ("--codec", "aac", "is an audio encoder, not a video encoder",
@@ -5384,6 +5487,61 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(data["preset"], "audio")
         self.assertEqual(data["audio"]["codec"], "aac")
         self.assertIsNone(data["video"])
+
+    def test_auto_preset_extracts_audio_to_matroska(self):
+        # `.mka` is a pure audio container. With an output extension that
+        # `auto` did not know, a video input picked a video preset and the
+        # conversion was refused instead of extracting the sound.
+        out = self.tmp / "auto-extract.mka"
+        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
+                                  "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(out)
+        self.assertFalse(info.get("video"))
+        self.assertEqual((info.get("audio") or {}).get("codec"), "opus")
+        self.assertAlmostEqual(info["duration"], 1.0, delta=0.2)
+
+    def test_audio_command_writes_matroska_audio(self):
+        # .mka was a first-class trim/convert output, but the audio command's
+        # own container table rejected it as an unknown extension.
+        default = self.tmp / "matroska-default.mka"
+        result = self.run_kestrel("audio", str(self.sample), "-o", str(default),
+                                  "--duration", "0.4", "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(default)
+        self.assertEqual((info.get("audio") or {}).get("codec"), "opus")
+        self.assertAlmostEqual(info["duration"], 0.4, delta=0.12)
+
+        for codec in ("flac", "pcm_s32le"):
+            out = self.tmp / f"matroska-{codec}.mka"
+            result = self.run_kestrel("audio", str(self.sample), "-o", str(out),
+                                      "--codec", codec, "--duration", "0.4",
+                                      "--force", "--quiet")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = self.probe(out)
+            self.assertEqual((info.get("audio") or {}).get("codec"), codec)
+
+        # 32-bit PCM is lossless, so asking for a size target stays refused
+        # instead of writing a nominal --bitrate that the encoder ignores.
+        sized = self.run_kestrel("audio", str(self.sample), "-o",
+                                 str(self.tmp / "matroska-sized.mka"),
+                                 "--codec", "pcm_s32le", "--target-size", "16K",
+                                 "--dry-run")
+        self.assertEqual(sized.returncode, 2, sized.stderr)
+        self.assertIn("lossless and cannot hit a size target", sized.stderr)
+        self.assertNotIn("Traceback", sized.stderr)
+
+        # Matroska tags integer 16/24/32-bit PCM in either byte order, but
+        # not big-endian 64-bit/float or signed 8-bit samples. Those must be
+        # refused before the muxer rejects the output.
+        for codec in ("pcm_f32be", "pcm_f64be", "pcm_s64be", "pcm_s8"):
+            bad = self.run_kestrel("audio", str(self.sample), "-o",
+                                   str(self.tmp / f"matroska-{codec}.mka"),
+                                   "--codec", codec, "--dry-run")
+            self.assertEqual(bad.returncode, 2, bad.stderr)
+            self.assertIn(f"{codec} cannot be stored in a .mka file",
+                          bad.stderr)
+            self.assertNotIn("Traceback", bad.stderr)
 
     def test_audio_preset_refuses_unstorable_codecs_and_supports_alac(self):
         for suffix, codec, choice in (("mp3", "aac", "libmp3lame"),
@@ -7180,6 +7338,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
             ("out.webm", "libvpx-vp9"),
             ("out.mkv", "libx265"),
             ("out.mp3", "-c:a libmp3lame"),
+            ("out.mka", "-c:a libopus"),
             ("out.gif", "palettegen"),
         ]
         for name, needle in cases:

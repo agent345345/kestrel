@@ -293,15 +293,46 @@ FFmpeg 7.0.2 engine.
   master failed even though the WAV muxer stores those samples unchanged.
 - Matroska audio (`.mka`) now accepts the audio Matroska really holds.
   AC-3, E-AC-3, DTS, TrueHD, MP2, WMA, Speex, TTA, WavPack, ADPCM and
-  32/64-bit PCM were all refused because the audio-only path reused the
-  narrow preset table. ADPCM SWF stays refused: the Matroska muxer writes
-  it but the result cannot be decoded.
+  32/64-bit little-endian PCM were all refused because the audio-only path
+  reused the narrow preset table. ADPCM SWF stays refused: the Matroska
+  muxer writes it but the result cannot be decoded.
 - AIFF is no longer refused for its own native PCM. A plain 16-bit WAV cut
   to `.aif` failed because the audio-only table had no AIFF entry. AIFF now
   keeps big-endian 16/24/32-bit and float PCM, 8-bit and A-law/mu-law
   samples, plus 16-bit little-endian (AIFF-C sowt). Little-endian 24/32-bit
   and float samples are still refused: the muxer accepts them but writes a
   header its own demuxer cannot read.
+- Short MPEG-PS audio cuts are readable again. A `.mpg` or `.mpeg` output
+  used FFmpeg's default MPEG-1 System muxer, which accepted AC-3 with a
+  warning; an audio-only cut under about 0.33 s was written without a
+  complete trailing pack and could not be probed, even though the encode
+  exited 0. Kestrel now names the MPEG-2 program-stream (`vob`) muxer for
+  those suffixes, so AC-3/DTS are legal and a 0.2 s AC-3 cut reopens.
+- `.m4v` conversions no longer promise MP3 or FLAC audio. The `.m4v`
+  extension selects the iPod muxer, which stores AAC and ALAC but rejects
+  the codecs the plain `.mp4` muxer accepts; validation let them through and
+  the encode failed inside the muxer. A dry run now refuses them up front
+  and still accepts AAC or ALAC.
+- `kestrel audio` can write Matroska audio. `.mka` already worked with
+  `trim` and `convert`, but the audio command's output table did not know it
+  and refused with "cannot write .mka audio files". It now defaults to Opus
+  and accepts the codecs Matroska can store, including FLAC, ALAC, AC-3,
+  E-AC-3, MP2, MP3, Vorbis, WMA, TTA, WavPack and the PCM layouts Matroska
+  can tag, while keeping per-track language and title tags. Big-endian
+  64-bit/float and signed 8-bit PCM have no Matroska WAV tag, so they are
+  refused before the muxer rejects them. TTA, WavPack and every PCM layout
+  now count as lossless, so bitrate and size targets are refused instead of
+  asking for a rate the encoder ignores. `convert`'s automatic preset also
+  recognizes `.mka`, so a video converted to Matroska audio extracts its
+  sound instead of being refused as a video container, and Studio accepts
+  `.mka` uploads.
+- Audio-only Matroska copies use the same broad audio table as `.mka`. A
+  one-track AC-3 `.mkv` trimmed to another `.mkv` was refused because the
+  `.mkv` audio table lists only the encoders Kestrel's own presets choose.
+  The stream-copy check now covers every track and asks the Matroska muxer's
+  real limit, so AC-3, DTS, TrueHD, WMA, Speex, TTA, WavPack, ADPCM and the
+  taggable PCM layouts copy into an audio-only `.mkv`, while unsupported PCM
+  is refused up front instead of failing with "No wav codec tag found".
 - A too-large audio size target now names the real reason and a usable next
   step. A 1 KiB target over a 1 ms window used to say "too large for 0.0s of
   audio"; it now prints the actual window (`0.001s`) and suggests keeping more

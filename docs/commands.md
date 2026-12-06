@@ -290,7 +290,10 @@ kind the muxer takes. An extension that cannot hold the chosen codec, such as
 `.wmv`, `.flv`, `.3gp`, `.mxf`, `.wma`, `.aif`/`.aiff` or `.alac`, is refused
 with a Kestrel hint before anything is written instead of failing inside the
 muxer mid-encode. Audio extensions choose the audio recipe, including `.aac`
-(plain AAC), `.m4a`, `.mp3`, `.flac`, `.wav`, `.ogg` and `.opus`. With `auto`,
+(plain AAC), `.m4a`, `.mp3`, `.flac`, `.wav`, `.ogg`, `.opus` and `.mka`.
+Matroska audio defaults to Opus; an explicit `--codec` can also choose FLAC,
+ALAC, AC-3, E-AC-3, MP2, MP3, Vorbis, WMA, TTA, WavPack or the PCM layouts
+Matroska can tag, and keeps per-track language and title tags. With `auto`,
 a still image written with `--outdir` (or any
 generated name) stays a still image instead of becoming a one-frame video; an
 explicit video extension still asks for a video. For the `thumbnail` preset,
@@ -401,8 +404,12 @@ point; `--end` and `--duration` still stop at the requested end. An MPEG-TS
 or MPEG-PS capture has no seek index and its byte seek can miss that
 keyframe, so for MPEG-TS Kestrel finds the last video keyframe at or before
 `--start` itself and seeks there on the output side, after the input. An
-input-side seek starts the picture at that keyframe but can leave slightly
-earlier audio attached, putting the sound ahead of the picture; seeking
+MPEG-PS output is named explicitly with the MPEG-2 program-stream muxer
+(`vob`) rather than FFmpeg's default MPEG-1 System muxer: AC-3 and DTS are
+MPEG-2 features, and a short audio-only AC-3 cut under three packs was
+otherwise written but could not be reopened. An input-side seek starts the
+picture at that keyframe but can leave slightly earlier audio attached,
+putting the sound ahead of the picture; seeking
 after the input keeps both streams on the same frame. If the source has no
 video keyframe at all, the stream copy is refused with a hint to use
 `--reencode`. A keyframe whose decode timestamp precedes its presentation
@@ -419,10 +426,13 @@ little- or big-endian, 24/32-bit big-endian, big-endian float, 8-bit and
 A-law/mu-law); little-endian 24/32-bit and float samples are refused because
 the muxer writes a header its own demuxer cannot read. Matroska audio
 (`.mka`) accepts the broad set it really holds, including AC-3, E-AC-3, DTS,
-TrueHD, WMA, Speex, TTA, WavPack, ADPCM and 32/64-bit PCM. A video stream
-copy checks the destination's own limits
-too: MPEG-PS keeps MPEG, AC-3, DTS or PCM sound, Ogg keeps Theora with
-Vorbis or Opus, MXF keeps MPEG-2 or DV with PCM, and MP4, M4V, MOV, WMV,
+TrueHD, WMA, Speex, TTA, WavPack, ADPCM and the PCM layouts Matroska can
+tag; an audio-only `.mkv` uses the same table rather than the narrower
+encoder list. Big-endian 64-bit/float and signed 8-bit PCM have no Matroska
+tag and are refused up front. A video stream copy checks the destination's
+own limits too: MPEG-PS keeps MPEG, AC-3, DTS or PCM sound, Ogg keeps
+Theora with Vorbis or Opus, MXF keeps MPEG-2 or DV with PCM, and MP4, M4V,
+MOV, WMV,
 FLV, 3GP and AVI each accept only their own video and audio families. A
 mismatched codec is refused before the muxer fails, and a combination the
 muxer rejects anyway is reported as a Kestrel error rather than a raw
@@ -643,14 +653,17 @@ single-pass average bitrate over the audio actually encoded, so a `--start`
 point and a duration reaching past the end are accounted for. It refuses
 lossless output, sizes too small or too large for the clip, and cannot be
 combined with `--bitrate` or `--target-bitrate` because all three set the same
-rate. `.m4a` accepts AAC or ALAC. Audio-only inputs seek after the container
-read, so an Ogg or Opus `--start` lands inside the requested window instead
-of at a coarse page boundary. A source with several audio tracks extracts
-track 1 by default and says so; `--track N` picks another, and a number
-outside the available range is refused before any output is written. The
-selected track's language and title follow it when the output can store them:
-Ogg/Opus keep both, MP4/M4A keeps the language tag, and MP3, FLAC, WAV and raw
-AAC cannot store either, so Kestrel warns before dropping a meaningful label
+rate. `.m4a` accepts AAC or ALAC. `.mka` defaults to Opus and accepts the
+broader Matroska audio set (FLAC, ALAC, AC-3, E-AC-3, MP2, MP3, Vorbis, WMA,
+TTA, WavPack and the PCM layouts Matroska can tag). Audio-only inputs seek
+after the container read, so an Ogg or Opus `--start` lands inside the
+requested window instead of at a coarse page boundary. A source with
+several audio tracks extracts track 1 by default and says so; `--track N`
+picks another, and a number outside the available range is refused before
+any output is written. The selected track's language and title follow it
+when the output can store them: Ogg/Opus and Matroska keep both, MP4/M4A
+keeps the language tag, and MP3, FLAC, WAV and raw AAC cannot store either,
+so Kestrel warns before dropping a meaningful label
 instead of leaving the extraction silently untagged. A
 full-file extraction keeps chapters when the container can store them
 (MP4/M4A, MP3, Ogg/Opus, Matroska and WebM); AAC, FLAC and WAV drop them with
