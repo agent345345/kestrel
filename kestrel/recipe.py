@@ -342,7 +342,8 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
             if candidate is not None and safe_resolve(candidate) in protected:
                 raise KestrelError(
                     f"step {index}: output {candidate} would overwrite a recipe source",
-                    "choose another output path; a recipe never replaces the files it reads")
+                    "choose another output path, or put intermediates in $work; "
+                    "a recipe never replaces the files it reads")
 
         for index, raw_step in enumerate(steps, 1):
             step = _expand(raw_step, variables)

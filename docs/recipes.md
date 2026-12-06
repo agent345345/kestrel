@@ -77,6 +77,13 @@ was told to read. An `engine` step also refuses an output that resolves to its
 own input, even when that intermediate file was created during the run.
 Intermediate files belong in `$work`.
 
+This protection is deliberately not relaxed on a second run: an intermediate
+written to a stable path on the first run exists before the second, and the
+later step that reads it makes it a protected source. Re-running such a recipe
+unchanged therefore fails rather than silently overwriting the old
+intermediate. Write intermediates under `$work` (or remove them yourself
+before re-running) so every run starts clean; both hints are in the error.
+
 ## Operations
 
 Each step is an object with an `op` and the fields that operation accepts.

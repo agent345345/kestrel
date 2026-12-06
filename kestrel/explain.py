@@ -8,6 +8,7 @@ mistakes that would otherwise cost you an hour.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -364,6 +365,20 @@ def analyse(argv: list[str],
 
     warnings: list[dict[str, str]] = []
 
+    # ffmpeg opens an output with truncation before it reads the input. Naming
+    # the same file for both therefore destroys the source before a frame is
+    # decoded; this is one of the few mistakes with no recovery path.
+    overwritten = [output for output in outputs
+                   if any(_same_local_file(source, output) for source in inputs)]
+    if overwritten:
+        warnings.append({
+            "level": "danger",
+            "message": f"{_pretty_path(overwritten[0])} is both an input and an output; "
+                       "ffmpeg truncates it before reading.",
+            "hint": "Write to a new file and replace the original deliberately "
+                    "afterwards. The source cannot be recovered once encoding starts.",
+        })
+
     filters = bool(last("-filter_complex"))
     video_copy = video_codec == "copy"
     audio_copy = audio_codec == "copy"
@@ -468,6 +483,32 @@ def _pretty_path(value: str) -> str:
     from pathlib import Path
     name = Path(value).name
     return name or value
+
+
+def _same_local_file(left: str, right: str) -> bool:
+    """Compare two tokens as local file names, not URLs or pipes.
+
+    ``file:`` is FFmpeg's explicit local-protocol prefix, so it is stripped
+    before resolving. Anything with a URL scheme, a pipe or a bare ``-`` is a
+    stream and can never name the same regular file as another token.
+    """
+    def local(value: str) -> str | None:
+        if not value or value == "-" or "://" in value:
+            return None
+        if value.startswith(("pipe:", "fd:", "async:", "unix:")):
+            return None
+        if value.startswith("file:"):
+            value = value[5:]
+            if not value or value == "-":
+                return None
+        try:
+            return os.path.realpath(value)
+        except (OSError, ValueError):
+            return None
+
+    source = local(left)
+    target = local(right)
+    return source is not None and source == target
 
 
 def _output_extension(value: str) -> str:

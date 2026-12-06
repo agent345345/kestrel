@@ -278,6 +278,14 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- `explain` now flags an output that names one of its inputs as a danger.
+  FFmpeg truncates the output before reading, so `-i clip.mp4 ... clip.mp4`
+  can destroy the source before the first frame; relative and absolute
+  spellings of the same path are recognised.
+- A recipe that writes an intermediate to a stable path still refuses to
+  replace it when re-run unchanged; the error now points at `$work`, and the
+  re-run behaviour is documented. Intermediates belong in the per-run
+  `$work` folder rather than a path that becomes a protected source next time.
 - `batch --resume` no longer overwrites a file at a newly planned output path.
   A done manifest entry only authorises replacing the exact output it recorded;
   changing the preset from one container to another (`.mp4` to `.ogg`) could

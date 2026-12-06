@@ -1088,7 +1088,10 @@ GIF play count. Codec flags follow FFmpeg's command order rather than flag
 specificity: `-c:v libx264 -c copy` copies both streams, while
 `-c copy -c:v libx264` encodes the video and copies the audio. An `-ss` with
 no input after it is reported as an output seek, but a seek placed before its
-own input in a multi-input command is not mistaken for one.
+own input in a multi-input command is not mistaken for one. An output that
+names an input — including a different spelling of the same path — is reported
+as a danger: FFmpeg opens the output with truncation before it reads, so the
+source can be destroyed before the first frame is decoded.
 
 ## engine
 

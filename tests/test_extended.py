@@ -3291,6 +3291,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertFalse(any("encode forever" in message
                              for message in gif_loop), gif_loop)
 
+    def test_explain_flags_an_output_that_replaces_an_input(self):
+        def warnings(*command):
+            result = self.run_kestrel("explain", "--json", "--", *command)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)["warnings"]
+
+        same = warnings("-y", "-i", "clip.mp4", "-c:v", "libx264", "clip.mp4")
+        self.assertTrue(any("both an input and an output" in item["message"]
+                            for item in same), same)
+        self.assertTrue(any(item["level"] == "danger" for item in same), same)
+        # A different spelling of the same path is still the same file.
+        relative = warnings("-i", "clips/a.mp4", "-c", "copy", "./clips/a.mp4")
+        self.assertTrue(any("both an input and an output" in item["message"]
+                            for item in relative), relative)
+        # Separate files, streams and URLs are not collisions.
+        for command in (("-i", "in.mp4", "out.mp4"),
+                        ("-i", "-", "out.mp4"),
+                        ("-i", "https://example.com/in.mp4", "-c", "copy",
+                         "https://example.com/out.mp4")):
+            self.assertFalse(any("both an input and an output" in item["message"]
+                                 for item in warnings(*command)), command)
+
     def test_explain_keeps_option_values_out_of_the_outputs(self):
         command = ("-sseof", "-3", "-i", "in.mp4",
                    "-filter:v:0", "scale=1280:-2",
@@ -9431,6 +9453,7 @@ class ExtendedEndToEndTests(unittest.TestCase):
         result = self.run_kestrel("recipe", str(recipe), "--dry-run", "--quiet")
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("would overwrite a recipe source", result.stderr)
+        self.assertIn("$work", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         self.assertEqual(source.read_bytes(), source_before)
         # An input listed by a later step is a source too, so an earlier step
