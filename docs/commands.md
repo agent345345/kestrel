@@ -414,7 +414,13 @@ amounts, so a windowed stream copy of an MPEG-PS file is refused with a
 hint to use `--reencode` or remux to MPEG-TS first. An audio-only stream copy
 keeps the source codec, so the destination must hold it: copying Opus, AAC or
 FLAC into an MPEG-PS file is refused with a hint to choose another extension
-or re-encode to MP2. A video stream copy checks the destination's own limits
+or re-encode to MP2. AIFF keeps the PCM layouts it can read back (16-bit
+little- or big-endian, 24/32-bit big-endian, big-endian float, 8-bit and
+A-law/mu-law); little-endian 24/32-bit and float samples are refused because
+the muxer writes a header its own demuxer cannot read. Matroska audio
+(`.mka`) accepts the broad set it really holds, including AC-3, E-AC-3, DTS,
+TrueHD, WMA, Speex, TTA, WavPack, ADPCM and 32/64-bit PCM. A video stream
+copy checks the destination's own limits
 too: MPEG-PS keeps MPEG, AC-3, DTS or PCM sound, Ogg keeps Theora with
 Vorbis or Opus, MXF keeps MPEG-2 or DV with PCM, and MP4, M4V, MOV, WMV,
 FLV, 3GP and AVI each accept only their own video and audio families. A

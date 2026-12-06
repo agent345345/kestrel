@@ -2108,6 +2108,92 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual((info.get("audio") or {}).get("codec"), codec)
             self.assertAlmostEqual(info["duration"], 0.5, delta=0.08)
 
+    def test_stream_copy_aiff_keeps_only_readable_pcm_layouts(self):
+        # AIFF is the native home of big-endian PCM, and its muxer also writes
+        # 16-bit little-endian as AIFF-C sowt. The audio-only table had no
+        # `.aif` entry at all, so even a plain 16-bit WAV was refused.
+        for codec in ("pcm_s16le", "pcm_u8"):
+            source = self.tmp / f"aiff-{codec}.wav"
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=44100:duration=1",
+                "-c:a", codec, "-f", "wav", str(source),
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(made.returncode, 0, made.stderr)
+            cut = self.tmp / f"aiff-{codec}.aif"
+            result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                      "--duration", "0.5", "--force", "--quiet")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = self.probe(cut)
+            self.assertEqual((info.get("audio") or {}).get("codec"), codec)
+            self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
+
+        # The AIFF muxer accepts these samples but writes a header its own
+        # demuxer cannot read, so the copy is refused before a broken file.
+        source = self.tmp / "aiff-float.wav"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=44100:duration=1",
+            "-c:a", "pcm_f32le", "-f", "wav", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        cut = self.tmp / "aiff-float.aif"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--duration", "0.5", "--force", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot put pcm_f32le audio in a .aif file", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(cut.exists())
+
+    def test_stream_copy_keeps_matroska_audio_family(self):
+        # Matroska audio holds far more than Kestrel's own presets write.
+        # Cutting AC-3, DTS, TrueHD or 32/64-bit PCM out of an MKV used to
+        # fail before the muxer even ran.
+        sources = {
+            "ac3": ("native-ac3.mkv", ["-c:a", "ac3"], "matroska"),
+            "pcm_s32le": ("native-s32.wav", ["-c:a", "pcm_s32le"], "wav"),
+        }
+        for codec, (name, codec_args, container) in sources.items():
+            source = self.tmp / name
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=44100:duration=1",
+                *codec_args, "-f", container, str(source),
+            ], capture_output=True, text=True,
+                env=self.engine.subprocess_env())
+            self.assertEqual(made.returncode, 0, made.stderr)
+            cut = self.tmp / f"native-{codec}.mka"
+            result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                      "--duration", "0.5", "--force", "--quiet")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = self.probe(cut)
+            self.assertEqual((info.get("audio") or {}).get("codec"), codec)
+            self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
+
+        # Matroska accepts ADPCM SWF but writes a file its decoder cannot
+        # read; that combination must stay refused rather than become a
+        # silently broken .mka.
+        source = self.tmp / "native-swf.flv"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=22050:duration=1",
+            "-c:a", "adpcm_swf", "-f", "flv", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        cut = self.tmp / "native-swf.mka"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--duration", "0.5", "--force", "--quiet")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot put adpcm_swf audio in a .mka file", result.stderr)
+        self.assertFalse(cut.exists())
+
     def test_audio_only_mpegts_trim_and_split_keep_the_requested_tone(self):
         # Audio-only MPEG-TS has no video keyframes to snap to, so trim and
         # split take the plain audio path: seek after -i and copy. That path

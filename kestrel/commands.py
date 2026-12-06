@@ -437,6 +437,32 @@ def _full_stream_map(engine: Engine, path: Path,
     return args or ["-map", "0"]
 
 
+_AIFF_COPY_AUDIO = {
+    # AIFF stores big-endian PCM; 16-bit little-endian is also written as
+    # AIFF-C sowt. The muxer accepts these layouts but writes an unreadable
+    # header for 24/32-bit little-endian and float samples, so those stay out.
+    "pcm_s16le", "pcm_s16be", "pcm_s24be", "pcm_s32be", "pcm_f32be",
+    "pcm_f64be", "pcm_s8", "pcm_u8", "pcm_alaw", "pcm_mulaw",
+}
+
+_MKA_COPY_AUDIO = {
+    # Matroska audio is the universal audio container. The generic table only
+    # named the codecs used by Kestrel's own presets, so cutting an AC-3,
+    # DTS, TrueHD or 32-bit PCM track out of an MKV was refused even though
+    # the Matroska muxer writes and reads all of them. This list was measured
+    # against the bundled engine; adpcm_swf is left out because Matroska
+    # accepts it but produces a file the decoder cannot read.
+    "aac", "alac", "ac3", "eac3", "dts", "truehd", "flac", "mp2", "mp3",
+    "opus", "vorbis", "speex", "tta", "wavpack",
+    "wmav1", "wmav2", "wmapro", "wmalossless",
+    "adpcm_ms", "adpcm_ima_wav", "adpcm_yamaha",
+    "pcm_s16le", "pcm_s16be", "pcm_s24le", "pcm_s24be",
+    "pcm_s32le", "pcm_s32be", "pcm_s64le", "pcm_s64be",
+    "pcm_f32le", "pcm_f32be", "pcm_f64le", "pcm_f64be",
+    "pcm_s8", "pcm_u8", "pcm_alaw", "pcm_mulaw",
+}
+
+
 def _stream_copy_problem(info: dict, suffix: str) -> str | None:
     """Explain why a stream copy cannot target this container, before FFmpeg fails."""
     suffix = suffix.lower()
@@ -459,6 +485,8 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             ".ogg": {"opus", "vorbis"}, ".opus": {"opus"},
             # WMA is the native audio of the ASF/WMA container family.
             ".wma": {"wmav1", "wmav2", "wmapro", "wmalossless"},
+            ".aif": _AIFF_COPY_AUDIO, ".aiff": _AIFF_COPY_AUDIO,
+            ".mka": _MKA_COPY_AUDIO,
         }.get(suffix)
         if allowed is not None and audio and audio not in allowed:
             return f"stream copy cannot put {audio} audio in a {suffix} file"
@@ -480,7 +508,7 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
         if problem:
             return problem
     pure_audio = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus",
-                  ".wma"}
+                  ".wma", ".aif", ".aiff", ".mka"}
     if not video and audio and suffix not in pure_audio:
         # Audio-only copies keep the source codec, so the destination must
         # hold that codec. Checking only the extension let Opus, AAC or FLAC
