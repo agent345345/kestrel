@@ -142,15 +142,14 @@ def _window(start: str | None, end: str | None, duration: str | None) -> tuple[f
         duration_s = max(0.0, end_s - start_s)
     if duration_s is not None and duration_s <= 0:
         raise KestrelError("the trim window is empty", "check --start/--end/--duration")
-    if (duration_s is not None
-            and float(f"{start_s + duration_s:.6f}")
-            <= float(f"{start_s:.6f}")):
-        # The engine works in microseconds. A shorter window formatted as
-        # `-t 0.000000` and, when placed before -i, was read as "no limit":
-        # `kestrel gif --duration 0.0000001` encoded the whole clip. Refuse
-        # the unrepresentable window instead of producing the wrong file.
+    if duration_s is not None and duration_s < 0.001:
+        # A sub-millisecond window has no useful frame. Worse, it used to
+        # format as `-t 0.000000`; before -i FFmpeg reads that as "no limit",
+        # so `gif --duration 0.0000001` encoded the whole clip, while a tiny
+        # audio window could produce a file with no samples at all. Refuse
+        # the window instead of writing the wrong file.
         raise KestrelError(
-            "the selected window is shorter than one microsecond",
+            "the selected window is shorter than 1 millisecond",
             "use at least 0.001 seconds so the engine has a frame to keep")
     args: list[str] = []
     if start_s:

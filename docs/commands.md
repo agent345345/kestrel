@@ -84,10 +84,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
   `--json`, the document is the only thing on stdout so tools can parse it.
 - For every command with a time window, `--end` and `--duration` are two ways
   to set the stop point and cannot be combined; passing both is refused.
-  A window shorter than one microsecond is refused too: the engine's time
-  base cannot represent it, and a zero formatted limit before `-i` means
-  "no limit" to FFmpeg, which could turn a tiny GIF request into the whole
-  clip. Use at least 0.001 seconds.
+  A window shorter than 1 millisecond is refused too: a zero formatted limit
+  before `-i` means "no limit" to FFmpeg, which could turn a tiny GIF request
+  into the whole clip, and sub-millisecond audio can contain no samples at
+  all. Use at least 0.001 seconds.
 - A `--duration` longer than the clip needs is harmless: Kestrel encodes only
   what remains after `--start`, and size budgets and progress use that same
   remaining length.

@@ -4739,29 +4739,30 @@ class ExtendedEndToEndTests(unittest.TestCase):
                           result.stderr, command)
             self.assertNotIn("Traceback", result.stderr, command)
 
-    def test_sub_microsecond_windows_are_refused(self):
-        # The engine formats times in microseconds. A shorter window used to
-        # become `-t 0.000000`; before `-i` that means "no limit", so
-        # `kestrel gif --duration 0.0000001` encoded the entire clip, and
-        # `trim --start 1 --duration 0.0000001` failed with a raw engine
-        # "Invalid argument" instead of a Kestrel error.
+    def test_sub_millisecond_windows_are_refused(self):
+        # A sub-millisecond window used to become `-t 0.000000`; before `-i`
+        # that means "no limit", so `kestrel gif --duration 0.0000001`
+        # encoded the entire clip, and an AAC extraction of 0.0001s wrote a
+        # file with no samples. `trim` leaked a raw "Invalid argument" too.
         for command, name in (("convert", "tiny.mp4"), ("trim", "tiny.mp4"),
                               ("gif", "tiny.gif"), ("audio", "tiny.m4a")):
             for extra in (("--duration", "0.0000001"),
-                          ("--start", "0.2", "--duration", "0.0000001"),
-                          ("--start", "0.2", "--end", "0.2000001"),
-                          ("--end", "0.0000001")):
+                          ("--duration", "0.0001"),
+                          ("--duration", "0.000999"),
+                          ("--start", "0.2", "--duration", "0.0005"),
+                          ("--start", "0.2", "--end", "0.2005"),
+                          ("--end", "0.0005")):
                 result = self.run_kestrel(command, str(self.sample), "-o",
                                           str(self.tmp / name), *extra,
                                           "--dry-run")
                 self.assertEqual(result.returncode, 2,
                                  (command, extra, result.stderr))
-                self.assertIn("shorter than one microsecond", result.stderr,
+                self.assertIn("shorter than 1 millisecond", result.stderr,
                               (command, extra))
                 self.assertNotIn("Traceback", result.stderr, (command, extra))
         accepted = self.run_kestrel("trim", str(self.sample), "-o",
-                                    str(self.tmp / "one-microsecond.mp4"),
-                                    "--start", "0.2", "--duration", "0.000001",
+                                    str(self.tmp / "one-millisecond.mp4"),
+                                    "--start", "0.2", "--duration", "0.001",
                                     "--dry-run")
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
 

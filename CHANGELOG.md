@@ -278,11 +278,12 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
-- A time window shorter than the engine's one-microsecond time base is now
-  refused. `kestrel gif --duration 0.0000001` formatted the limit as
-  `-t 0.000000`, which FFmpeg reads before `-i` as "no limit", so it silently
-  encoded the whole clip; a tiny `trim` window failed later with a raw
-  "Invalid argument". The hint asks for at least 0.001 seconds.
+- A time window shorter than 1 millisecond is now refused. `kestrel gif
+  --duration 0.0000001` formatted the limit as `-t 0.000000`, which FFmpeg
+  reads before `-i` as "no limit", so it silently encoded the whole clip; a
+  tiny `trim` window failed later with a raw "Invalid argument", and a 0.1 ms
+  AAC extraction wrote a file with no samples. The hint asks for at least
+  0.001 seconds.
 - `compare --metric vmaf` now escapes its temporary report path for both the
   filtergraph and the filter's own option parser. A `TMPDIR` containing a
   comma, colon, apostrophe or bracket made the report unreachable, so an
