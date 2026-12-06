@@ -52,6 +52,7 @@ from .util import (
     ensure_even,
     expand_user,
     ffconcat_quote,
+    filter_option_value,
     has_real_video,
     human_bytes,
     human_duration,
@@ -141,6 +142,16 @@ def _window(start: str | None, end: str | None, duration: str | None) -> tuple[f
         duration_s = max(0.0, end_s - start_s)
     if duration_s is not None and duration_s <= 0:
         raise KestrelError("the trim window is empty", "check --start/--end/--duration")
+    if (duration_s is not None
+            and float(f"{start_s + duration_s:.6f}")
+            <= float(f"{start_s:.6f}")):
+        # The engine works in microseconds. A shorter window formatted as
+        # `-t 0.000000` and, when placed before -i, was read as "no limit":
+        # `kestrel gif --duration 0.0000001` encoded the whole clip. Refuse
+        # the unrepresentable window instead of producing the wrong file.
+        raise KestrelError(
+            "the selected window is shorter than one microsecond",
+            "use at least 0.001 seconds so the engine has a frame to keep")
     args: list[str] = []
     if start_s:
         args += ["-ss", f"{start_s:.6f}"]
@@ -3868,7 +3879,11 @@ def compare(engine: Engine, opts: CompareOptions, palette: Palette) -> int:
             ) from None
         os.close(handle)
         log_path = Path(name)
-        escaped = str(log_path).replace("\\", "/").replace(":", "\\:")
+        # A temporary folder may legitimately contain a comma, colon,
+        # apostrophe or brackets. Each needs the filtergraph and option
+        # layers escaped, or the report is written somewhere else and the
+        # comparison fails with a misleading "unreadable VMAF report".
+        escaped = filter_option_value(str(log_path))
         lavfi = (f"[0:v]{ref_chain}[ref];[1:v]{dist_chain}[dist];"
                  f"[dist][ref]libvmaf=log_fmt=json:log_path={escaped}:n_threads=2")
         args = [*limit, "-i", str(opts.reference), *limit, "-i", str(opts.encoded),

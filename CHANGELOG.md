@@ -278,6 +278,16 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A time window shorter than the engine's one-microsecond time base is now
+  refused. `kestrel gif --duration 0.0000001` formatted the limit as
+  `-t 0.000000`, which FFmpeg reads before `-i` as "no limit", so it silently
+  encoded the whole clip; a tiny `trim` window failed later with a raw
+  "Invalid argument". The hint asks for at least 0.001 seconds.
+- `compare --metric vmaf` now escapes its temporary report path for both the
+  filtergraph and the filter's own option parser. A `TMPDIR` containing a
+  comma, colon, apostrophe or bracket made the report unreachable, so an
+  otherwise valid comparison failed with "Invalid argument" or "unreadable
+  VMAF report".
 - A concat list entry is now matched literally before it is trimmed. If both
   `clip.mp4` and `clip.mp4 ` existed, a list line asking for the latter
   silently joined the former; indented lines still resolve to the trimmed

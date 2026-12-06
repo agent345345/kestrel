@@ -84,6 +84,10 @@ command) forever. `probe` still accepts URLs, which the engine streams.
   `--json`, the document is the only thing on stdout so tools can parse it.
 - For every command with a time window, `--end` and `--duration` are two ways
   to set the stop point and cannot be combined; passing both is refused.
+  A window shorter than one microsecond is refused too: the engine's time
+  base cannot represent it, and a zero formatted limit before `-i` means
+  "no limit" to FFmpeg, which could turn a tiny GIF request into the whole
+  clip. Use at least 0.001 seconds.
 - A `--duration` longer than the clip needs is harmless: Kestrel encodes only
   what remains after `--start`, and size budgets and progress use that same
   remaining length.
@@ -904,10 +908,13 @@ reference first. Two HDR files can be compared, with a note that the scores
 are not calibrated for HDR and are best read as relative. `auto` uses VMAF when the
 engine has
 libvmaf, otherwise SSIM. When the durations differ, only the shared window is
-compared and the result says so rather than producing a meaningless score. If
-the engine finishes without writing a readable VMAF report, the comparison
-fails with a clear error that suggests `--metric ssim` or `--metric psnr`
-instead of exposing a parser or file error. Scores are interpreted as:
+compared and the result says so rather than producing a meaningless score. The
+temporary VMAF report path is escaped for both filter parsers, so a `TMPDIR`
+containing spaces, commas, colons or apostrophes does not break the
+comparison. If the engine still finishes without writing a readable VMAF
+report, the comparison fails with a clear error that suggests `--metric ssim`
+or `--metric psnr` instead of exposing a parser or file error. Scores are
+interpreted as:
 
 | Metric | Transparent | Good | Visible loss |
 |---|---|---|---|

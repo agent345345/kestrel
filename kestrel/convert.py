@@ -181,6 +181,15 @@ def _time_window(opts: ConvertOptions) -> tuple[float, float | None, list[str]]:
     if duration is not None:
         if duration <= 0:
             raise KestrelError("the trim window is empty", "check --start/--end/--duration")
+        # The engine takes times in microseconds. A window shorter than that
+        # used to format as `-t 0.000000` (or as `-to` equal to `-ss`), which
+        # either produced a zero-frame file with no duration or failed with
+        # "Invalid argument". Neither is a usable clip; refuse the request.
+        if (float(f"{start + duration:.6f}")
+                <= float(f"{start:.6f}")):
+            raise KestrelError(
+                "the selected window is shorter than one microsecond",
+                "use at least 0.001 seconds so the engine has a frame to keep")
         args += ["-t", f"{duration:.6f}"]
     return start, duration, args
 

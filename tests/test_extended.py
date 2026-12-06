@@ -164,6 +164,17 @@ class ExtendedUtilTests(unittest.TestCase):
     def test_ffconcat_quote(self):
         self.assertEqual(util.ffconcat_quote("a'b.mp4"), "a'\\''b.mp4")
 
+    def test_filter_option_value_escapes_both_parsers(self):
+        # One layer for the filtergraph (comma, semicolon, brackets) and
+        # another for the filter's option parser (colon, apostrophe,
+        # backslash). Ordinary paths stay readable.
+        self.assertEqual(util.filter_option_value("plain/path.json"),
+                         "plain/path.json")
+        self.assertEqual(util.filter_option_value("a,b:c'd[e]"),
+                         r"a\,b\\:c\\\'d\[e\]")
+        self.assertEqual(util.filter_option_value("back\\slash"),
+                         r"back\\\\slash")
+
     def test_trim_budget_accounts_for_start_and_clip_end(self):
         from kestrel.commands import _duration_us
         from kestrel.convert import _kept_seconds
@@ -4727,6 +4738,32 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("--end and --duration cannot be combined",
                           result.stderr, command)
             self.assertNotIn("Traceback", result.stderr, command)
+
+    def test_sub_microsecond_windows_are_refused(self):
+        # The engine formats times in microseconds. A shorter window used to
+        # become `-t 0.000000`; before `-i` that means "no limit", so
+        # `kestrel gif --duration 0.0000001` encoded the entire clip, and
+        # `trim --start 1 --duration 0.0000001` failed with a raw engine
+        # "Invalid argument" instead of a Kestrel error.
+        for command, name in (("convert", "tiny.mp4"), ("trim", "tiny.mp4"),
+                              ("gif", "tiny.gif"), ("audio", "tiny.m4a")):
+            for extra in (("--duration", "0.0000001"),
+                          ("--start", "0.2", "--duration", "0.0000001"),
+                          ("--start", "0.2", "--end", "0.2000001"),
+                          ("--end", "0.0000001")):
+                result = self.run_kestrel(command, str(self.sample), "-o",
+                                          str(self.tmp / name), *extra,
+                                          "--dry-run")
+                self.assertEqual(result.returncode, 2,
+                                 (command, extra, result.stderr))
+                self.assertIn("shorter than one microsecond", result.stderr,
+                              (command, extra))
+                self.assertNotIn("Traceback", result.stderr, (command, extra))
+        accepted = self.run_kestrel("trim", str(self.sample), "-o",
+                                    str(self.tmp / "one-microsecond.mp4"),
+                                    "--start", "0.2", "--duration", "0.000001",
+                                    "--dry-run")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
 
     def test_trim_refuses_still_images(self):
         still = self.tmp / "trim-still.png"
@@ -9363,6 +9400,24 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn(expected, result.stderr, label)
             self.assertIn("--metric ssim", result.stderr, label)
             self.assertNotIn("Traceback", result.stderr, label)
+
+    def test_compare_vmaf_survives_special_characters_in_tmpdir(self):
+        if not self.engine.has_filter("libvmaf"):
+            self.skipTest("this engine has no libvmaf filter")
+        # The report path is written into a filter option. A comma or bracket
+        # used to split the filtergraph and a colon or apostrophe confused
+        # the option parser, so the comparison failed with "unreadable VMAF
+        # report" whenever TMPDIR contained punctuation.
+        reference = self.tmp / "vmaf-ref.mp4"
+        shutil.copy(self.sample, reference)
+        for label in ("comma,dir", "colon:dir", "apos'dir", "brack[et]dir"):
+            folder = self.tmp / "vmaf-tmp" / label
+            folder.mkdir(parents=True)
+            result = self.run_kestrel("compare", str(reference), str(reference),
+                                      "--metric", "vmaf", "--json",
+                                      env={"TMPDIR": str(folder)})
+            self.assertEqual(result.returncode, 0, (label, result.stderr))
+            self.assertGreater(json.loads(result.stdout)["score"], 90, label)
 
     def test_bitrate_targets_are_bounded_and_honoured_for_audio(self):
         for option, value, needle in (

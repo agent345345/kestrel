@@ -498,5 +498,30 @@ def ffconcat_quote(path: Path) -> str:
     return str(path).replace("'", "'\\''")
 
 
+def filter_option_value(value: str) -> str:
+    """Escape one value for an FFmpeg filter option.
+
+    Two parsers read the value: the filtergraph tokenizer first, then the
+    filter's own option parser. A comma or bracket ends the filter unless it
+    is escaped for the graph; a colon separates options unless it is escaped
+    for the option parser; a backslash or apostrophe needs both. Returning
+    the value unquoted keeps ordinary paths readable, which also keeps
+    diagnostics and engine wrappers looking at a plain ``path=...``.
+    """
+    out: list[str] = []
+    for char in str(value):
+        if char == "\\":
+            out.append("\\\\\\\\")
+        elif char == "'":
+            out.append("\\\\\\'")
+        elif char == ":":
+            out.append("\\\\:")
+        elif char in ",;[]":
+            out.append("\\" + char)
+        else:
+            out.append(char)
+    return "".join(out)
+
+
 def json_print(data) -> None:
     print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
