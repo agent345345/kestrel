@@ -119,6 +119,42 @@ def _step_string(step: dict, index: int, key: str) -> str | None:
     return value
 
 
+def _step_text(step: dict, index: int, key: str,
+               allow_blank: bool = False) -> str | None:
+    """A CLI-style text value, accepting a JSON number as its printed form.
+
+    Fields such as times, sizes and bitrates are strings on the command line
+    (``2.5``, ``25M``, ``128k``), but writing ``"duration": 2.5`` in JSON is
+    natural. Normalising it to ``"2.5"`` keeps the recipe and CLI paths
+    identical. Lists, objects and booleans are refused: they cannot become a
+    meaningful media setting and used to reach the engine as a Python object.
+
+    ``allow_blank`` leaves an empty string to the command that owns the field,
+    so it can explain that a time needs a value or a bitrate needs ``128k``
+    rather than repeating a generic recipe error.
+    """
+    value = step.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        raise KestrelError(f"step {index}: `{key}` must be a string or number",
+                          "quote the value as a JSON string")
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise KestrelError(f"step {index}: `{key}` is not a finite number",
+                              "use an ordinary media setting")
+        # `str` keeps every significant digit; a fixed 6-digit format would
+        # silently move a long timestamp by up to a tenth of a second.
+        text = str(int(value)) if value.is_integer() else str(value)
+    else:
+        text = str(value)
+    if not text.strip() and not allow_blank:
+        raise KestrelError(
+            f"step {index}: `{key}` must not be empty",
+            "omit the field to use its default, or give it a value")
+    return text
+
+
 def _step_number(step: dict, index: int, key: str, default=None, whole: bool = False):
     value = step.get(key)
     if value is None:
@@ -132,16 +168,16 @@ def _step_number(step: dict, index: int, key: str, default=None, whole: bool = F
         raise KestrelError(f"step {index}: `{key}` must be {kind}",
                           f"use a JSON number such as {example}")
     try:
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
         if whole:
-            number = float(value)
-            if not math.isfinite(number):
-                raise ValueError
             if number != int(number):
                 raise KestrelError(
                     f"step {index}: `{key}` must be a whole number",
                     "use a value such as 3, not a fraction")
             return int(number)
-        return float(value)
+        return number
     except OverflowError:
         raise KestrelError(
             f"step {index}: `{key}` is too large for a media setting",
@@ -380,13 +416,19 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     inputs=[input_path], output=output,
                     preset=_step_string(step, index, "preset") or "auto",
                     quality=_step_string(step, index, "quality") or "balanced",
-                    codec=step.get("codec"), crf=_step_number(step, index, "crf", whole=True),
-                    resolution=step.get("resolution"), fps=_step_number(step, index, "fps"),
-                    audio_codec=step.get("audio_codec"), audio_bitrate=step.get("audio_bitrate"),
-                    no_audio=_step_bool(step, index, "no_audio"), start=step.get("start"),
+                    codec=_step_text(step, index, "codec"),
+                    crf=_step_number(step, index, "crf", whole=True),
+                    resolution=_step_text(step, index, "resolution", allow_blank=True),
+                    fps=_step_number(step, index, "fps"),
+                    audio_codec=_step_text(step, index, "audio_codec"),
+                    audio_bitrate=_step_text(step, index, "audio_bitrate"),
+                    no_audio=_step_bool(step, index, "no_audio"),
+                    start=_step_text(step, index, "start", allow_blank=True),
                     output_is_exact=True,
-                    end=step.get("end"), duration=step.get("duration"),
-                    target_size=step.get("target_size"), target_bitrate=step.get("target_bitrate"),
+                    end=_step_text(step, index, "end", allow_blank=True),
+                    duration=_step_text(step, index, "duration", allow_blank=True),
+                    target_size=_step_text(step, index, "target_size"),
+                    target_bitrate=_step_text(step, index, "target_bitrate"),
                     hw=_step_string(step, index, "hw") or "none",
                     loudnorm=_step_bool(step, index, "loudnorm"),
                     loudnorm_target=_step_number(step, index, "loudnorm_target", -16.0),
@@ -437,13 +479,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if not output:
                     output = input_path.with_name(f"{input_path.stem}-thumb.jpg")
                 guard_output(output, index)
-                grid = step.get("grid")
-                if isinstance(grid, str) and not grid.strip():
-                    raise KestrelError(
-                        f"step {index}: `grid` must not be empty",
-                        "omit the field to use the default 3x3 grid")
-                opts = ThumbOptions(input=input_path, output=output, at=step.get("at"),
-                                    grid=grid, every=step.get("every"),
+                opts = ThumbOptions(input=input_path, output=output,
+                                    at=_step_text(step, index, "at", allow_blank=True),
+                                    grid=_step_text(step, index, "grid"),
+                                    every=_step_text(step, index, "every", allow_blank=True),
                                     width=_step_number(step, index, "width", 480, whole=True),
                                     smart=_step_bool(step, index, "smart"),
                                     tonemap=_step_bool(step, index, "tonemap"),
@@ -455,8 +494,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 if not output:
                     output = input_path.with_suffix(".gif")
                 guard_output(output, index)
-                opts = GifOptions(input=input_path, output=output, start=step.get("start"),
-                                  end=step.get("end"), duration=step.get("duration"),
+                opts = GifOptions(input=input_path, output=output,
+                                  start=_step_text(step, index, "start", allow_blank=True),
+                                  end=_step_text(step, index, "end", allow_blank=True),
+                                  duration=_step_text(step, index, "duration", allow_blank=True),
                                   fps=_step_number(step, index, "fps", 12),
                                   width=_step_number(step, index, "width", 720, whole=True),
                                   colors=_step_number(step, index, "colors", 256, whole=True),
@@ -472,16 +513,19 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 guard_output(output, index)
                 step_warnings: list[str] = []
                 opts = AudioOptions(inputs=[input_path], output=output,
-                                    codec=step.get("codec"), bitrate=step.get("bitrate"),
-                                    target_size=step.get("target_size"),
-                                    target_bitrate=step.get("target_bitrate"),
+                                    codec=_step_text(step, index, "codec"),
+                                    bitrate=_step_text(step, index, "bitrate"),
+                                    target_size=_step_text(step, index, "target_size"),
+                                    target_bitrate=_step_text(step, index, "target_bitrate"),
                                     normalize=_step_bool(step, index, "normalize"),
                                     target_lufs=_step_number(step, index, "target_lufs", -16.0),
                                     track=_step_number(step, index, "track", whole=True),
                                     channels=_step_number(step, index, "channels", whole=True),
                                     sample_rate=_step_number(step, index, "sample_rate", whole=True),
-                                    start=step.get("start"), end=step.get("end"),
-                                    duration=step.get("duration"), force=True, dry_run=dry_run,
+                                    start=_step_text(step, index, "start", allow_blank=True),
+                                    end=_step_text(step, index, "end", allow_blank=True),
+                                    duration=_step_text(step, index, "duration", allow_blank=True),
+                                    force=True, dry_run=dry_run,
                                     json=False, quiet=step_quiet, progress="none")
                 commands.audio(engine, opts, palette, probe_info=step_info,
                                warnings_out=step_warnings)
@@ -497,8 +541,10 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                     output = input_path.with_name(f"{input_path.stem}-trim{input_path.suffix}")
                 guard_output(output, index)
                 step_warnings: list[str] = []
-                opts = TrimOptions(inputs=[input_path], output=output, start=step.get("start"),
-                                   end=step.get("end"), duration=step.get("duration"),
+                opts = TrimOptions(inputs=[input_path], output=output,
+                                   start=_step_text(step, index, "start", allow_blank=True),
+                                   end=_step_text(step, index, "end", allow_blank=True),
+                                   duration=_step_text(step, index, "duration", allow_blank=True),
                                    copy=_step_bool(step, index, "copy", True),
                                    preset=_step_string(step, index, "preset") or "auto",
                                    quality=_step_string(step, index, "quality") or "balanced",

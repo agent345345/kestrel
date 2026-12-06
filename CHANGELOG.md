@@ -278,6 +278,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Recipes accept JSON numbers for options the command line receives as text,
+  such as `"start": 2.5`, `"target_bitrate": 123` or `"grid": 4`. A numeric
+  audio target bitrate used to reach the engine as a Python integer and crash
+  with a `TypeError` while printing the dry-run command. Booleans, lists,
+  objects and infinite numbers are now refused by the recipe loader with a
+  step-specific hint, and non-finite numeric fields are rejected instead of
+  being formatted into a filter.
 - `watch` now re-plans the output name when a preset change also changes the
   container. Changing from `-p audio` (`.ogg`) to `-p mobile` (`.mp4`) used to
   reuse the old path and fail with "libx264 cannot be stored in a .ogg

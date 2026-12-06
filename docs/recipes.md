@@ -88,7 +88,13 @@ string"`, `"use true or false without quotes"`, or a list example). A JSON
 numbers, booleans and lists (for example `"quality": null` is the normal
 quality, and `"copy": null` keeps trim's stream-copy default). Numeric fields
 must be finite numbers; an absurdly large value is refused with a clear
-message instead of crashing the run. A document nested thousands of levels
+message instead of crashing the run.
+
+Options the command line receives as text also accept a JSON number where that
+is natural: `"start": 2.5`, `"target_bitrate": 128` or `"grid": 4` mean the
+same as `"2.5"`, `"128k"`-style text and `"4"`. Booleans, lists and objects
+are refused with a hint rather than passed to the engine as Python objects;
+infinite numbers are refused too. A document nested thousands of levels
 deep is refused as "nested too deeply": the recursive validation walks would
 otherwise exhaust Python's recursion limit and print a traceback.
 

@@ -3424,6 +3424,59 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertIn("kestrel: error", result.stderr, name)
             self.assertIn("hint:", result.stderr, name)
 
+    def test_recipe_accepts_numbers_where_the_cli_takes_text(self):
+        # A JSON number for a time, size or bitrate is natural. It used to be
+        # passed to the engine as a Python int, which crashed while printing
+        # the dry-run command (`audio target_bitrate: 123`).
+        recipe = self.tmp / "numeric-text.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [
+                {"op": "trim", "start": 0.1, "duration": 0.4,
+                 "copy": False, "preset": "mobile",
+                 "output": str(self.tmp / "numeric-trim.mp4")},
+                {"op": "audio", "input": str(self.tmp / "numeric-trim.mp4"),
+                 "target_bitrate": 123,
+                 "output": str(self.tmp / "numeric-audio.m4a")},
+                {"op": "thumb", "input": str(self.tmp / "numeric-trim.mp4"),
+                 "grid": 4, "output": str(self.tmp / "numeric-grid.jpg")},
+            ],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-b:a 123", result.stdout)
+        self.assertIn("tile=2x2", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
+        # Booleans and non-finite numbers are not text settings. They must be
+        # refused with a hint instead of becoming 1 or infinity in Python.
+        bad = self.tmp / "numeric-bool.json"
+        bad.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [{"op": "convert", "start": True,
+                       "output": str(self.tmp / "numeric-bool.mp4")}],
+        }))
+        rejected = self.run_kestrel("recipe", str(bad), "--dry-run")
+        self.assertEqual(rejected.returncode, 2, rejected.stderr)
+        self.assertIn("`start` must be a string or number", rejected.stderr)
+        self.assertIn("hint:", rejected.stderr)
+        self.assertNotIn("Traceback", rejected.stderr)
+
+        infinite = self.tmp / "numeric-infinite.json"
+        infinite.write_text(
+            '{"input": "%s", "steps": [{"op": "gif", "duration": 1e400, '
+            '"output": "%s"}]}' % (self.sample, self.tmp / "numeric-inf.gif"))
+        rejected = self.run_kestrel("recipe", str(infinite), "--dry-run")
+        self.assertEqual(rejected.returncode, 2, rejected.stderr)
+        self.assertIn("not a finite number", rejected.stderr)
+        self.assertNotIn("Traceback", rejected.stderr)
+
+        # Text conversion keeps every significant digit instead of rounding a
+        # long timestamp or fractional size to six digits.
+        from kestrel.recipe import _step_text
+        self.assertEqual(_step_text({"x": 123.456789}, 1, "x"), "123.456789")
+        self.assertEqual(_step_text({"x": 128.0}, 1, "x"), "128")
+
     def test_recipe_type_rejections_explain_the_format(self):
         cases = (
             ({"input": str(self.sample),
