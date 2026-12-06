@@ -35,10 +35,10 @@ Top-level fields:
 
 | Field | Meaning |
 |---|---|
-| `name` | Human label used in reports |
+| `name` | Human label used in reports (a non-empty string) |
 | `input` | Default input for the first step; resolved relative to the recipe |
 | `output` | Default output for the final step when it omits `output` |
-| `vars` | Default variables; `--var key=value` overrides them |
+| `vars` | Default variables (text, a finite number or true/false); `--var key=value` overrides them |
 | `steps` | Ordered list of operations (at least one) |
 
 Unknown top-level fields are refused with the allowed list, so a misspelled
@@ -47,9 +47,12 @@ Unknown top-level fields are refused with the allowed list, so a misspelled
 Variables can be written `$name` or `${name}`. Names start with a letter or
 underscore and contain only letters, digits and underscores; an invalid name
 in the recipe or on `--var` is refused instead of being silently unusable.
-Unknown variables are an error, not an empty string. `--var` needs
-`NAME=VALUE`; a bare word is refused with the expected form rather than being
-ignored. Relative paths in the
+A variable value must be text, a finite number or true/false: a nested object
+or list would otherwise become its Python repr (such as `{'a': 1}`) inside a
+path or engine argument, so it is refused before any step runs. `NaN` and
+`Infinity` are refused too. Unknown variables are an error, not an empty
+string. `--var` needs `NAME=VALUE`; a bare word is refused with the expected
+form rather than being ignored. Relative paths in the
 recipe are resolved against the
 recipe file, not the caller's working directory, including `subtitle_file`.
 Path fields (`input`, `output`, `subtitle_file` and per-step paths) and
@@ -73,7 +76,9 @@ omitted. This makes simple chains short. A step never writes over a file that
 existed before the run: the recipe input, the recipe JSON itself, every
 per-step input and every external `subtitle_file` are protected, so a later
 step cannot replace a source that an earlier step — or the other way around —
-was told to read. An `engine` step also refuses an output that resolves to its
+was told to read. Two steps also cannot name the same output: the second is
+refused as "already written by an earlier step" rather than silently
+replacing the first result. An `engine` step also refuses an output that resolves to its
 own input, even when that intermediate file was created during the run.
 Intermediate files belong in `$work`.
 

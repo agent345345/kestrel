@@ -2362,6 +2362,15 @@ def concat(engine: Engine, opts: ConcatOptions, palette: Palette) -> int:
     if output.exists() and not opts.force:
         raise KestrelError(f"{output} already exists", "choose another name, or pass --force")
     _refuse_input_overwrite(inputs, output)
+    if not opts.reencode and output.suffix.lower() == ".flac":
+        # FLAC's STREAMINFO total-sample count survives a packet copy. The
+        # joined file decodes to its full length, but every header reader
+        # (including `kestrel probe`) reports only the first clip's duration,
+        # so players truncate or show half the audio. Re-encoding is lossless.
+        raise KestrelError(
+            "FLAC stream copy keeps the first file's duration in the file header, "
+            "so the joined file would report the wrong length",
+            "use --reencode; FLAC re-encoding is lossless")
     infos = [summarize(engine, path, detail=True) for path in inputs]
     stills = [path for path, info in zip(inputs, infos) if is_still_image(info)]
     if stills:

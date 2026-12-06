@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -242,14 +243,37 @@ def load_recipe(path: Path, cli_vars: dict[str, str]) -> tuple[dict, dict[str, s
     _refuse_deep_nesting(recipe)
     _reject_nul(recipe)
     _reject_nul(cli_vars)
+    name = recipe.get("name")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise KestrelError(
+            "recipe `name` must be a non-empty string",
+            'use a human label such as "episode-delivery", or remove it')
     raw_vars = recipe.get("vars")
     if raw_vars is None:
         raw_vars = {}
     if not isinstance(raw_vars, dict):
         raise KestrelError("recipe vars must be an object",
                           'use {"name": "value"} pairs')
-    for key in raw_vars:
+    for key, value in raw_vars.items():
         validate_variable_name(str(key), "recipe variable")
+        # Variables are substituted into file names and engine arguments as
+        # text. A nested object would otherwise become Python's repr (for
+        # example "{'a': 1}") and silently reach a path. Non-finite JSON
+        # numbers (NaN/Infinity) are accepted by Python's decoder but are not
+        # useful settings, so refuse them too.
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)):
+            if isinstance(value, float) and not math.isfinite(value):
+                raise KestrelError(
+                    f"recipe variable {key!r} must be a finite number",
+                    "use ordinary text or a finite number")
+            continue
+        if not isinstance(value, str):
+            raise KestrelError(
+                f"recipe variable {key!r} must be text, a number or true/false",
+                "quote the value, or pass a scalar; nested objects and lists "
+                "cannot be substituted into paths or arguments")
     if "work" in raw_vars or "work" in cli_vars:
         raise KestrelError(
             "`work` is reserved for Kestrel's temporary folder",
@@ -306,6 +330,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
         default_output = recipe.get("output")
         previous = Path(default_input) if default_input else None
         planned: set[Path] = set()
+        planned_keys: set[str] = set()
         last_info: dict | None = None
 
         # Files that exist before the run are sources. A later step must not
@@ -335,15 +360,24 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 protect(preview_step.get("subtitle_file"))
 
         def guard_output(candidate: Path | None, index: int) -> None:
-            if candidate is not None and candidate.is_dir():
+            if candidate is None:
+                return
+            resolved = safe_resolve(candidate)
+            if candidate.is_dir():
                 raise KestrelError(
                     f"step {index}: output {candidate} is a folder",
                     "give a file path, or remove the folder")
-            if candidate is not None and safe_resolve(candidate) in protected:
+            if resolved in protected:
                 raise KestrelError(
                     f"step {index}: output {candidate} would overwrite a recipe source",
                     "choose another output path, or put intermediates in $work; "
                     "a recipe never replaces the files it reads")
+            key = os.path.normcase(str(resolved))
+            if key in planned_keys:
+                raise KestrelError(
+                    f"step {index}: output {candidate} was already written by an earlier step",
+                    "give every step a distinct output, or put intermediates in $work")
+            planned_keys.add(key)
 
         for index, raw_step in enumerate(steps, 1):
             step = _expand(raw_step, variables)
@@ -613,7 +647,7 @@ def run_recipe(engine: Engine, recipe_path: Path, cli_vars: dict[str, str], pale
                 raise KestrelError(f"step {index}: unknown op {op!r}",
                                   "use convert, thumb, gif, audio, trim or engine")
             if previous is not None:
-                planned.add(Path(previous))
+                planned.add(safe_resolve(previous))
             results.append(result)
             if not quiet and not as_json and not dry_run:
                 # The deliverable can disappear between steps if another

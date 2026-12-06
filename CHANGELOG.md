@@ -62,7 +62,14 @@ FFmpeg 7.0.2 engine.
   when that step omits its own `output`; previously the path was resolved and
   then silently ignored. An explicit step output still wins.
 - Recipe `vars` must be an object even when empty: `[]`, `""`, `0` and `false`
-  are refused instead of being treated as if the field was omitted.
+  are refused instead of being treated as if the field was omitted. Each
+  variable value must be text, a finite number or true/false; a nested object
+  or list used to become its Python repr (for example `{'a': 1}`) inside paths
+  and engine arguments, and `NaN`/`Infinity` were accepted by the JSON decoder.
+  A recipe `name` must now be a non-empty string instead of any JSON value.
+- Two recipe steps can no longer write the same output path. The second step
+  silently replaced the first step's result; it now fails with "already
+  written by an earlier step" and suggests distinct outputs or `$work`.
 - Unknown top-level recipe fields are refused with the allowed list, so a
   misspelled `output` or `vars` no longer leaves the recipe running with the
   field silently ignored.
@@ -792,6 +799,12 @@ FFmpeg 7.0.2 engine.
   rest of the join. Both modes now stop with an error naming the input. The
   new `--strip-metadata` flag drops tags, chapters and data tracks explicitly
   before joining, for users who want that trade-off.
+- A FLAC file joined by stream copy now fails with a hint to use `--reencode`
+  instead of silently keeping the first clip's duration in its header. Two
+  1-second FLACs produced a file that decoded to 2 seconds but reported 1
+  second to `probe` and to players, so half the join could be skipped or
+  shown as missing. FLAC re-encoding is lossless; joining the same tracks into
+  `.mka`/`.mkv` is unaffected because Matroska carries its own duration.
 - `probe` now actually asks the engine for chapter markers. The report already
   had a chapter field and the human display already printed it, but the probe
   command never requested chapters, so a film with named chapters always

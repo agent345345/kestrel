@@ -726,7 +726,12 @@ bitmap subtitle is refused with a `.mkv`/burn hint instead of a muxer error.
 An audio-only join treats embedded cover art as artwork rather than
 a track that must match; the result keeps one copy of the cover when the output
 container can hold it (MP4, M4V, M4A, MP3 or FLAC), unless `--strip-metadata`
-is passed, which drops the artwork too. Passing a non-default
+is passed, which drops the artwork too. A `.flac` output refuses stream copy:
+the muxer keeps the first clip's total-sample count in the file header, so the
+join decodes to its full length but every header reader reports only the first
+part's duration. `--reencode` is lossless and writes a truthful header. Joining
+FLAC into `.mka` or `.mkv` is safe because Matroska carries the duration in its
+own container. Passing a non-default
 `--preset` or `--quality`
 without `--reencode` is refused instead of being ignored. It also requires
 every input to agree on audio presence, codec, sample rate, channel count and

@@ -6284,6 +6284,43 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("some inputs have audio", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_refuses_flac_stream_copy_duration_header(self):
+        # FLAC's STREAMINFO says how many samples the file holds. The muxer
+        # keeps the first clip's count across a packet copy, so the joined
+        # file decodes to its full length but every header reader reports
+        # half of it. Re-encoding writes a truthful header.
+        first = self.tmp / "concat-first.flac"
+        second = self.tmp / "concat-second.flac"
+        for path in (first, second):
+            result = self.run_kestrel("audio", str(self.sample), "-o", str(path),
+                                      "--codec", "flac", "--duration", "0.4",
+                                      "--force")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        out = self.tmp / "concat-joined.flac"
+        result = self.run_kestrel("concat", str(first), str(second),
+                                  "-o", str(out), "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("FLAC stream copy", result.stderr)
+        self.assertIn("wrong length", result.stderr)
+        self.assertIn("--reencode", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(out.exists())
+
+        # Matroska stores its own duration, so the same copy is safe there.
+        mka = self.tmp / "concat-joined.mka"
+        result = self.run_kestrel("concat", str(first), str(second),
+                                  "-o", str(mka), "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(mka)["duration"], 0.8, delta=0.2)
+
+        # The suggested re-encode is lossless and restores a truthful
+        # duration in the FLAC header.
+        reencoded = self.tmp / "concat-joined-reencoded.flac"
+        result = self.run_kestrel("concat", str(first), str(second),
+                                  "-o", str(reencoded), "--reencode", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAlmostEqual(self.probe(reencoded)["duration"], 0.8, delta=0.2)
+
     def test_concat_refuses_chapters_and_data_tracks(self):
         metadata = self.tmp / "concat-chapters.txt"
         metadata.write_text(
@@ -10188,6 +10225,66 @@ class ExtendedEndToEndTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, (value, result.stderr))
             self.assertIn("recipe vars must be an object", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
+
+    def test_recipe_name_and_vars_are_scalar(self):
+        recipe = self.tmp / "recipe-scalar-fields.json"
+        valid = {
+            "name": "episode-delivery",
+            "input": str(self.sample),
+            "vars": {"episode": 7, "draft": False},
+            "steps": [{"op": "convert", "preset": "web",
+                       "output": "$work/ep$episode.mp4"}],
+        }
+        recipe.write_text(json.dumps(valid))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ep7.mp4", result.stdout)
+
+        cases = [
+            ("name-object", {"name": {"label": "x"}},
+             "`name` must be a non-empty string"),
+            ("name-number", {"name": 7}, "`name` must be a non-empty string"),
+            ("name-blank", {"name": "  "}, "`name` must be a non-empty string"),
+            ("vars-object", {"vars": {"slug": {"a": 1}}},
+             "must be text, a number or true/false"),
+            ("vars-list", {"vars": {"slug": ["a"]}},
+             "must be text, a number or true/false"),
+            ("vars-null", {"vars": {"slug": None}},
+             "must be text, a number or true/false"),
+            ("vars-nan", {"vars": {"slug": float("nan")}},
+             "must be a finite number"),
+            ("vars-inf", {"vars": {"slug": float("inf")}},
+             "must be a finite number"),
+        ]
+        for name, overrides, needle in cases:
+            payload = dict(valid)
+            payload.update(overrides)
+            # A NaN or Infinity is emitted as the bare JSON token, exactly as
+            # a hand-written file could contain it, and Python accepts both.
+            recipe.write_text(json.dumps(payload))
+            result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+            self.assertEqual(result.returncode, 2, (name, result.stderr))
+            self.assertIn(needle, result.stderr, name)
+            self.assertNotIn("Traceback", result.stderr, name)
+
+    def test_recipe_refuses_duplicate_step_outputs(self):
+        # Two steps writing one path would silently replace the first result.
+        # Each step must own its output; intermediates belong in $work.
+        recipe = self.tmp / "recipe-duplicate-output.json"
+        recipe.write_text(json.dumps({
+            "input": str(self.sample),
+            "steps": [
+                {"op": "convert", "preset": "web",
+                 "output": "$work/same.mp4"},
+                {"op": "convert", "preset": "mobile",
+                 "output": "$work/same.mp4"},
+            ],
+        }))
+        result = self.run_kestrel("recipe", str(recipe), "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("already written by an earlier step", result.stderr)
+        self.assertIn("distinct output", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_recipe_huge_numbers_are_refused_cleanly(self):
         big = int("9" * 400)
