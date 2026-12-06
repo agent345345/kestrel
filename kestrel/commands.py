@@ -1408,6 +1408,14 @@ def gif(engine: Engine, opts: GifOptions, palette: Palette,
     start, duration, time_args = _window(None if still else opts.start,
                                          None if still else opts.end, opts.duration)
     post_time_args: list[str] = []
+    if duration is not None and not still:
+        # `-t` before -i limits how many packets are read. On a short window
+        # the first frame can straddle that cut and never reach the filter
+        # chain, so palettegen gets nothing and the gif muxer fails with a
+        # raw "Error writing trailer". Seek before the input, but limit the
+        # filtered output instead.
+        time_args = ["-ss", f"{start:.6f}"] if start else []
+        post_time_args = ["-t", f"{duration:.6f}"]
     if start and _seek_after_input(info):
         # An unindexed MPEG-TS/PS cannot seek before -i; decoding from the
         # start and seeking on the output side produces real frames.

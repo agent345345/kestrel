@@ -278,6 +278,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Short GIF windows now keep a frame. The duration limit used to be applied
+  before reading the input, so a window such as `--duration 0.03` could end
+  before the first decoded frame reached the palette filters and fail with
+  the gif muxer's raw "Error writing trailer". The limit now applies to the
+  filtered output; a start after the final frame is reported as "the GIF
+  encoder received no frames" with a hint to choose an earlier start or grab
+  the frame with `kestrel thumb`.
 - A time window shorter than 1 millisecond is now refused. `kestrel gif
   --duration 0.0000001` formatted the limit as `-t 0.000000`, which FFmpeg
   reads before `-i` as "no limit", so it silently encoded the whole clip; a

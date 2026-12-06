@@ -550,6 +550,10 @@ Without `-o`, an existing `.gif` input produces `name-kestrel.gif` rather than
 replacing the source. An HDR source is refused because GIF is an SDR format;
 pass `--tonemap` to convert the picture before palette generation. On an
 already-SDR source `--tonemap` warns and is skipped.
+The duration limit is applied to the filtered frames rather than to the
+input read, so a very short window still keeps its first frame. A start after
+the clip's final frame cannot produce a GIF and is refused with a hint to
+choose an earlier start or grab that frame with `kestrel thumb`.
 A still image becomes a static GIF held for `--duration` seconds (default 1);
 `--start` and `--end` do not apply to stills. A hand-written hold is capped at
 100,000 frames at the chosen `--fps`, since a still is cloned for its whole

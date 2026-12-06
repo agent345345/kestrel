@@ -5238,6 +5238,31 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(sheet.stat().st_size, 500)
 
+    def test_short_gif_windows_keep_a_frame_and_eof_gets_a_hint(self):
+        # `-t` before -i limited the packets read, and on a short window the
+        # first frame could straddle that cut: a 30 ms GIF failed with a raw
+        # "Error writing trailer" instead of showing a frame.
+        for index, start in enumerate(("0", "0.2", "0.5", "0.8")):
+            out = self.tmp / f"short-gif-{index}.gif"
+            result = self.run_kestrel("gif", str(self.sample), "-o", str(out),
+                                      "--start", start, "--duration", "0.03",
+                                      "--width", "80", "--fps", "8", "--force")
+            self.assertEqual(result.returncode, 0, (start, result.stderr))
+            self.assertGreater(out.stat().st_size, 100, start)
+
+        # A window starting after the last frame cannot produce a GIF. The
+        # gif muxer's raw trailer error becomes a clean Kestrel message.
+        out = self.tmp / "gif-past-last.gif"
+        result = self.run_kestrel("gif", str(self.sample), "-o", str(out),
+                                  "--start", "0.99", "--duration", "0.1",
+                                  "--force")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("GIF encoder received no frames", result.stderr)
+        self.assertIn("kestrel thumb", result.stderr)
+        self.assertNotIn("Error writing trailer", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(out.exists())
+
     def test_two_colour_gif_works_for_clips_and_stills(self):
         clip_gif = self.tmp / "two-colour.gif"
         result = self.run_kestrel("gif", str(self.sample), "-o", str(clip_gif),

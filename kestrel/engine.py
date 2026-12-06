@@ -132,6 +132,9 @@ HINTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"Nothing was written into output file", re.I),
      "no frames reached the output; check --start/--duration, --fps and "
      "the source's frame rate"),
+    (re.compile(r"Error writing trailer: Invalid argument", re.I),
+     "the requested window produced no frames; choose an earlier --start, "
+     "or grab the final frame with `kestrel thumb`"),
     (re.compile(r"Error while opening encoder", re.I),
      "an encoder option is invalid for this codec; try a preset, e.g. `--preset web`"),
     (re.compile(r"Protocol not found", re.I),
@@ -155,6 +158,8 @@ def explain_error(stderr: str) -> str | None:
 ERROR_MESSAGES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"Nothing was written into output file", re.I),
      "the encode produced no frames"),
+    (re.compile(r"Error writing trailer: Invalid argument", re.I),
+     "the GIF encoder received no frames"),
 ]
 
 
