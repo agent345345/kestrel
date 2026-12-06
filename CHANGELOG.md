@@ -282,10 +282,11 @@ FFmpeg 7.0.2 engine.
   container's native audio. The narrow-container table listed common codecs
   and PCM but not WMA, so a normal `.wmv` cut to `.wmv` or `.avi` failed with
   "stream copy cannot put wmav2 audio in a .wmv file" even though the ASF and
-  AVI muxers accept WMA. WMA is now allowed in both containers. FLV likewise
-  accepts its own PCM, SWF ADPCM, Speex and Nellymoser audio, not only AAC
-  and MP3, so an old Flash capture can be trimmed or split without a
-  re-encode.
+  AVI muxers accept WMA. WMA is now allowed in both containers, and an
+  audio-only `.wma` can be cut to `.wma` instead of reporting that its own
+  container cannot promise WMA audio. FLV likewise accepts its own PCM, SWF
+  ADPCM, Speex and Nellymoser audio, not only AAC and MP3, so an old Flash
+  capture can be trimmed or split without a re-encode.
 - Stream copying a WAV with float, 8-bit or A-law/mu-law PCM no longer
   refuses its own container. The audio-only allow list named only 16-, 24-
   and 32-bit little-endian integer PCM, so a plain lossless cut of a float

@@ -2064,6 +2064,28 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIsNotNone(info["audio"])
         self.assertAlmostEqual(info["duration"], 0.5, delta=0.1)
 
+    def test_stream_copy_keeps_native_wma_audio(self):
+        # WMA is the native audio of its own audio-only container. The
+        # audio-only allow list had no `.wma` entry, so a plain cut was
+        # refused as though WMA could not live in a .wma file.
+        source = self.tmp / "native.wma"
+        made = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=44100:duration=1",
+            "-c:a", "wmav2", "-f", "asf", str(source),
+        ], capture_output=True, text=True,
+            env=self.engine.subprocess_env())
+        self.assertEqual(made.returncode, 0, made.stderr)
+        cut = self.tmp / "native-cut.wma"
+        result = self.run_kestrel("trim", str(source), "-o", str(cut),
+                                  "--start", "0.4", "--duration", "0.4",
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = self.probe(cut)
+        self.assertEqual((info.get("audio") or {}).get("codec"), "wmav2")
+        self.assertAlmostEqual(info["duration"], 0.4, delta=0.1)
+
     def test_stream_copy_keeps_native_wav_sample_formats(self):
         # WAV is the native container for float, 8-bit and companded PCM.
         # The audio-only allow list only named 16-, 24- and 32-bit integer

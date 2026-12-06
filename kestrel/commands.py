@@ -457,6 +457,8 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
             ".wav": {"pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le",
                      "pcm_f64le", "pcm_u8", "pcm_alaw", "pcm_mulaw"},
             ".ogg": {"opus", "vorbis"}, ".opus": {"opus"},
+            # WMA is the native audio of the ASF/WMA container family.
+            ".wma": {"wmav1", "wmav2", "wmapro", "wmalossless"},
         }.get(suffix)
         if allowed is not None and audio and audio not in allowed:
             return f"stream copy cannot put {audio} audio in a {suffix} file"
@@ -477,7 +479,8 @@ def _stream_copy_problem(info: dict, suffix: str) -> str | None:
         problem = preset_mod.stream_copy_codec_error(video, audio_codecs, suffix)
         if problem:
             return problem
-    pure_audio = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus"}
+    pure_audio = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus",
+                  ".wma"}
     if not video and audio and suffix not in pure_audio:
         # Audio-only copies keep the source codec, so the destination must
         # hold that codec. Checking only the extension let Opus, AAC or FLAC
