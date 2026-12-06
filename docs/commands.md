@@ -260,7 +260,10 @@ MP4's chapter track is not counted because chapters are copied separately.
 `--metadata` value is written after the strip, so it can replace a dropped tag.
 Converting an audio file keeps its embedded cover art when the output
 container can hold it (`.mp4`, `.m4v`, `.m4a`, `.mp3` or `.flac`);
-`--strip-metadata` drops it along with the tags. GIF and still outputs refuse
+`--strip-metadata` drops it along with the tags. An explicit video preset
+cannot turn one artwork packet into a timed picture: it is refused with a
+hint to use `thumb` for the artwork, `audio` for the sound, or an audio
+preset. The `auto` preset already treats the file as audio. GIF and still outputs refuse
 audio overrides as well as
 `--codec`, `--crf`, `--hw`, `--metadata` and `--strip-metadata`; `--rotate`,
 `--flip`, `--tonemap` and `--speed` still apply to GIFs, and geometry and

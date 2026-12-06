@@ -291,6 +291,10 @@ FFmpeg 7.0.2 engine.
   are stripped from one-line engine errors (the full log remains available
   with `--verbose`). The same cleanup now applies to probe, keyframe and
   subtitle-timing failures, not just encodes.
+- An explicit video preset on an audio file whose only picture is embedded
+  cover art is now refused before encoding. The artwork is one packet, not a
+  timed picture, so the old plan failed inside the muxer with a tag error that
+  blamed the container; the hint points at `thumb`, `audio` or an audio preset.
 - An output name longer than the filesystem allows now gets a hint to
   shorten the name or path instead of a misleading suggestion to fix folder
   permissions.

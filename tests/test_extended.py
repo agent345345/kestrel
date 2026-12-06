@@ -3912,6 +3912,23 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertFalse(refused_gif.exists())
         self.assertFalse(animated.exists())
 
+        # A video preset cannot turn one artwork packet into a timed picture.
+        # It used to plan a transcode and fail with a muxer tag error that
+        # blamed the container.
+        refused_video = self.tmp / "cover-preset.mp4"
+        for extra in ((), ("--no-audio",)):
+            result = self.run_kestrel("convert", str(covered), "-o",
+                                      str(refused_video), "--preset", "web",
+                                      *extra)
+            self.assertEqual(result.returncode, 2,
+                             (extra, result.stdout + result.stderr))
+            self.assertIn("only embedded cover art", result.stderr, extra)
+            self.assertIn("thumb", result.stderr, extra)
+            self.assertIn("audio preset", result.stderr, extra)
+            self.assertNotIn("Traceback", result.stderr, extra)
+            self.assertNotIn("could not be stored", result.stderr, extra)
+            self.assertFalse(refused_video.exists(), extra)
+
         result = self.run_kestrel("compare", str(covered), str(covered),
                                   "--quiet")
         self.assertEqual(result.returncode, 2, result.stderr)

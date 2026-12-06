@@ -1139,6 +1139,14 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if not video:
         raise KestrelError(f"{input_path.name} has no video track",
                           "for audio files use `--preset audio`")
+    if video.get("attached_pic") and not has_real_video(info):
+        # An album cover is a single packet, not a timed picture. Mapping it
+        # into a video encoder used to fail later with a muxer tag error that
+        # pointed at the wrong flag.
+        raise KestrelError(
+            f"{input_path.name} has only embedded cover art, not a timed video",
+            "use `kestrel thumb` to extract the artwork, `kestrel audio` to "
+            "work with the sound, or choose an audio preset")
     # A transcode maps the first video stream. Extra camera angles or
     # picture-in-picture tracks cannot be re-encoded into the same output
     # without inventing a layout, so name them instead of dropping them
