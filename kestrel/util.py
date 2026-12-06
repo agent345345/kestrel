@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -367,9 +368,14 @@ def temp_output(final: Path) -> Path:
             except OSError:
                 pass
         from .engine import KestrelError
+        if exc.errno == errno.ENAMETOOLONG:
+            hint = ("shorten the output file name or folder path; most "
+                    "filesystems allow 255 bytes per name")
+        else:
+            hint = "choose a writable output folder or fix its permissions"
         raise KestrelError(
             f"cannot write to {directory}: {exc.strerror or exc}",
-            "choose a writable output folder or fix its permissions") from None
+            hint) from None
     return Path(name)
 
 

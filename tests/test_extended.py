@@ -8532,6 +8532,20 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("cannot write to", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_overlong_output_name_gets_a_name_hint(self):
+        # The OS reports ENAMETOOLONG when a 255-byte file name limit is
+        # exceeded. Blaming the folder's permissions sends the user to the
+        # wrong place; point at the name itself.
+        from kestrel.util import temp_output
+        target = self.tmp / ("x" * 300 + ".mp4")
+        with mock.patch("kestrel.util.tempfile.mkstemp",
+                        side_effect=OSError(36, "File name too long")):
+            with self.assertRaises(KestrelError) as caught:
+                temp_output(target)
+        self.assertIn("File name too long", caught.exception.message)
+        self.assertIn("255 bytes", caught.exception.hint)
+        self.assertNotIn("permissions", caught.exception.hint)
+
     def test_state_paths_that_are_directories_fail_cleanly(self):
         inbox = self.tmp / "state-dir-in"
         inbox.mkdir()

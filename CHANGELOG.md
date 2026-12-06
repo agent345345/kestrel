@@ -291,6 +291,9 @@ FFmpeg 7.0.2 engine.
   are stripped from one-line engine errors (the full log remains available
   with `--verbose`). The same cleanup now applies to probe, keyframe and
   subtitle-timing failures, not just encodes.
+- An output name longer than the filesystem allows now gets a hint to
+  shorten the name or path instead of a misleading suggestion to fix folder
+  permissions.
 - `explain` now flags an output that names one of its inputs as a danger.
   FFmpeg truncates the output before reading, so `-i clip.mp4 ... clip.mp4`
   can destroy the source before the first frame; relative and absolute
