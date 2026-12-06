@@ -5690,32 +5690,54 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(still_gif.stat().st_size, 100)
 
-    def test_convert_explains_an_encode_that_produces_no_frames(self):
-        # So small a frame rate that the engine writes no packet at all: its
-        # raw "Nothing was written" line and heap-address tag become a clean
-        # Kestrel message with a hint.
+    def test_convert_refuses_a_frame_rate_that_cannot_emit_a_frame(self):
+        # The fps filter emits nothing when a 1s window holds less than half
+        # an output frame. The encode used to run to completion, then fail
+        # with an empty video track (or the engine's raw "Nothing was
+        # written" line). Refuse it before doing any work.
         tiny = "0." + "0" * 323 + "5"
         out = self.tmp / "no-frames.mp4"
-        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
-                                  "--fps", tiny, "--force")
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("the encode produced no frames", result.stderr)
-        self.assertIn("--fps", result.stderr)
-        self.assertNotIn("Nothing was written", result.stderr)
-        self.assertNotIn("[out#", result.stderr)
-        self.assertNotIn("Traceback", result.stderr)
-        self.assertFalse(out.exists())
+        for fps in (tiny, "0.1", "0.49"):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(out), "--fps", fps, "--force")
+            self.assertEqual(result.returncode, 2, fps + result.stderr)
+            self.assertIn("is too low for a 1s clip", result.stderr)
+            self.assertIn("at least 0.5 fps", result.stderr)
+            self.assertIn("--fps", result.stderr)
+            self.assertNotIn("Nothing was written", result.stderr)
+            self.assertNotIn("encode produced no frames", result.stderr)
+            self.assertNotIn("requested window could not be decoded", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(out.exists())
 
-        # A merely low rate can finish with an empty video track; the
-        # read-back failure must blame --fps, not the window.
-        result = self.run_kestrel("convert", str(self.sample), "-o", str(out),
-                                  "--fps", "0.1", "--force")
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn("less than one video frame", result.stderr)
-        self.assertIn("--fps", result.stderr)
-        self.assertNotIn("requested window could not be decoded", result.stderr)
-        self.assertNotIn("Traceback", result.stderr)
-        self.assertFalse(out.exists())
+        # Half a frame is enough for one frame, and --speed changes the
+        # duration the rate applies to: 0.4 fps over a 1s clip slowed to
+        # 0.5x is two seconds of output, so it can emit a frame.
+        for extra in (("--fps", "0.5"), ("--fps", "0.4", "--speed", "0.5")):
+            result = self.run_kestrel("convert", str(self.sample), "-o",
+                                      str(self.tmp / "fps-ok.mp4"),
+                                      *extra, "--dry-run")
+            self.assertEqual(result.returncode, 0, str(extra) + result.stderr)
+        # The same rate again doubled is only half a second of output.
+        result = self.run_kestrel("convert", str(self.sample), "-o",
+                                  str(self.tmp / "fps-fast.mp4"),
+                                  "--fps", "0.5", "--speed", "2", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("too low for a 0.5s clip", result.stderr)
+
+    def test_convert_short_gif_windows_keep_a_frame(self):
+        # `-t` before -i limited the packets read, so a 0.2s 1 fps GIF
+        # reached palettegen with no frame. The window must limit the
+        # filtered output instead.
+        for fps in ("1", "8"):
+            out = self.tmp / f"convert-short-{fps}.gif"
+            result = self.run_kestrel(
+                "convert", str(self.sample), "-o", str(out),
+                "--preset", "gif", "--start", "0.2", "--duration", "0.2",
+                "--fps", fps, "--resolution", "80x60", "--force")
+            self.assertEqual(result.returncode, 0, fps + result.stderr)
+            self.assertGreater(out.stat().st_size, 100, fps)
+            self.assertNotIn("received no frames", result.stderr)
 
     def test_still_gif_refuses_an_unbuildable_hold(self):
         still = self.tmp / "hold-still.png"

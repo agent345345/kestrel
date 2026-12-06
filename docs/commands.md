@@ -149,8 +149,10 @@ kestrel compress INPUT -o OUTPUT --target-size 25M
 `--speed` changes what every timestamp means. Every frame is kept and its
 timestamp is retimed, which raises the effective frame rate for a speed-up and
 lowers it for slow motion; `--fps` then resamples to the final rate you ask for.
-Burned subtitles are drawn before the picture is retimed, so a cue keeps its
-place relative to the action.
+A rate too low to produce at least one frame for the window is refused before
+encoding (a 1-second clip needs 0.5 fps or more), and `--speed` changes the
+window the rate applies to. Burned subtitles are drawn before the picture is
+retimed, so a cue keeps its place relative to the action.
 Burned subtitles also follow `--start`: input seeking rebases the picture to
 zero while cue times stay on the source timeline, so Kestrel shifts the picture
 forward for the burn filter and back afterwards. The filter reads the path

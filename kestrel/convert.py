@@ -294,6 +294,26 @@ def _tonemap_filter(video: dict) -> str:
     )
 
 
+def _check_fps_can_emit(fps: float, duration_us: int,
+                        speed: float | None) -> None:
+    """Refuse a frame rate that produces no frame for this window.
+
+    The fps filter emits nothing when the window holds less than half an
+    output frame interval. The encode then exits 0 but the muxer writes no
+    video track, so the failure surfaces after all the work is done.
+    """
+    if not fps or not duration_us:
+        return
+    seconds = duration_us / 1_000_000 / (speed or 1.0)
+    if seconds <= 0 or fps * seconds >= 0.5:
+        return
+    minimum = math.ceil((0.5 / seconds) * 1000) / 1000
+    raise KestrelError(
+        f"--fps {fps:g} is too low for a {seconds:g}s clip",
+        f"at least {minimum:g} fps is needed to produce a video frame; "
+        "raise --fps or keep more of the clip")
+
+
 def _video_filter(dims: tuple[int, int] | None, fps: float | None, preset: Preset,
                   opts: ConvertOptions, video: dict,
                   start: float = 0.0) -> str | None:
@@ -1148,7 +1168,16 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             f"{prefix}fps={fps:g},scale={width}:-1:flags=lanczos,"
             "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"
         )
-        args = [*time_args, "-i", str(input_path), *post_time_args,
+        gif_time_args = list(time_args)
+        gif_post_args = list(post_time_args)
+        if not _seek_after_input(info):
+            # Limit the filtered output, not the packets read. `-t` before
+            # `-i` starves a short window: a 0.2 s 1 fps GIF reached
+            # palettegen with no frame and failed with "received no frames".
+            gif_time_args = ["-ss", f"{start:.6f}"] if start else []
+            gif_post_args = (["-t", f"{duration:.6f}"]
+                             if duration is not None else [])
+        args = [*gif_time_args, "-i", str(input_path), *gif_post_args,
                 "-map", "0:v:0", "-an", "-vf", vf,
                 "-loop", "0", str(output)]
         details.append(("animation", f"{fps:g} fps, {width}px wide, palette-optimised"))
@@ -1289,6 +1318,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                 dims = None
         elif requested:
             dims = requested
+    if opts.fps is not None:
+        _check_fps_can_emit(opts.fps, duration_us, opts.speed)
     vf = _video_filter(dims, opts.fps, preset, opts, video, start=start)
     if vf:
         args += ["-vf", vf]

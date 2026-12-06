@@ -394,12 +394,22 @@ FFmpeg 7.0.2 engine.
   the frame count overflows, with a 100,000-frame ceiling and a hint to lower
   `--fps` or shorten the hold. Hand-written times beyond 31 years are refused
   everywhere with a clean message instead of reaching float overflow.
-- FFmpeg's `Nothing was written into output file` failure, common when
-  `--fps` is too low to produce a frame, is now a clean Kestrel error with a
-  hint about `--fps`/`--start`/`--duration`; component tags and heap addresses
-  are stripped from one-line engine errors (the full log remains available
-  with `--verbose`). The same cleanup now applies to probe, keyframe and
+- A conversion whose `--fps` is too low to produce a frame is now refused
+  before encoding, with the minimum rate for that window in the hint.
+  FFmpeg's fps filter emits nothing when the window holds less than half an
+  output frame; the old path encoded the whole file and then failed with an
+  empty video track or "Nothing was written". `--speed` is accounted for,
+  because it changes the output duration the rate applies to. FFmpeg's
+  `Nothing was written into output file` failure remains a clean Kestrel
+  error for other causes, and component tags and heap addresses are stripped
+  from one-line engine errors (the full log remains available with
+  `--verbose`). The same cleanup applies to probe, keyframe and
   subtitle-timing failures, not just encodes.
+- `convert --preset gif` keeps the first frame of a short window. It put `-t`
+  before the input, which limited how many packets were read, so a 0.2 s
+  1 fps GIF reached palettegen with no frames and failed with "GIF encoder
+  received no frames". The window now limits the filtered output instead,
+  matching the standalone `gif` command.
 - An explicit video preset on an audio file whose only picture is embedded
   cover art is now refused before encoding. The artwork is one packet, not a
   timed picture, so the old plan failed inside the muxer with a tag error that
