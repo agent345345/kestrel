@@ -2801,6 +2801,27 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("not really a media file", result.stderr)
         self.assertNotIn("try `kestrel probe`", result.stderr)
 
+    def test_probe_error_strips_ffmpeg_component_tags(self):
+        # ffprobe prefixes diagnostics with a component and heap address.
+        # The one-line Kestrel error should read as a sentence; the tagged
+        # form belongs only in the full log.
+        probe = self.tmp / "tagged-probe"
+        probe.write_text(
+            "#!/bin/sh\n"
+            "echo '[mov,mp4,m4a,3gp,3g2,mj2 @ 0x55d0c0ffee00] "
+            "moov atom not found' >&2\n"
+            "exit 1\n")
+        probe.chmod(0o755)
+        result = self.run_kestrel(
+            "probe", str(self.sample),
+            env={"KESTREL_PROBE": str(probe)})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot read", result.stderr)
+        self.assertIn("moov atom not found", result.stderr)
+        self.assertNotIn("[mov,mp4", result.stderr)
+        self.assertNotIn("0x55d0", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_probe_refuses_structurally_malformed_metadata(self):
         probe = self.tmp / "malformed-probe"
         probe.write_text("#!/bin/sh\nprintf '%s\\n' \"$FAKE_PROBE_JSON\"\n")

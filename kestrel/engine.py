@@ -535,7 +535,7 @@ class Engine:
         stdout = proc.stdout.decode("utf-8", "replace")
         stderr = proc.stderr.decode("utf-8", "replace")
         if proc.returncode != 0 or not stdout.strip():
-            detail = stderr.strip().splitlines()[-1] if stderr.strip() else "unknown error"
+            detail = friendly_error_line(stderr, "unknown error")
             hint = explain_error(stderr)
             if re.search(r"Permission denied", stderr, re.I):
                 # Probing only reads: unlike an encode failure, the problem
@@ -623,8 +623,7 @@ class Engine:
         stdout = proc.stdout.decode("utf-8", "replace")
         stderr = proc.stderr.decode("utf-8", "replace")
         if proc.returncode != 0:
-            detail = (stderr.strip().splitlines()[-1] if stderr.strip()
-                      else "unknown error")
+            detail = friendly_error_line(stderr, "unknown error")
             raise KestrelError(
                 f"cannot read the timeline origin of {name}: {detail}",
                 explain_error(stderr)
@@ -667,8 +666,7 @@ class Engine:
         stdout = proc.stdout.decode("utf-8", "replace")
         stderr = proc.stderr.decode("utf-8", "replace")
         if proc.returncode != 0:
-            detail = (stderr.strip().splitlines()[-1] if stderr.strip()
-                      else "unknown error")
+            detail = friendly_error_line(stderr, "unknown error")
             raise KestrelError(
                 f"cannot read keyframes from {name}: {detail}",
                 explain_error(stderr)
@@ -727,8 +725,7 @@ class Engine:
         stdout = proc.stdout.decode("utf-8", "replace")
         stderr = proc.stderr.decode("utf-8", "replace")
         if proc.returncode != 0:
-            detail = (stderr.strip().splitlines()[-1] if stderr.strip()
-                      else "unknown error")
+            detail = friendly_error_line(stderr, "unknown error")
             raise KestrelError(
                 f"cannot read subtitle timing from {name}: {detail}",
                 explain_error(stderr)
@@ -860,7 +857,7 @@ class Engine:
                               env=self.subprocess_env())
         if proc.returncode != 0:
             stderr = proc.stderr.strip()
-            raise KestrelError(stderr.splitlines()[-1] if stderr else "engine failed",
+            raise KestrelError(friendly_error_line(stderr, "engine failed"),
                               explain_error(stderr), log=stderr)
         return proc.stdout
 

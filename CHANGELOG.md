@@ -289,7 +289,8 @@ FFmpeg 7.0.2 engine.
   `--fps` is too low to produce a frame, is now a clean Kestrel error with a
   hint about `--fps`/`--start`/`--duration`; component tags and heap addresses
   are stripped from one-line engine errors (the full log remains available
-  with `--verbose`).
+  with `--verbose`). The same cleanup now applies to probe, keyframe and
+  subtitle-timing failures, not just encodes.
 - `explain` now flags an output that names one of its inputs as a danger.
   FFmpeg truncates the output before reading, so `-i clip.mp4 ... clip.mp4`
   can destroy the source before the first frame; relative and absolute
