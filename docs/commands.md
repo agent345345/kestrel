@@ -174,8 +174,11 @@ Unknown presets or qualities, CRF values outside the encoder's range,
 malformed bitrates, resolutions outside 16–16384 px and unavailable audio
 encoders are rejected before the engine runs, with a hint rather than an
 FFmpeg error. Audio bitrates must stay within 8k–1536k and video targets
-within 8k–1000M; out-of-range values are refused instead of producing an
-empty file. GIF colours, GIF frame rate and GIF/thumbnail width are likewise
+within 8k–700M; out-of-range values are refused instead of producing an
+empty file. The 700M ceiling comes from FFmpeg's signed 32-bit rate-control
+buffer: a higher target cannot open the encoder. A size target that implies
+more than 700M over the selected window is refused as too large for that
+window, with a hint to use a smaller size or keep more of the clip. GIF colours, GIF frame rate and GIF/thumbnail width are likewise
 range-checked up front, with a hint naming the usable values. A loudness target outside -70…-5 LUFS is refused too. A bitrate
 on lossless audio (FLAC, ALAC or PCM) is refused rather than silently ignored.
 `--target-size` and `--target-bitrate` cannot be combined, `--two-pass`

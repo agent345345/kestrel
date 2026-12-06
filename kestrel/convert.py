@@ -29,6 +29,7 @@ from .util import (
     CHAPTER_CONTAINERS,
     COVER_ART_CONTAINERS,
     MAX_STILL_GIF_FRAMES,
+    MAX_VIDEO_BITRATE_KBPS,
     Palette,
     default_output,
     ensure_even,
@@ -642,9 +643,10 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
     if opts.target_bitrate and not _valid_bitrate(opts.target_bitrate):
         raise KestrelError(f"cannot understand bitrate {opts.target_bitrate!r}",
                           "use 800k, 4M or 2.5M")
-    if opts.target_bitrate and not 8 <= _parse_bitrate(opts.target_bitrate) <= 1_000_000:
+    if (opts.target_bitrate
+            and not 8 <= _parse_bitrate(opts.target_bitrate) <= MAX_VIDEO_BITRATE_KBPS):
         raise KestrelError(f"bitrate {opts.target_bitrate} is outside the usable range",
-                          "choose between 8k and 1000M, such as 800k, 4M or 20M")
+                          "choose between 8k and 700M, such as 800k, 4M or 20M")
     if opts.target_size is not None:
         try:
             parse_size(opts.target_size)
@@ -1425,7 +1427,8 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
                     "use --target-bitrate, or write a container such as .mp4 "
                     "that cannot store them so they are dropped with a warning")
         # Use the duration actually being encoded, not the whole source.
-        kept = max(0.1, _kept_seconds(duration_s, start, duration, opts.speed))
+        window_s = _kept_seconds(duration_s, start, duration, opts.speed)
+        kept = max(0.1, window_s)
         attachment_kbps = 0.0
         if keep_attachments and suffix in ATTACHMENT_CONTAINERS:
             attachment_bytes = 0
@@ -1470,6 +1473,13 @@ def build_plan(engine: Engine, input_path: Path, preset: Preset, opts: ConvertOp
             audio_kbps = 0.0
         total_kbps = (target_bytes * 8 / 1000.0) / kept * 0.985
         target_kbps = total_kbps - audio_kbps - attachment_kbps - 8.0
+        if target_kbps > MAX_VIDEO_BITRATE_KBPS:
+            # A small size over a very short window implies a bitrate the
+            # rate-control buffer cannot represent; FFmpeg then fails to open
+            # the encoder and the user only sees "no frames". Say why.
+            raise KestrelError(
+                f"{human_bytes(target_bytes)} is too large for {window_s:g}s of video",
+                "use a smaller --target-size, or keep more of the clip")
         if target_kbps < 80:
             needed = int((audio_kbps + attachment_kbps + 80) * 1000 / 8 * kept)
             raise KestrelError(f"{human_bytes(target_bytes)} is too small for {kept:.1f}s of video",

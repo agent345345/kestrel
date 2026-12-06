@@ -8509,7 +8509,8 @@ class ExtendedEndToEndTests(unittest.TestCase):
         empty = self.tmp / "empty-target-bitrate"
         empty.mkdir()
         for rate, needle in (("nope", "cannot understand bitrate"),
-                             ("1", "outside the usable range")):
+                             ("1", "outside the usable range"),
+                             ("716M", "outside the usable range")):
             watch_out = self.tmp / f"watch-target-rate-{rate}"
             result = self.run_kestrel("watch", str(empty), "-o",
                                       str(watch_out), "--once",
@@ -8533,6 +8534,52 @@ class ExtendedEndToEndTests(unittest.TestCase):
                                       "--target-bitrate", "2M", "--quiet")
             self.assertEqual(result.returncode, 2, command[0])
             self.assertIn("mutually exclusive", result.stderr, command[0])
+
+    def test_absurd_video_targets_are_refused_before_encoding(self):
+        # A 3x -bufsize buffer overflows FFmpeg's signed 32-bit option above
+        # about 715M. The encoder then never opens and the user saw only
+        # "the encode produced no frames".
+        huge_rate = self.tmp / "huge-rate.mp4"
+        result = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(huge_rate),
+            "--target-bitrate", "716M", "--force", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("outside the usable range", result.stderr)
+        self.assertIn("700M", result.stderr)
+        self.assertFalse(huge_rate.exists())
+        self.assertNotIn("no frames", result.stderr)
+
+        huge_size = self.tmp / "huge-size.mp4"
+        result = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(huge_size),
+            "--target-size", "100M", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("too large for 1s of video", result.stderr)
+        self.assertIn("smaller --target-size", result.stderr)
+        self.assertFalse(huge_size.exists())
+        self.assertNotIn("Traceback", result.stderr)
+
+        short_size = self.tmp / "short-huge-size.mp4"
+        result = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(short_size),
+            "--start", "0", "--duration", "0.1",
+            "--target-size", "25M", "--dry-run")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("too large for 0.1s of video", result.stderr)
+        self.assertFalse(short_size.exists())
+
+        # The boundary and a size just under the ceiling still work.
+        accepted = self.tmp / "accepted-target.mp4"
+        result = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(accepted),
+            "--target-bitrate", "700M", "--start", "0", "--duration", "0.2",
+            "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(accepted.is_file())
+        result = self.run_kestrel(
+            "convert", str(self.sample), "-o", str(self.tmp / "planned.mp4"),
+            "--target-size", "80M", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_batch_preserves_same_stem_inputs(self):
         inbox = self.tmp / "same-stem"

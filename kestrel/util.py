@@ -238,6 +238,13 @@ MAX_TIME_SECONDS = 1_000_000_000
 # enormous animation, so refuse anything larger instead of trying to build it.
 MAX_STILL_GIF_FRAMES = 100_000
 
+# FFmpeg stores rate-control values such as -bufsize in a signed 32-bit
+# count of bits. Kestrel drives targets with a 3x buffer, so a bitrate above
+# roughly 715,000 kbit/s overflows the option and the encoder never opens.
+# Refuse above 700M with a useful message instead of surfacing the later
+# "encode produced no frames" failure.
+MAX_VIDEO_BITRATE_KBPS = 700_000
+
 
 def parse_size(value: str | int) -> int:
     """Parse '25M', '700 MiB', '1.5GB' into bytes."""

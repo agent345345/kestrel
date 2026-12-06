@@ -278,6 +278,13 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- Absurd video targets are refused before encoding. A bitrate above about
+  715M overflowed FFmpeg's signed 32-bit `-bufsize` (Kestrel uses a 3×
+  buffer), so the encoder never opened and the failure surfaced as "the
+  encode produced no frames". Video targets are now capped at 700M, and a
+  size target such as `--target-size 25M` over a 0.1-second window is refused
+  as too large for that window, with a hint to use a smaller size or keep
+  more of the clip.
 - `kestrel studio --host ::1` now starts. The printed URL and Host checks
   already understood bracketed IPv6 addresses, but the HTTP server always
   created an IPv4 socket and failed with "Address family for hostname not

@@ -46,6 +46,7 @@ from .util import (
     CHAPTER_CONTAINERS,
     COVER_ART_CONTAINERS,
     MAX_STILL_GIF_FRAMES,
+    MAX_VIDEO_BITRATE_KBPS,
     Palette,
     atomic_write_text,
     default_output,
@@ -3043,9 +3044,9 @@ def _validate_target_bitrate(value: str | None) -> None:
     if not _valid_bitrate(value):
         raise KestrelError(f"cannot understand bitrate {value!r}",
                           "use 800k, 4M or 2.5M")
-    if not 8 <= _parse_bitrate(value) <= 1_000_000:
+    if not 8 <= _parse_bitrate(value) <= MAX_VIDEO_BITRATE_KBPS:
         raise KestrelError(f"bitrate {value} is outside the usable range",
-                          "choose between 8k and 1000M, such as 800k or 4M")
+                          "choose between 8k and 700M, such as 800k or 4M")
 
 
 def _validate_targets(size: str | None, bitrate: str | None) -> None:
