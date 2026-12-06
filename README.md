@@ -274,7 +274,8 @@ $ kestrel recipe social-cutdowns.json --var episode=ep08
 ```
 
 See [docs/recipes.md](docs/recipes.md) for the full schema and
-[examples/recipes](examples/recipes) for runnable pipelines.
+[examples/recipes](examples/recipes) for runnable pipelines. Run
+`examples/make-demo.sh` once to create the `examples/demo.mp4` clip they use.
 
 ## Studio
 

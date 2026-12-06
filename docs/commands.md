@@ -727,7 +727,10 @@ audio-only files is still refused; convert the sound first or join it on its
 own.
 A `.txt` list contains one path per line; `#` starts a comment, and relative
 paths are resolved against the list file's folder. UTF-8 with or without a BOM
-is accepted. A missing list, a directory
+is accepted. Spaces around a path are significant when that exact file name
+exists; a line is only trimmed when the literal name does not, so an indented
+list still works without silently joining a same-named file that lacks the
+spaces. A missing list, a directory
 named like one, or a file that is not UTF-8 text is refused with a clear error
 instead of crashing. An empty or one-entry list says it needs at least two
 paths, a missing entry names the file, and a folder entry is refused as not a

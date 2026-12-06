@@ -5727,6 +5727,49 @@ class ExtendedEndToEndTests(unittest.TestCase):
         self.assertIn("plain text path", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_concat_list_keeps_significant_spaces(self):
+        folder = self.tmp / "concat-space-list"
+        folder.mkdir()
+
+        def make_clip(path, colour):
+            made = subprocess.run([
+                str(self.engine.path), "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i",
+                f"color=c={colour}:s=64x64:d=1:r=10", "-c:v", "libx264",
+                "-pix_fmt", "yuv420p", str(path),
+            ], capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+
+        # Both names exist; the list asks for the one with a trailing space.
+        # Trimming the line used to join the blue clip without a word.
+        make_clip(folder / "clip.mp4", "blue")
+        make_clip(folder / "red.mp4", "red")
+        os.replace(folder / "red.mp4", folder / "clip.mp4 ")
+        listfile = folder / "space.txt"
+        listfile.write_text(f"{folder}/clip.mp4 \n{folder}/clip.mp4 \n",
+                            encoding="utf-8")
+        joined = self.tmp / "joined-space.mp4"
+        result = self.run_kestrel("concat", str(listfile), "-o", str(joined),
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        frame = subprocess.run([
+            str(self.engine.path), "-hide_banner", "-loglevel", "error",
+            "-i", str(joined), "-vf", "scale=1:1:flags=area,format=rgb24",
+            "-frames:v", "1", "-f", "rawvideo", "-",
+        ], capture_output=True)
+        self.assertEqual(frame.returncode, 0, frame.stderr)
+        self.assertGreater(frame.stdout[0], 200)   # red
+        self.assertLess(frame.stdout[2], 60)
+
+        # Indentation is still accepted when only the trimmed name exists:
+        # the literal line is tried first, then the trimmed form.
+        indented = folder / "indented.txt"
+        indented.write_text("  clip.mp4\n  clip.mp4\n", encoding="utf-8")
+        result = self.run_kestrel("concat", str(indented), "-o",
+                                  str(self.tmp / "joined-indented.mp4"),
+                                  "--force", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_concat_stream_copy_checks_audio(self):
         aac = self.tmp / "aac.m4a"
         mp3 = self.tmp / "mp3.mp3"

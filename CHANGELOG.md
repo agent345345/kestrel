@@ -278,6 +278,10 @@ FFmpeg 7.0.2 engine.
 
 ### Fixed
 
+- A concat list entry is now matched literally before it is trimmed. If both
+  `clip.mp4` and `clip.mp4 ` existed, a list line asking for the latter
+  silently joined the former; indented lines still resolve to the trimmed
+  name when no file with the literal spaces exists.
 - Burning subtitles now works when the subtitle or source file name contains
   an apostrophe, colon, comma, bracket, semicolon or equals sign. Those names
   were passed through one escaping layer instead of two, so the filter

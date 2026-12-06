@@ -183,3 +183,7 @@ See [examples/recipes](../examples/recipes) for:
 - `web-delivery.json` — trim, web encode, poster frame.
 - `social-pack.json` — vertical cut, square cut, two thumbnails.
 - `archive-and-proxy.json` — HEVC archive plus a small review proxy.
+
+The recipes read `examples/demo.mp4`, which is not shipped. Run
+`examples/make-demo.sh` from the project root once to create it before trying
+the examples.

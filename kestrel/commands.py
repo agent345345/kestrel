@@ -2214,19 +2214,28 @@ def _read_concat_list(path: Path) -> list[Path]:
         raise KestrelError(
             f"concat list {path.name} is not UTF-8 text",
             "save it as UTF-8, with one path per line") from None
+    def resolve(text: str) -> Path:
+        candidate = Path(text)
+        return candidate if candidate.is_absolute() else path.parent / candidate
+
     lines = text.splitlines()
     items: list[Path] = []
     for line in lines:
-        text = line.strip()
-        if not text or text.startswith("#"):
+        entry = line.strip()
+        if not entry or line.lstrip().startswith("#"):
             continue
-        if "\x00" in text:
+        if "\x00" in line:
             raise KestrelError(
                 f"concat list {path.name} contains a NUL character",
                 "remove the NUL byte; list one plain text path per line")
-        candidate = Path(text)
-        if not candidate.is_absolute():
-            candidate = path.parent / candidate
+        # A file name may legitimately start or end with a space, while a
+        # list is also often indented for readability. Prefer the literal
+        # line when it names something, then fall back to the trimmed form.
+        # Using only the trimmed form silently joined clip.mp4 when the list
+        # asked for "clip.mp4 " and both existed.
+        candidate = resolve(line)
+        if not candidate.exists() and line != entry:
+            candidate = resolve(entry)
         items.append(candidate)
     return items
 
